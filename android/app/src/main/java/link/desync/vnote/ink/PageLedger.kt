@@ -42,6 +42,11 @@ internal class PageLedger(
 
     val unsentStrokeCount: Int get() = pendingBatches.values.sumOf { it.size }
 
+    // How many edits are still owed, counted from memory. The store holds the
+    // same entries, but reading them back parses every one's payload, so a
+    // count taken there grows with everything drawn offline (#665).
+    val owedCount: Int get() = pendingBatches.size + pendingErasures.size + pendingPaper.size
+
     // Restores the page from the store: its confirmed ink and every edit still
     // on its way, so a page opened offline — or after a crash — is the page
     // the user left.
