@@ -49,6 +49,9 @@ private const val REPLAY_STROKES = 25
 private const val OFFLINE_STROKES = 40
 private const val OFFLINE_STROKE_POINTS = 120
 
+// Longer than the first resend backoff step (one second).
+private const val SLOW_CATCH_UP_MS = 2_500L
+
 private val seedStrokeMessage =
     """
     {
@@ -1535,6 +1538,47 @@ class PageInkInstrumentedTest {
         assertTrue("and lands", awaitUntil { onMain { session.pendingBatchCount == 0 } })
         assertEquals("nothing went on the closed one", 0, firstCommits.size)
         assertEquals("two channels opened, one at a time", 2, server.requestCount)
+        onMain { session.disconnect() }
+    }
+
+    /**
+     * #656 review: the socket a new channel replaces takes its resend timer
+     * with it. An error code on the held channel schedules a resend; were it
+     * left running, it would wake before the new channel had caught up, find
+     * the session not live, and take the new channel for a failed one —
+     * retiring it and reconnecting a third time.
+     */
+    @Test
+    fun openingAChannelStopsTheResendTimerOfTheSocketItReplaces() {
+        val first = AtomicReference<WebSocket>()
+        openPage(first) { webSocket, type ->
+            if (type == "subscribe") webSocket.send("""{"type":"synced","last_seq":0}""")
+        }
+        // Catches up only after the held socket's resend would have woken
+        // (its first backoff step is one second).
+        openPage { webSocket, type ->
+            if (type == "subscribe") {
+                Thread {
+                    Thread.sleep(SLOW_CATCH_UP_MS)
+                    webSocket.send("""{"type":"synced","last_seq":0}""")
+                }.start()
+            }
+        }
+        val store = LocalStore.inMemory(context())
+        val session = PageInkSession(apiClient, "page_1", CoroutineScope(Dispatchers.Main), sync = SessionSync(store))
+        onMain { session.connect() }
+        assertTrue("first channel caught up", awaitUntil { session.canEdit })
+        first.get().send("""{"type":"error","code":"commit_failed","message":"Commit rejected"}""")
+        assertTrue("a resend is scheduled", awaitUntil { onMain { session.status?.kind == PageStatusKind.Retrying } })
+
+        onMain { session.connect() }
+
+        assertTrue("the new channel caught up", awaitUntil(timeoutMs = 10_000) { session.canEdit })
+        // Past the resend's wake-up and a reconnect's first backoff step.
+        Thread.sleep(1_500)
+        assertTrue("still live", onMain { session.canEdit })
+        assertEquals("nothing to report", null, onMain { session.status })
+        assertEquals("the new channel was not taken for a failed one", 2, server.requestCount)
         onMain { session.disconnect() }
     }
 

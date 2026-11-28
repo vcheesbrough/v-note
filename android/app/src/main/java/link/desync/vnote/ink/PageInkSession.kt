@@ -194,10 +194,17 @@ class PageInkSession(
     // Opens a page socket. Everything the session holds is kept, so the
     // `subscribe(lastSeq)` asks only for what it has not seen.
     //
-    // Whatever socket the session still holds is closed first (#656). Every
-    // path here retires it already, but one that did not would leave a second
-    // channel connected and subscribed for the life of the process.
+    // Whatever socket the session still holds is closed first (#656), with
+    // everything that belongs to it: its connect span, its replay window, and
+    // its resend timer, which would otherwise wake before the new socket has
+    // caught up and take it for a failed one. Every path here retires the
+    // socket already, but one that did not would leave a second channel
+    // connected and subscribed for the life of the process.
     private fun open() {
+        connectSpan?.fail(REPLACED_DETAIL)
+        connectSpan = null
+        endReplay(failure = REPLACED_DETAIL)
+        stopResend()
         retireSocket()
         val generation = ++socketGeneration
         connectSpan = Telemetry.span("realtime.connect", screen).attr("vnote.channel", "page")
@@ -678,6 +685,7 @@ class PageInkSession(
         private const val TAG = "PageInkSession"
         private const val RESTORE_FAILED = "Restoring the page failed"
         private const val CLOSED_DETAIL = "connection closed"
+        private const val REPLACED_DETAIL = "replaced by a new connection"
         private val RETRYABLE = setOf(PageStatusKind.Disconnected, PageStatusKind.SessionExpired)
 
         const val CONNECTING = "Connecting…"
