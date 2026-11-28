@@ -339,7 +339,7 @@ class PageInkInstrumentedTest {
 
         assertTrue(
             "recovered once the retry is stored",
-            awaitUntil(timeoutMs = 10_000) { session.pendingBatchCount == 0 && session.status == null },
+            awaitUntil(timeoutMs = 10_000) { onMain { session.pendingBatchCount == 0 && session.status == null } },
         )
         assertEquals("confirmed stroke rendered once", 1, session.strokes.size)
         assertEquals(
@@ -427,7 +427,7 @@ class PageInkInstrumentedTest {
             )
             assertTrue(
                 "$code: stored once the server takes it",
-                awaitUntil(timeoutMs = 10_000) { session.pendingBatchCount == 0 && session.status == null },
+                awaitUntil(timeoutMs = 10_000) { onMain { session.pendingBatchCount == 0 && session.status == null } },
             )
             assertEquals("$code: re-sent under the same id", 1, commits.toSet().size)
             assertEquals(
@@ -1206,7 +1206,7 @@ class PageInkInstrumentedTest {
         enqueueEchoingPage(stored = null, commits = commits)
         val second = openSession()
         assertEquals("drawn from the device's copy at once", listOf(stroke.id), second.strokes.map { it.id })
-        assertTrue("acknowledged", awaitUntil(timeoutMs = 10_000) { second.pendingBatchCount == 0 && second.canEdit })
+        assertTrue("acknowledged", awaitUntil(timeoutMs = 10_000) { onMain { second.pendingBatchCount == 0 && second.canEdit } })
         assertEquals("sent once", 1, commits.size)
         assertEquals(
             "nothing owed",
@@ -1687,7 +1687,7 @@ class PageInkInstrumentedTest {
 
         val session = openSession()
 
-        assertTrue("settled", awaitUntil { session.canEdit && session.pendingBatchCount == 0 })
+        assertTrue("settled", awaitUntil { onMain { session.canEdit && session.pendingBatchCount == 0 } })
         assertEquals("not drawn", emptyList<String>(), session.strokes.map { it.id })
         assertEquals(
             "nothing owed",

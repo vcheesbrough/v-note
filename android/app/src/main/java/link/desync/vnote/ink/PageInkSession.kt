@@ -88,6 +88,12 @@ class PageInkSession(
     var canEdit by mutableStateOf(false)
         private set
 
+    // The same, as the session itself acts on it. It turns true while a burst
+    // of events is being applied, and [canEdit] follows once the burst's
+    // writes are committed (#670): whoever sees the page caught up finds the
+    // store already saying so.
+    private var live = false
+
     // Non-null when there is something to say about this page's sync (#150):
     // connecting, disconnected, retrying, or no token to sync with. None of
     // it is shown on the page (#651): that is the top bar's status icon.
@@ -316,7 +322,7 @@ class PageInkSession(
         send: (PageSocket) -> Unit,
     ) {
         val activeSocket = socket
-        if (canEdit && activeSocket != null) {
+        if (live && activeSocket != null) {
             send(activeSocket)
             sync.store.outbox.markSent(opId)
         } else {
@@ -361,6 +367,7 @@ class PageInkSession(
             }
             settleAcknowledged()
         }
+        if (canEdit != live) canEdit = live
         if (publishDue) publishRenderableStrokes()
         if (events.size > 1) {
             AppLog.d(
@@ -477,7 +484,7 @@ class PageInkSession(
         if (socket == null) {
             return
         }
-        canEdit = true
+        live = true
         // Reset here, not on `welcome`: a socket that is welcomed and then
         // fails its replay every time must still back off.
         reconnectBackoff.reset()
@@ -537,7 +544,7 @@ class PageInkSession(
     }
 
     private fun idleIfDone() {
-        if (sync.headless && canEdit && !ledger.hasWork) sync.onIdle()
+        if (sync.headless && live && !ledger.hasWork) sync.onIdle()
     }
 
     // An error code on the open channel. Whatever it says, nothing is
@@ -569,7 +576,7 @@ class PageInkSession(
                 resendJob = null
                 when {
                     closing -> Unit
-                    canEdit -> resendPending()
+                    live -> resendPending()
                     // Failed before the replay caught up (`replay_failed`,
                     // `welcome_failed`): the socket stays open but will never
                     // reach `synced`, so start over on a new one, which
@@ -588,6 +595,7 @@ class PageInkSession(
     // A headless session that failed does not retry by itself: it hands its
     // slot back, and the sync engine tries the page again on its backoff.
     private fun standDown() {
+        live = false
         canEdit = false
         retireSocket()
         sync.onIdle()
@@ -640,6 +648,7 @@ class PageInkSession(
         connectSpan = null
         // A socket that drops mid-replay never sends `synced`: paint what came.
         endReplay(failure = "disconnected")
+        live = false
         canEdit = false
         stopResend()
         if (closing) return
@@ -663,6 +672,7 @@ class PageInkSession(
         connectSpan?.fail(message)
         connectSpan = null
         endReplay(failure = "unauthorized")
+        live = false
         canEdit = false
         stopResend()
         retireSocket()
