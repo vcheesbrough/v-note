@@ -1465,6 +1465,169 @@ class PageInkInstrumentedTest {
         onMain { session.disconnect() }
     }
 
+    /**
+     * #670: the server answers a backlog with one echo per entry, all at
+     * once. Each echo used to be confirmed in a write of its own, and the
+     * sync time in another — two syncs to storage per entry on the main
+     * thread, hundreds after a long offline session, which stalled the pen as
+     * the page came online. Echoes that arrive together are now confirmed
+     * together, and nothing about the outcome changes: every stroke is
+     * confirmed once, in the order the server stored it.
+     */
+    @Test
+    fun aBacklogsEchoesAreConfirmedTogetherNotInOneWriteEach() {
+        val store = LocalStore.inMemory(context())
+        val status = SyncStatus(store)
+        val createPending = AtomicBoolean(true)
+        val socket = AtomicReference<WebSocket>()
+        val commits = CopyOnWriteArrayList<JSONObject>()
+        // Takes every commit and holds its echo until the test asks, so the
+        // writes counted below are the echoes' and nothing else's.
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .webSocketUpgrade(
+                    object : AnsweringCloses() {
+                        override fun onOpen(
+                            webSocket: WebSocket,
+                            response: okhttp3.Response,
+                        ) {
+                            socket.set(webSocket)
+                            webSocket.send("""{"type":"welcome","session_id":"me","last_seq":0}""")
+                        }
+
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            val message = JSONObject(text)
+                            when (message.getString("type")) {
+                                "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
+                                "commit-batch" -> commits += message
+                            }
+                        }
+                    },
+                ).build(),
+        )
+        val session =
+            PageInkSession(
+                apiClient,
+                "page_echoes",
+                CoroutineScope(Dispatchers.Main),
+                sync = SessionSync(store, status, createPending = { createPending.get() }),
+            )
+        onMain { session.connect() }
+        val strokes = (0 until OFFLINE_STROKES).map { offlineStroke(it) }
+        onMain { strokes.forEach(session::commitStroke) }
+        createPending.set(false)
+        onMain { session.createAcknowledged() }
+        assertTrue("the backlog goes out", awaitUntil(timeoutMs = 10_000) { commits.size == OFFLINE_STROKES })
+        assertTrue(
+            "every entry marked sent",
+            awaitUntil {
+                store.outbox.read
+                    .forPage("page_echoes")
+                    .all { it.state == OpState.Sent }
+            },
+        )
+        val writesBefore = store.changes.value
+
+        commits.forEachIndexed { index, commit ->
+            socket.get().send(
+                JSONObject()
+                    .put("type", "stroke-batch")
+                    .put("seq", index + 1)
+                    .put("client_batch_id", commit.getString("client_batch_id"))
+                    .put("strokes", commit.getJSONArray("strokes"))
+                    .toString(),
+            )
+        }
+
+        assertTrue("every echo confirms its stroke", awaitUntil(timeoutMs = 10_000) { onMain { session.pendingBatchCount == 0 } })
+        // One write per echo would be at least one for each of them, and was
+        // two. A burst that straddles two batches is still only two writes.
+        val writes = store.changes.value - writesBefore
+        assertTrue("echoes confirmed together, not one write each: $writes writes", writes < OFFLINE_STROKES / 4)
+        assertEquals("every stroke drawn once, in order", strokes.map { it.id }, onMain { session.strokes.map { it.id } })
+        assertEquals(
+            "every stroke held as confirmed ink, in server order",
+            strokes.map { it.id },
+            store.ink
+                .load("page_echoes")
+                .batches
+                .flatMap { batch -> batch.strokes.map { it.id } },
+        )
+        assertEquals("nothing left owed", 0, store.outbox.read.unsyncedCount())
+        assertEquals("the replay cursor at the last echo", OFFLINE_STROKES.toLong(), store.ink.load("page_echoes").lastSeq)
+        assertTrue("the sync time recorded", onMain { status.lastSyncAt != null && status.pendingCount == 0 })
+        onMain { session.disconnect() }
+    }
+
+    /**
+     * #670: events wait a moment to be applied together, and a close does not
+     * overtake them. An echo the server sent just before it dropped the
+     * socket still confirms its stroke, so the stroke is not sent again.
+     */
+    @Test
+    fun anEchoSentJustBeforeTheSocketClosesIsStillApplied() {
+        val commits = CopyOnWriteArrayList<JSONObject>()
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .webSocketUpgrade(
+                    object : AnsweringCloses() {
+                        override fun onOpen(
+                            webSocket: WebSocket,
+                            response: okhttp3.Response,
+                        ) {
+                            webSocket.send("""{"type":"welcome","session_id":"me","last_seq":0}""")
+                        }
+
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            val message = JSONObject(text)
+                            when (message.getString("type")) {
+                                "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
+                                "commit-batch" -> {
+                                    commits += message
+                                    // Another device's ink first, so the echo
+                                    // arrives right behind an applied batch
+                                    // and waits for the next.
+                                    webSocket.send(remoteBatch(seq = 1, id = "remote-1"))
+                                    webSocket.send(
+                                        JSONObject()
+                                            .put("type", "stroke-batch")
+                                            .put("seq", 2)
+                                            .put("client_batch_id", message.getString("client_batch_id"))
+                                            .put("strokes", message.getJSONArray("strokes"))
+                                            .toString(),
+                                    )
+                                    webSocket.close(1013, "lagged")
+                                }
+                            }
+                        }
+                    },
+                ).build(),
+        )
+        val recommits = CopyOnWriteArrayList<JSONObject>()
+        enqueueEchoingPage(stored = null, commits = recommits)
+        val session = onMain { openSession() }
+        assertTrue("page channel caught up", awaitUntil { session.canEdit })
+        val mine = offlineStroke(0)
+
+        onMain { session.commitStroke(mine) }
+
+        assertTrue("sent", awaitUntil { commits.size == 1 })
+        assertTrue("disconnected", awaitUntil { onMain { session.status?.kind == PageStatusKind.Disconnected } })
+        assertEquals("confirmed by the echo that came before the close", 0, onMain { session.pendingBatchCount })
+        assertEquals("both strokes drawn", listOf("remote-1", mine.id), onMain { session.strokes.map { it.id } })
+        assertTrue("live again on the next socket", awaitUntil(timeoutMs = 10_000) { onMain { session.canEdit } })
+        assertEquals("and never sent again", emptyList<JSONObject>(), recommits.toList())
+        onMain { session.disconnect() }
+    }
+
     // A pen stroke of a realistic length, distinct per [index].
     private fun offlineStroke(index: Int): Stroke =
         Stroke(

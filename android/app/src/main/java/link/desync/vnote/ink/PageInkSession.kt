@@ -109,6 +109,26 @@ class PageInkSession(
 
     private var socket: PageSocket? = null
 
+    // Events off the socket, applied a burst at a time (#670). Each carries
+    // the generation of the socket it came from.
+    private val inbox =
+        EventInbox<Pair<Int, PageEvent>>(
+            clock = SystemClock::elapsedRealtime,
+            schedule = { delayMs, run ->
+                scope.launch(Dispatchers.Main) {
+                    delay(delayMs)
+                    run()
+                }
+            },
+            apply = ::applyEvents,
+        )
+
+    // Set while a burst is applied, and settled once at its end: the page is
+    // painted once and the sync status written once, however many events the
+    // burst held.
+    private var publishDue = false
+    private var acknowledgedDue = false
+
     // True from `subscribe` until the server's `synced`: replayed batches are
     // applied as they arrive but painted once, at the end (#323).
     private var replaying = false
@@ -205,7 +225,7 @@ class PageInkSession(
                     // OkHttp's reader thread and every handler writes Compose
                     // state, which must not race the UI's snapshot reads (#465).
                     override fun onEvent(event: PageEvent) {
-                        scope.launch(Dispatchers.Main) { if (generation == socketGeneration) handle(event) }
+                        inbox.offer(generation to event)
                     }
 
                     override fun onError(message: String) {
@@ -213,18 +233,16 @@ class PageInkSession(
                     }
 
                     override fun onConnectionFailure(failure: ConnectionFailure) {
-                        scope.launch(Dispatchers.Main) { if (generation == socketGeneration) handleDisconnected(failure) }
+                        afterEvents(generation) { handleDisconnected(failure) }
                     }
 
                     override fun onUnauthorized(message: String) {
-                        scope.launch(Dispatchers.Main) { if (generation == socketGeneration) handleUnauthorized(message) }
+                        afterEvents(generation) { handleUnauthorized(message) }
                     }
 
                     override fun onClosed() {
-                        scope.launch(Dispatchers.Main) {
-                            if (generation == socketGeneration) {
-                                handleDisconnected(ConnectionFailure(CLOSED_DETAIL, hostOf(apiClient.baseUrl), ErrorClass.OFFLINE, null))
-                            }
+                        afterEvents(generation) {
+                            handleDisconnected(ConnectionFailure(CLOSED_DETAIL, hostOf(apiClient.baseUrl), ErrorClass.OFFLINE, null))
                         }
                     }
                 },
@@ -308,6 +326,48 @@ class PageInkSession(
             // the one before and the nib would fall behind the pen.
             AppLog.i(TAG, "edit kept for sync: owed=${ledger.owedCount}", context = screen)
             refreshSyncCounts()
+        }
+    }
+
+    // The socket failed or closed. The events it delivered first are applied
+    // first, as they arrived: an error code sent just before a close is still
+    // heard, though its burst had not been applied yet.
+    private fun afterEvents(
+        generation: Int,
+        block: () -> Unit,
+    ) {
+        scope.launch(Dispatchers.Main) {
+            inbox.flush()
+            if (generation == socketGeneration) block()
+        }
+    }
+
+    // One burst off the socket (#670), in one store transaction — one sync to
+    // storage, where each event's own confirmation was one — then one paint
+    // and one sync-status update. A reconnect answers a backlog drawn offline
+    // with an echo per entry, and paying for each on the main thread stalled
+    // the pen as the page came online.
+    private fun applyEvents(events: List<Pair<Int, PageEvent>>) {
+        val startedAt = SystemClock.elapsedRealtime()
+        sync.store.transaction {
+            for ((generation, event) in events) {
+                // A socket retired meanwhile — even by an event earlier in
+                // this burst — is not listened to.
+                if (generation != socketGeneration) continue
+                // An error code is newer than the echoes before it: they are
+                // settled first, so it is the error that is left showing.
+                if (event is PageEvent.Failure) settleAcknowledged()
+                handle(event)
+            }
+            settleAcknowledged()
+        }
+        if (publishDue) publishRenderableStrokes()
+        if (events.size > 1) {
+            AppLog.d(
+                TAG,
+                "page events applied together: events=${events.size} durationMs=${SystemClock.elapsedRealtime() - startedAt}",
+                context = screen,
+            )
         }
     }
 
@@ -451,10 +511,18 @@ class PageInkSession(
         }
     }
 
-    // An edit of ours reached the server — which is the server answering, so
+    // An edit of ours reached the server. Noted here and settled once for
+    // the burst of events it arrived in ([applyEvents]).
+    private fun acknowledged() {
+        acknowledgedDue = true
+    }
+
+    // Edits of ours reached the server — which is the server answering, so
     // whatever was last reported as failing is not failing now (#651): an
     // error code on a commit is cleared by the commit that lands.
-    private fun acknowledged() {
+    private fun settleAcknowledged() {
+        if (!acknowledgedDue) return
+        acknowledgedDue = false
         sync.status?.reportReachable()
         sync.status?.markSynced()
         refreshSyncCounts()
@@ -550,13 +618,13 @@ class PageInkSession(
         publishRenderableStrokes()
     }
 
+    // Painted once, at the end of the burst of events this is one of.
     private fun publishUnlessReplaying() {
-        if (!replaying) {
-            publishRenderableStrokes()
-        }
+        if (!replaying) publishDue = true
     }
 
     private fun publishRenderableStrokes() {
+        publishDue = false
         strokes = ledger.renderable()
     }
 
