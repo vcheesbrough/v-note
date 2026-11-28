@@ -28,6 +28,7 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -1462,6 +1463,78 @@ class PageInkInstrumentedTest {
         // be at least one for each of them.
         val writes = store.changes.value - writesBefore
         assertTrue("one write for the backlog, not one per entry: $writes writes", writes < OFFLINE_STROKES)
+        onMain { session.disconnect() }
+    }
+
+    /**
+     * #656: opening a channel closes whatever socket the session still holds.
+     * Every reconnect path retires its socket first; connecting a session that
+     * is already live is the one public way to reach the open with a socket
+     * held. Without the guard the first channel stayed connected and
+     * subscribed for the life of the process, beside the one replacing it.
+     */
+    @Test
+    fun openingAChannelClosesTheSocketTheSessionStillHolds() {
+        val firstClosedByClient = CountDownLatch(1)
+        val firstCommits = CopyOnWriteArrayList<JSONObject>()
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .webSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onOpen(
+                            webSocket: WebSocket,
+                            response: okhttp3.Response,
+                        ) {
+                            webSocket.send("""{"type":"welcome","session_id":"me","last_seq":0}""")
+                        }
+
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            val message = JSONObject(text)
+                            when (message.getString("type")) {
+                                "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
+                                "commit-batch" -> firstCommits += message
+                            }
+                        }
+
+                        // Only the app closes this socket: the server never does.
+                        override fun onClosing(
+                            webSocket: WebSocket,
+                            code: Int,
+                            reason: String,
+                        ) {
+                            firstClosedByClient.countDown()
+                            webSocket.close(code, reason)
+                        }
+                    },
+                ).build(),
+        )
+        val commits = CopyOnWriteArrayList<JSONObject>()
+        enqueueEchoingPage(stored = null, commits = commits)
+        val store = LocalStore.inMemory(context())
+        val session = PageInkSession(apiClient, "page_1", CoroutineScope(Dispatchers.Main), sync = SessionSync(store))
+        onMain { session.connect() }
+        assertTrue("first channel caught up", awaitUntil { session.canEdit })
+
+        // Read in the same main-thread turn: the new channel's welcome cannot
+        // have been handled yet.
+        val liveAfterReconnect =
+            onMain {
+                session.connect()
+                session.canEdit
+            }
+        assertFalse("not live until the new channel catches up", liveAfterReconnect)
+
+        assertTrue("the first channel is closed, not left connected", firstClosedByClient.await(5, TimeUnit.SECONDS))
+        assertTrue("the new channel caught up", awaitUntil { session.canEdit })
+        onMain { session.commitStroke(Stroke(points = listOf(StrokePoint(1.0, 2.0, 0)))) }
+        assertTrue("the stroke went on the new channel", awaitUntil { commits.size == 1 })
+        assertTrue("and lands", awaitUntil { onMain { session.pendingBatchCount == 0 } })
+        assertEquals("nothing went on the closed one", 0, firstCommits.size)
+        assertEquals("two channels opened, one at a time", 2, server.requestCount)
         onMain { session.disconnect() }
     }
 

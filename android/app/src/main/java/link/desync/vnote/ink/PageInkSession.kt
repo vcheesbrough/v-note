@@ -188,13 +188,17 @@ class PageInkSession(
         stopResend()
         refreshedAfterUnauthorized = false
         reconnectBackoff.reset()
-        retireSocket()
         open()
     }
 
     // Opens a page socket. Everything the session holds is kept, so the
     // `subscribe(lastSeq)` asks only for what it has not seen.
+    //
+    // Whatever socket the session still holds is closed first (#656). Every
+    // path here retires it already, but one that did not would leave a second
+    // channel connected and subscribed for the life of the process.
     private fun open() {
+        retireSocket()
         val generation = ++socketGeneration
         connectSpan = Telemetry.span("realtime.connect", screen).attr("vnote.channel", "page")
         val opened =
@@ -636,7 +640,10 @@ class PageInkSession(
         sync.onIdle()
     }
 
+    // No socket, nothing going out: an edit made before the next socket has
+    // caught up waits for it, instead of reaching a channel not yet subscribed.
     private fun retireSocket() {
+        canEdit = false
         socketGeneration++
         socket?.close()
         socket = null
