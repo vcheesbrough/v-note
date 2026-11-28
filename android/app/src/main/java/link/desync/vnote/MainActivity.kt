@@ -10,8 +10,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -503,10 +508,17 @@ private fun AppRoot(content: @Composable () -> Unit) {
             text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.FLAVOR}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            // Edge to edge (SDK 36 from Android 15), the navigation bar — on a
+            // tablet, the taskbar — sits over the bottom of the window, and
+            // the watermark lay half under it (#210). The inset comes before
+            // the tag so the tagged node is the watermark itself, not the
+            // strip of bar beneath it.
             modifier =
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .testTag("version-watermark")
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    ).testTag("version-watermark")
                     .padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
