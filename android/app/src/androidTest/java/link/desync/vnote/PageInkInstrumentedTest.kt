@@ -1628,9 +1628,113 @@ class PageInkInstrumentedTest {
         assertEquals("confirmed by the echo that came before the close", 0, onMain { session.pendingBatchCount })
         assertEquals("both strokes drawn", listOf("remote-1", mine.id), onMain { session.strokes.map { it.id } })
         assertTrue("live again on the next socket", awaitUntil(timeoutMs = 10_000) { onMain { session.canEdit } })
-        assertEquals("and never sent again", emptyList<JSONObject>(), recommits.toList())
+        // A resend at catch-up would reach the server ahead of anything drawn
+        // after it, so the next stroke arriving alone shows there was none.
+        val next = offlineStroke(1)
+        onMain { session.commitStroke(next) }
+        assertTrue("the next stroke goes out", awaitUntil { recommits.isNotEmpty() })
+        assertEquals(
+            "and the confirmed one was never sent again",
+            listOf(next.id),
+            recommits.map { it.getJSONArray("strokes").getJSONObject(0).getString("id") },
+        )
         onMain { session.disconnect() }
     }
+
+    /**
+     * #670: within one burst, events still count in the order they arrived.
+     * An echo followed straight away by an error code for a later edit leaves
+     * the error showing — the app is not reported reachable by the older
+     * echo after the newer refusal.
+     */
+    @Test
+    fun anErrorCodeRightBehindAnEchoIsWhatIsLeftShowing() {
+        val store = LocalStore.inMemory(context())
+        val status = SyncStatus(store)
+        val commits = CopyOnWriteArrayList<JSONObject>()
+        val answered = CountDownLatch(1)
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .webSocketUpgrade(
+                    object : AnsweringCloses() {
+                        override fun onOpen(
+                            webSocket: WebSocket,
+                            response: okhttp3.Response,
+                        ) {
+                            webSocket.send("""{"type":"welcome","session_id":"me","last_seq":0}""")
+                        }
+
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            val message = JSONObject(text)
+                            when (message.getString("type")) {
+                                "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
+                                "commit-batch" -> {
+                                    commits += message
+                                    // The first commit waits; the second is
+                                    // refused right behind the first's echo;
+                                    // from then on every commit is stored.
+                                    when (commits.size) {
+                                        1 -> Unit
+                                        2 -> {
+                                            webSocket.send(echoOf(commits[0], seq = 1))
+                                            webSocket.send(
+                                                JSONObject()
+                                                    .put("type", "error")
+                                                    .put("code", "commit_failed")
+                                                    .put("message", "could not persist strokes")
+                                                    .put("client_mutation_id", message.getString("client_batch_id"))
+                                                    .toString(),
+                                            )
+                                            answered.countDown()
+                                        }
+                                        else -> webSocket.send(echoOf(message, seq = commits.size))
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ).build(),
+        )
+        val session = PageInkSession(apiClient, "page_burst", CoroutineScope(Dispatchers.Main), sync = SessionSync(store, status))
+        onMain { session.connect() }
+        assertTrue("page channel caught up", awaitUntil { onMain { session.canEdit } })
+        onMain { session.commitStroke(offlineStroke(0)) }
+        assertTrue("first stroke sent", awaitUntil { commits.size == 1 })
+
+        // The main thread is held until both answers are in, so they are
+        // applied as one burst.
+        onMain {
+            session.commitStroke(offlineStroke(1))
+            answered.await(5, TimeUnit.SECONDS)
+            Thread.sleep(200)
+        }
+
+        assertTrue("retrying the refused stroke", awaitUntil { onMain { session.status?.kind == PageStatusKind.Retrying } })
+        assertEquals("the refusal is what the app reports", "commit_failed", onMain { status.problem?.errorClass })
+        assertEquals("the echoed stroke is confirmed, the refused one owed", 1, onMain { session.pendingBatchCount })
+        assertTrue(
+            "and it recovers once the server takes the stroke",
+            awaitUntil(timeoutMs = 10_000) {
+                onMain { session.pendingBatchCount == 0 && session.status == null && status.problem == null }
+            },
+        )
+        onMain { session.disconnect() }
+    }
+
+    private fun echoOf(
+        commit: JSONObject,
+        seq: Int,
+    ): String =
+        JSONObject()
+            .put("type", "stroke-batch")
+            .put("seq", seq)
+            .put("client_batch_id", commit.getString("client_batch_id"))
+            .put("strokes", commit.getJSONArray("strokes"))
+            .toString()
 
     /**
      * #656: opening a channel closes whatever socket the session still holds.

@@ -135,6 +135,13 @@ class PageInkSession(
     private var publishDue = false
     private var acknowledgedDue = false
 
+    // True while a burst is applied. [SessionSync.onIdle] asked for meanwhile
+    // waits in [idleDue] until the burst's writes are committed and [canEdit]
+    // says what the session found: the sync engine reads both when told, and
+    // on an immediate dispatcher it is told inline.
+    private var applying = false
+    private var idleDue = false
+
     // True from `subscribe` until the server's `synced`: replayed batches are
     // applied as they arrive but painted once, at the end (#323).
     private var replaying = false
@@ -362,20 +369,30 @@ class PageInkSession(
     // the pen as the page came online.
     private fun applyEvents(events: List<Pair<Int, PageEvent>>) {
         val startedAt = SystemClock.elapsedRealtime()
-        sync.store.transaction {
-            for ((generation, event) in events) {
-                // A socket retired meanwhile — even by an event earlier in
-                // this burst — is not listened to.
-                if (generation != socketGeneration) continue
-                // An error code is newer than the echoes before it: they are
-                // settled first, so it is the error that is left showing.
-                if (event is PageEvent.Failure) settleAcknowledged()
-                handle(event)
+        applying = true
+        try {
+            sync.store.transaction {
+                for ((generation, event) in events) {
+                    // A socket retired meanwhile — even by an event earlier
+                    // in this burst — is not listened to.
+                    if (generation != socketGeneration) continue
+                    // An error code is newer than the echoes before it: they
+                    // are settled first, so it is the error that is left
+                    // showing.
+                    if (event is PageEvent.Failure) settleAcknowledged()
+                    handle(event)
+                }
+                settleAcknowledged()
             }
-            settleAcknowledged()
+        } finally {
+            applying = false
         }
         if (canEdit != live) canEdit = live
         if (publishDue) publishRenderableStrokes()
+        if (idleDue) {
+            idleDue = false
+            sync.onIdle()
+        }
         if (events.size > 1) {
             AppLog.d(
                 TAG,
@@ -550,8 +567,14 @@ class PageInkSession(
         idleIfDone()
     }
 
+    // Nothing more this session can do now. Told to the sync engine at once,
+    // or at the end of the burst being applied.
+    private fun idle() {
+        if (applying) idleDue = true else sync.onIdle()
+    }
+
     private fun idleIfDone() {
-        if (sync.headless && live && !ledger.hasWork) sync.onIdle()
+        if (sync.headless && live && !ledger.hasWork) idle()
     }
 
     // An error code on the open channel. Whatever it says, nothing is
@@ -605,7 +628,7 @@ class PageInkSession(
         live = false
         canEdit = false
         retireSocket()
-        sync.onIdle()
+        idle()
     }
 
     private fun beginReplay() {

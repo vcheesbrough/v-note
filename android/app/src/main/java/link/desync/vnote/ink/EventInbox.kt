@@ -26,21 +26,13 @@ internal class EventInbox<T>(
     private val queue = ConcurrentLinkedQueue<T>()
     private val scheduled = AtomicBoolean(false)
 
-    // When the last batch was applied; null before the first.
+    // When the last batch finished being applied; null before the first.
     @Volatile
     private var appliedAt: Long? = null
 
     fun offer(event: T) {
         queue.add(event)
-        if (!scheduled.compareAndSet(false, true)) return
-        val sinceLast = appliedAt?.let { clock() - it }
-        val delayMs = if (sinceLast == null) 0L else (MIN_GAP_MS - sinceLast).coerceIn(0, MIN_GAP_MS)
-        schedule(delayMs) {
-            // Cleared before the queue is read: an event offered from here on
-            // schedules the next batch, and one offered earlier is in this one.
-            scheduled.set(false)
-            flush()
-        }
+        if (scheduled.compareAndSet(false, true)) schedule(gapLeft(), ::applyWhenDue)
     }
 
     // Applies everything waiting, now. For a caller on the applying thread
@@ -48,8 +40,32 @@ internal class EventInbox<T>(
     fun flush() {
         val batch = generateSequence(queue::poll).toList()
         if (batch.isEmpty()) return
-        appliedAt = clock()
-        apply(batch)
+        try {
+            apply(batch)
+        } finally {
+            // The gap runs from the end of a batch, not its start: one that
+            // took long must not be followed at once by the next.
+            appliedAt = clock()
+        }
+    }
+
+    // The gap is checked again here: a batch may have been applied, or still
+    // have been running, after [offer] worked out how long to wait.
+    private fun applyWhenDue() {
+        val wait = gapLeft()
+        if (wait > 0) {
+            schedule(wait, ::applyWhenDue)
+            return
+        }
+        // Cleared before the queue is read: an event offered from here on
+        // schedules the next batch, and one offered earlier is in this one.
+        scheduled.set(false)
+        flush()
+    }
+
+    private fun gapLeft(): Long {
+        val last = appliedAt ?: return 0
+        return (MIN_GAP_MS - (clock() - last)).coerceIn(0, MIN_GAP_MS)
     }
 
     companion object {

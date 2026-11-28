@@ -241,6 +241,57 @@ class SyncEngineInstrumentedTest {
         assertEquals("reachable again", null, onMain { status.problem })
     }
 
+    /**
+     * #670: the app runs the engine on an immediate main dispatcher
+     * (`lifecycleScope`), where a session's "nothing more to do" reaches the
+     * engine inline rather than on a later turn. A background fetch that
+     * caught up must be taken as caught up there too: its page's ink is
+     * marked current and it is not tried again as though it had failed.
+     */
+    @Test
+    fun aFetchThatCatchesUpIsDoneOnAnImmediateDispatcherToo() {
+        val immediate = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val appEngine = onMain { SyncEngine(client, store, status, immediate) }
+        try {
+            onMain {
+                store.library.write(listOf(page(HEALTHY)))
+                appEngine.start()
+            }
+
+            assertTrue("the page's ink is marked current", awaitUntil(5_000) { onMain { store.library.staleInk().isEmpty() } })
+            // Past the first backoff step: a fetch filed as failed is retried there.
+            Thread.sleep(1_500)
+            assertEquals("fetched once, not retried as a failure", 1, upgrades[HEALTHY]?.get())
+            assertEquals("nothing to report", null, onMain { status.problem })
+        } finally {
+            onMain { appEngine.stop() }
+            immediate.cancel()
+        }
+    }
+
+    /** The same on the replay path: an edit owed is sent, lands, and the page is done. */
+    @Test
+    fun aReplayThatLandsIsDoneOnAnImmediateDispatcherToo() {
+        val immediate = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val appEngine = onMain { SyncEngine(client, store, status, immediate) }
+        try {
+            onMain {
+                store.library.write(listOf(page(HEALTHY)))
+                owe(HEALTHY)
+                appEngine.start()
+            }
+
+            assertTrue("the edit lands", awaitUntil(5_000) { onMain { store.outbox.read.unsyncedCount() } == 0 })
+            assertTrue("the page's ink is marked current", awaitUntil(5_000) { onMain { store.library.staleInk().isEmpty() } })
+            Thread.sleep(1_500)
+            assertEquals("sent once", 1, stored[HEALTHY]?.size)
+            assertEquals("nothing to report", null, onMain { status.problem })
+        } finally {
+            onMain { appEngine.stop() }
+            immediate.cancel()
+        }
+    }
+
     private fun owe(pageId: String) {
         store.outbox.enqueue(pageId, Edit.Batch("batch_$pageId", listOf(Stroke(points = listOf(StrokePoint(1.0, 2.0, 0))))))
     }

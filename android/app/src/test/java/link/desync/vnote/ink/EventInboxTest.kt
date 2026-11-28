@@ -98,6 +98,38 @@ class EventInboxTest {
         assertEquals(listOf(listOf("before"), listOf("during")), reentrant)
     }
 
+    /**
+     * The gap is idle time: it runs from the end of a batch. A batch that
+     * takes longer than the gap to apply — a long backlog on a slow device —
+     * is not followed at once by the events that arrived while it ran.
+     */
+    @Test
+    fun theGapRunsFromTheEndOfABatchHoweverLongItTook() {
+        val started = mutableListOf<Long>()
+        val finished = mutableListOf<Long>()
+        lateinit var inbox: EventInbox<String>
+        inbox =
+            EventInbox(
+                clock = { now },
+                schedule = { delayMs, run -> scheduled += delayMs to run },
+                apply = { batch ->
+                    started += now
+                    if (batch == listOf("backlog")) {
+                        now += 4 * EventInbox.MIN_GAP_MS
+                        // Arrives while the batch is still being applied.
+                        inbox.offer("during")
+                    }
+                    finished += now
+                },
+            )
+        inbox.offer("backlog")
+
+        runScheduled()
+
+        assertEquals("both applied", 2, started.size)
+        assertEquals("the next batch starts a full gap after the long one ended", finished[0] + EventInbox.MIN_GAP_MS, started[1])
+    }
+
     /** A close flushes: what arrived before it is applied before it is handled. */
     @Test
     fun flushAppliesWhatIsWaitingNowAndLeavesNothingForTheScheduledRun() {
