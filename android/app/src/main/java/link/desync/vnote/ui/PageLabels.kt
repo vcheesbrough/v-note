@@ -16,6 +16,19 @@ fun PageSummary.displayTitle(): String =
         updatedAt.approximateRelativeTimestamp()
     }
 
+// The open page's name (#669). An untitled page is named by its age, which
+// is the newer of the page's last-updated time — the listing's, moved on by
+// the library channel's `page-updated` — and this device's last edit to it
+// ([editedHereAt]), so drawing on it makes it "just now" at once, offline too.
+fun PageSummary.openPageTitle(
+    editedHereAt: Instant?,
+    now: Instant,
+): String {
+    if (hasDisplayTitle()) return title
+    val latest = listOfNotNull(updatedAt.parseInstant(), editedHereAt).maxOrNull() ?: return updatedAt.compactTimestamp()
+    return latest.relativeTo(now)
+}
+
 fun PageSummary.displayUpdatedAge(): String = updatedAt.approximateRelativeTimestamp()
 
 // When a binned page went to the bin (#631), as the bin lists it.
@@ -27,9 +40,10 @@ private fun String.compactTimestamp(): String =
         .replace('T', ' ')
         .take(16)
 
-private fun String.approximateRelativeTimestamp(): String {
-    val instant = parseInstant() ?: return compactTimestamp()
-    val elapsedSeconds = Duration.between(instant, Instant.now()).seconds.coerceAtLeast(0)
+private fun String.approximateRelativeTimestamp(): String = parseInstant()?.relativeTo(Instant.now()) ?: compactTimestamp()
+
+private fun Instant.relativeTo(now: Instant): String {
+    val elapsedSeconds = Duration.between(this, now).seconds.coerceAtLeast(0)
     val amountAndUnit =
         when (elapsedSeconds) {
             in 0..89 -> return "just now"

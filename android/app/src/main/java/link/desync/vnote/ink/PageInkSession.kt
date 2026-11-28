@@ -26,6 +26,7 @@ import link.desync.vnote.telemetry.Attribute
 import link.desync.vnote.telemetry.OpenSpan
 import link.desync.vnote.telemetry.SpanContext
 import link.desync.vnote.telemetry.Telemetry
+import java.time.Instant
 import java.util.UUID
 
 // Drives one page's ink channel: opens the page from the device's own copy,
@@ -101,6 +102,13 @@ class PageInkSession(
     // committed to a binned page is still stored — the page just stays in the
     // bin — so this is a notice, not a block.
     var binnedAt by mutableStateOf<String?>(null)
+        private set
+
+    // When this device last edited the page in this session (#669), or null
+    // before its first edit: what makes an untitled page's name, its age,
+    // "just now" the moment ink lands, connected or not. The outbox moves the
+    // stored page's time with the same edit.
+    var editedAt by mutableStateOf<Instant?>(null)
         private set
 
     // Why the notice's last Restore failed; null once a restore lands.
@@ -268,6 +276,7 @@ class PageInkSession(
         }
         val clientBatchId = "batch_${newId()}"
         ledger.record(Edit.Batch(clientBatchId, listOf(stroke)))
+        editedAt = Instant.now()
         strokeSpans[clientBatchId] = StrokeSpans.open(screen, clientBatchId, stroke)
         publishRenderableStrokes()
         sendIfLive(clientBatchId) { it.commitBatch(clientBatchId, listOf(stroke)) }
@@ -287,6 +296,7 @@ class PageInkSession(
         }
         val clientMutationId = "paper_${newId()}"
         ledger.record(Edit.SetPaper(clientMutationId, next))
+        editedAt = Instant.now()
         paperState = next
         sendIfLive(clientMutationId) { it.setPaper(clientMutationId, next) }
     }
@@ -296,6 +306,7 @@ class PageInkSession(
         val clientMutationId = "erase_${newId()}"
         val uniqueIds = strokeIds.toSet()
         ledger.record(Edit.Erase(clientMutationId, uniqueIds))
+        editedAt = Instant.now()
         publishRenderableStrokes()
         sendIfLive(clientMutationId) { it.commitTombstones(clientMutationId, uniqueIds.toList()) }
     }

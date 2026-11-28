@@ -70,6 +70,22 @@ class LibraryStateHolderTest {
         assertTrue(holder.bin.pages.isEmpty())
     }
 
+    // #669: an untitled open page is named by its age, so it follows the
+    // server's last-updated time — another device's edit moves it.
+    @Test
+    fun anEditElsewhereMovesTheOpenPagesTime() {
+        holder.applyLibraryEvent(LibraryEvent.PageCreated(page("a")))
+        holder.applyLibraryEvent(LibraryEvent.PageCreated(page("b")))
+        holder.openPage(page("a"))
+
+        holder.applyLibraryEvent(LibraryEvent.PageUpdated("a", "2026-07-22T10:00:00Z"))
+        assertEquals("2026-07-22T10:00:00Z", holder.selectedPage?.updatedAt)
+
+        holder.applyLibraryEvent(LibraryEvent.PageUpdated("b", "2026-07-22T11:00:00Z"))
+        assertEquals("another page's edit leaves it", "2026-07-22T10:00:00Z", holder.selectedPage?.updatedAt)
+        assertEquals("a", holder.selectedPage?.id)
+    }
+
     @Test
     fun deletingAnotherPageLeavesTheOpenPageOpen() {
         holder.applyLibraryEvent(LibraryEvent.PageCreated(page("a")))

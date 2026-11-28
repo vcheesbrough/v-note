@@ -34,13 +34,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import link.desync.vnote.api.ApiClient
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.store.LocalStore
 import link.desync.vnote.ui.VNoteTopBar
-import link.desync.vnote.ui.displayTitle
 import link.desync.vnote.ui.hasDisplayTitle
 
 // The open-page screen: top bar (back, title, paper, pen and eraser controls)
@@ -103,12 +101,10 @@ fun PageCanvasScreen(
             IconButton(onClick = requestLeave) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back to library")
             }
-            Text(
-                page.displayTitle(),
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
+            PageTitle(
+                page = page,
+                editedHereAt = { session.editedAt },
+                modifier = Modifier.weight(1f).testTag("page-title"),
             )
             PaperControl(
                 paper = session.paper,

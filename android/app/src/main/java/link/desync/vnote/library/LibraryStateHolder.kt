@@ -204,6 +204,13 @@ internal class LibraryStateHolder(
         snapshotRecorders.forEach { it.events += event }
         pages = localTimes.applying(pages, event)
         bin.apply(event)
+        // The open page's last-updated time follows the server's (#669): an
+        // untitled page is named by its age, so an edit from another device
+        // moves the name on the page that is open here too.
+        val open = selectedPage
+        if (event is LibraryEvent.PageUpdated && open?.id == event.pageId) {
+            selectedPage = open.copy(updatedAt = event.updatedAt)
+        }
         if (event is LibraryEvent.PageDeleted) {
             // Gone for good: so is its confirmed ink. Edits still owed to it
             // stay owed, and the status details offer them as a new page
