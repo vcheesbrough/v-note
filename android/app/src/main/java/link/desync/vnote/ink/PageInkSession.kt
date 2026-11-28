@@ -302,7 +302,11 @@ class PageInkSession(
             send(activeSocket)
             sync.store.outbox.markSent(opId)
         } else {
-            AppLog.i(TAG, "edit kept for sync: owed=${ledger.replayable().size}", context = screen)
+            // Never read the outbox back here (#665): this runs on the main
+            // thread between one stroke and the next, and a read parses every
+            // entry the page owes, so offline each stroke would cost more than
+            // the one before and the nib would fall behind the pen.
+            AppLog.i(TAG, "edit kept for sync: owed=${ledger.owedCount}", context = screen)
             refreshSyncCounts()
         }
     }
@@ -429,14 +433,21 @@ class PageInkSession(
         val owed = ledger.replayable()
         if (owed.isEmpty()) return
         AppLog.i(TAG, "sending edits owed to the server: entries=${owed.size}", context = screen)
-        owed.forEach { op ->
-            when (op.kind) {
-                OpKind.CommitBatch -> activeSocket.commitBatch(op.opId, op.strokes)
-                OpKind.Erase -> activeSocket.commitTombstones(op.opId, op.strokeIds)
-                OpKind.SetPaper -> activeSocket.setPaper(op.opId, op.paper)
-                OpKind.CreatePage -> Unit
+        // One durable write for the whole backlog (#665), not one per entry:
+        // every commit is synced to storage, and after a long offline session
+        // that was hundreds of syncs on the main thread, freezing the page the
+        // moment the server came back. `Sent` only says an entry may have gone
+        // out, so marking it before the socket's queue drains loses nothing.
+        sync.store.transaction {
+            owed.forEach { op ->
+                when (op.kind) {
+                    OpKind.CommitBatch -> activeSocket.commitBatch(op.opId, op.strokes)
+                    OpKind.Erase -> activeSocket.commitTombstones(op.opId, op.strokeIds)
+                    OpKind.SetPaper -> activeSocket.setPaper(op.opId, op.paper)
+                    OpKind.CreatePage -> Unit
+                }
+                sync.store.outbox.markSent(op.opId)
             }
-            sync.store.outbox.markSent(op.opId)
         }
     }
 

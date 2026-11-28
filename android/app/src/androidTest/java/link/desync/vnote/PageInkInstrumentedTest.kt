@@ -43,6 +43,11 @@ import java.util.concurrent.atomic.AtomicReference
 // the MockWebServer exchange quick.
 private const val REPLAY_STROKES = 25
 
+// An offline backlog (#665): enough that per-stroke or per-entry costs show,
+// with strokes as long as a written word's.
+private const val OFFLINE_STROKES = 40
+private const val OFFLINE_STROKE_POINTS = 120
+
 private val seedStrokeMessage =
     """
     {
@@ -1345,6 +1350,129 @@ class PageInkInstrumentedTest {
         assertEquals("one channel, and only one", 1, server.requestCount)
         session.disconnect()
     }
+
+    /**
+     * #665: drawing offline costs the same per stroke as drawing online. A
+     * stroke kept for sync used to read the page's whole outbox back — every
+     * owed entry's payload parsed, on the main thread, between one stroke and
+     * the next — so each stroke drawn offline cost more than the one before
+     * and the nib fell behind the pen. Keeping a stroke now reads nothing
+     * back, however much the page owes.
+     */
+    @Test
+    fun drawingOfflineNeverReadsTheOutboxBackHoweverMuchThePageOwes() {
+        val store = LocalStore.inMemory(context())
+        val status = SyncStatus(store)
+        // The reported session: a page made offline, its create still owed.
+        val session =
+            PageInkSession(
+                apiClient,
+                "page_offline",
+                CoroutineScope(Dispatchers.Main),
+                sync = SessionSync(store, status, createPending = { true }),
+            )
+        onMain { session.connect() }
+        val strokes = (0 until OFFLINE_STROKES).map { offlineStroke(it) }
+        val readBefore = store.outbox.read.entriesRead
+
+        onMain { strokes.forEach(session::commitStroke) }
+
+        assertEquals("no entry read back while drawing", readBefore, store.outbox.read.entriesRead)
+        assertEquals("every stroke drawn", strokes.map { it.id }, onMain { session.strokes.map { it.id } })
+        assertEquals("every stroke owed", OFFLINE_STROKES, onMain { session.unsentStrokeCount })
+        assertEquals(
+            "every stroke kept in the outbox, in order",
+            strokes.map { it.id },
+            store.outbox.read
+                .forPage("page_offline")
+                .flatMap { op -> op.strokes.map { it.id } },
+        )
+        assertEquals("nothing asked of the server", 0, server.requestCount)
+        onMain { session.disconnect() }
+    }
+
+    /**
+     * #665: once the channel catches up, a backlog drawn offline is sent in
+     * the order it was drawn and marked sent in one durable write. One write
+     * per entry was one sync to storage each, on the main thread — hundreds
+     * after a long offline session, freezing the page as the server returned.
+     */
+    @Test
+    fun aBacklogDrawnOfflineIsMarkedSentInOneWriteWhenTheChannelCatchesUp() {
+        val store = LocalStore.inMemory(context())
+        val createPending = AtomicBoolean(true)
+        val commits = CopyOnWriteArrayList<JSONObject>()
+        // Takes every commit and echoes none, so no confirmation writes to
+        // the store while the backlog goes out.
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .webSocketUpgrade(
+                    object : AnsweringCloses() {
+                        override fun onOpen(
+                            webSocket: WebSocket,
+                            response: okhttp3.Response,
+                        ) {
+                            webSocket.send("""{"type":"welcome","session_id":"me","last_seq":0}""")
+                        }
+
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            val message = JSONObject(text)
+                            when (message.getString("type")) {
+                                "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
+                                "commit-batch" -> commits += message
+                            }
+                        }
+                    },
+                ).build(),
+        )
+        val session =
+            PageInkSession(
+                apiClient,
+                "page_backlog",
+                CoroutineScope(Dispatchers.Main),
+                sync = SessionSync(store, SyncStatus(store), createPending = { createPending.get() }),
+            )
+        onMain { session.connect() }
+        val strokes = (0 until OFFLINE_STROKES).map { offlineStroke(it) }
+        onMain { strokes.forEach(session::commitStroke) }
+        val writesBefore = store.changes.value
+
+        createPending.set(false)
+        onMain { session.createAcknowledged() }
+
+        assertTrue("the backlog goes out", awaitUntil(timeoutMs = 10_000) { commits.size == OFFLINE_STROKES })
+        assertEquals(
+            "in the order it was drawn",
+            strokes.map { it.id },
+            commits.map { it.getJSONArray("strokes").getJSONObject(0).getString("id") },
+        )
+        assertTrue(
+            "every entry marked sent",
+            awaitUntil {
+                store.outbox.read
+                    .forPage("page_backlog")
+                    .all { it.state == OpState.Sent }
+            },
+        )
+        // The welcome and the catch-up write too; one write per entry would
+        // be at least one for each of them.
+        val writes = store.changes.value - writesBefore
+        assertTrue("one write for the backlog, not one per entry: $writes writes", writes < OFFLINE_STROKES)
+        onMain { session.disconnect() }
+    }
+
+    // A pen stroke of a realistic length, distinct per [index].
+    private fun offlineStroke(index: Int): Stroke =
+        Stroke(
+            points =
+                (0 until OFFLINE_STROKE_POINTS).map { point ->
+                    StrokePoint(index * 10.0 + point, 20.0 + point % 7, point * 8L, pressure = 0.5)
+                },
+        )
 
     /**
      * #651, acceptance 5: an install the bug left with `rejected` outbox

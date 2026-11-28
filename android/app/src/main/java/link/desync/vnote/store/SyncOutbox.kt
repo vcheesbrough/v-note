@@ -10,6 +10,7 @@ import link.desync.vnote.model.Stroke
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicLong
 
 // What an outbox entry asks the server to do.
 enum class OpKind(
@@ -207,6 +208,11 @@ sealed interface Edit {
 class OutboxQueries internal constructor(
     private val store: LocalStore,
 ) {
+    // Entries read back in full, each payload parsed: the cost that must stay
+    // off the per-stroke path (#665). Counted so a test can hold it there.
+    private val entriesParsed = AtomicLong()
+    internal val entriesRead: Long get() = entriesParsed.get()
+
     // Unacknowledged entries for one page, in the order they were made.
     fun forPage(pageId: String): List<OutboxOp> = query("page_id = ? AND state <> ?", arrayOf(pageId, OpState.Acknowledged.wire))
 
@@ -249,7 +255,7 @@ class OutboxQueries internal constructor(
             kind = OpKind.of(getString(3)),
             state = OpState.of(getString(4)),
             payload = JSONObject(getString(5)),
-        )
+        ).also { entriesParsed.incrementAndGet() }
 }
 
 internal fun List<Stroke>.toJson(): JSONArray = JSONArray().also { array -> forEach { array.put(encodeStroke(it)) } }
