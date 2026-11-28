@@ -89,6 +89,12 @@ class PageInkSession(
     var canEdit by mutableStateOf(false)
         private set
 
+    // The same, as the session itself acts on it. It turns true while a burst
+    // of events is being applied, and [canEdit] follows once the burst's
+    // writes are committed (#670): whoever sees the page caught up finds the
+    // store already saying so.
+    private var live = false
+
     // Non-null when there is something to say about this page's sync (#150):
     // connecting, disconnected, retrying, or no token to sync with. None of
     // it is shown on the page (#651): that is the top bar's status icon.
@@ -116,6 +122,33 @@ class PageInkSession(
         private set
 
     private var socket: PageSocket? = null
+
+    // Events off the socket, applied a burst at a time (#670). Each carries
+    // the generation of the socket it came from.
+    private val inbox =
+        EventInbox<Pair<Int, PageEvent>>(
+            clock = SystemClock::elapsedRealtime,
+            schedule = { delayMs, run ->
+                scope.launch(Dispatchers.Main) {
+                    delay(delayMs)
+                    run()
+                }
+            },
+            apply = ::applyEvents,
+        )
+
+    // Set while a burst is applied, and settled once at its end: the page is
+    // painted once and the sync status written once, however many events the
+    // burst held.
+    private var publishDue = false
+    private var acknowledgedDue = false
+
+    // True while a burst is applied. [SessionSync.onIdle] asked for meanwhile
+    // waits in [idleDue] until the burst's writes are committed and [canEdit]
+    // says what the session found: the sync engine reads both when told, and
+    // on an immediate dispatcher it is told inline.
+    private var applying = false
+    private var idleDue = false
 
     // True from `subscribe` until the server's `synced`: replayed batches are
     // applied as they arrive but painted once, at the end (#323).
@@ -220,7 +253,7 @@ class PageInkSession(
                     // OkHttp's reader thread and every handler writes Compose
                     // state, which must not race the UI's snapshot reads (#465).
                     override fun onEvent(event: PageEvent) {
-                        scope.launch(Dispatchers.Main) { if (generation == socketGeneration) handle(event) }
+                        inbox.offer(generation to event)
                     }
 
                     override fun onError(message: String) {
@@ -228,18 +261,16 @@ class PageInkSession(
                     }
 
                     override fun onConnectionFailure(failure: ConnectionFailure) {
-                        scope.launch(Dispatchers.Main) { if (generation == socketGeneration) handleDisconnected(failure) }
+                        afterEvents(generation) { handleDisconnected(failure) }
                     }
 
                     override fun onUnauthorized(message: String) {
-                        scope.launch(Dispatchers.Main) { if (generation == socketGeneration) handleUnauthorized(message) }
+                        afterEvents(generation) { handleUnauthorized(message) }
                     }
 
                     override fun onClosed() {
-                        scope.launch(Dispatchers.Main) {
-                            if (generation == socketGeneration) {
-                                handleDisconnected(ConnectionFailure(CLOSED_DETAIL, hostOf(apiClient.baseUrl), ErrorClass.OFFLINE, null))
-                            }
+                        afterEvents(generation) {
+                            handleDisconnected(ConnectionFailure(CLOSED_DETAIL, hostOf(apiClient.baseUrl), ErrorClass.OFFLINE, null))
                         }
                     }
                 },
@@ -316,7 +347,7 @@ class PageInkSession(
         send: (PageSocket) -> Unit,
     ) {
         val activeSocket = socket
-        if (canEdit && activeSocket != null) {
+        if (live && activeSocket != null) {
             send(activeSocket)
             sync.store.outbox.markSent(opId)
         } else {
@@ -326,6 +357,59 @@ class PageInkSession(
             // the one before and the nib would fall behind the pen.
             AppLog.i(TAG, "edit kept for sync: owed=${ledger.owedCount}", context = screen)
             refreshSyncCounts()
+        }
+    }
+
+    // The socket failed or closed. The events it delivered first are applied
+    // first, as they arrived: an error code sent just before a close is still
+    // heard, though its burst had not been applied yet.
+    private fun afterEvents(
+        generation: Int,
+        block: () -> Unit,
+    ) {
+        scope.launch(Dispatchers.Main) {
+            inbox.flush()
+            if (generation == socketGeneration) block()
+        }
+    }
+
+    // One burst off the socket (#670), in one store transaction — one sync to
+    // storage, where each event's own confirmation was one — then one paint
+    // and one sync-status update. A reconnect answers a backlog drawn offline
+    // with an echo per entry, and paying for each on the main thread stalled
+    // the pen as the page came online.
+    private fun applyEvents(events: List<Pair<Int, PageEvent>>) {
+        val startedAt = SystemClock.elapsedRealtime()
+        applying = true
+        try {
+            sync.store.transaction {
+                for ((generation, event) in events) {
+                    // A socket retired meanwhile — even by an event earlier
+                    // in this burst — is not listened to.
+                    if (generation != socketGeneration) continue
+                    // An error code is newer than the echoes before it: they
+                    // are settled first, so it is the error that is left
+                    // showing.
+                    if (event is PageEvent.Failure) settleAcknowledged()
+                    handle(event)
+                }
+                settleAcknowledged()
+            }
+        } finally {
+            applying = false
+        }
+        if (canEdit != live) canEdit = live
+        if (publishDue) publishRenderableStrokes()
+        if (idleDue) {
+            idleDue = false
+            sync.onIdle()
+        }
+        if (events.size > 1) {
+            AppLog.d(
+                TAG,
+                "page events applied together: events=${events.size} durationMs=${SystemClock.elapsedRealtime() - startedAt}",
+                context = screen,
+            )
         }
     }
 
@@ -435,7 +519,7 @@ class PageInkSession(
         if (socket == null) {
             return
         }
-        canEdit = true
+        live = true
         // Reset here, not on `welcome`: a socket that is welcomed and then
         // fails its replay every time must still back off.
         reconnectBackoff.reset()
@@ -469,10 +553,18 @@ class PageInkSession(
         }
     }
 
-    // An edit of ours reached the server — which is the server answering, so
+    // An edit of ours reached the server. Noted here and settled once for
+    // the burst of events it arrived in ([applyEvents]).
+    private fun acknowledged() {
+        acknowledgedDue = true
+    }
+
+    // Edits of ours reached the server — which is the server answering, so
     // whatever was last reported as failing is not failing now (#651): an
     // error code on a commit is cleared by the commit that lands.
-    private fun acknowledged() {
+    private fun settleAcknowledged() {
+        if (!acknowledgedDue) return
+        acknowledgedDue = false
         sync.status?.reportReachable()
         sync.status?.markSynced()
         refreshSyncCounts()
@@ -486,8 +578,14 @@ class PageInkSession(
         idleIfDone()
     }
 
+    // Nothing more this session can do now. Told to the sync engine at once,
+    // or at the end of the burst being applied.
+    private fun idle() {
+        if (applying) idleDue = true else sync.onIdle()
+    }
+
     private fun idleIfDone() {
-        if (sync.headless && canEdit && !ledger.hasWork) sync.onIdle()
+        if (sync.headless && live && !ledger.hasWork) idle()
     }
 
     // An error code on the open channel. Whatever it says, nothing is
@@ -519,7 +617,7 @@ class PageInkSession(
                 resendJob = null
                 when {
                     closing -> Unit
-                    canEdit -> resendPending()
+                    live -> resendPending()
                     // Failed before the replay caught up (`replay_failed`,
                     // `welcome_failed`): the socket stays open but will never
                     // reach `synced`, so start over on a new one, which
@@ -538,9 +636,10 @@ class PageInkSession(
     // A headless session that failed does not retry by itself: it hands its
     // slot back, and the sync engine tries the page again on its backoff.
     private fun standDown() {
+        live = false
         canEdit = false
         retireSocket()
-        sync.onIdle()
+        idle()
     }
 
     private fun beginReplay() {
@@ -568,13 +667,13 @@ class PageInkSession(
         publishRenderableStrokes()
     }
 
+    // Painted once, at the end of the burst of events this is one of.
     private fun publishUnlessReplaying() {
-        if (!replaying) {
-            publishRenderableStrokes()
-        }
+        if (!replaying) publishDue = true
     }
 
     private fun publishRenderableStrokes() {
+        publishDue = false
         strokes = ledger.renderable()
     }
 
@@ -590,6 +689,7 @@ class PageInkSession(
         connectSpan = null
         // A socket that drops mid-replay never sends `synced`: paint what came.
         endReplay(failure = "disconnected")
+        live = false
         canEdit = false
         stopResend()
         if (closing) return
@@ -613,6 +713,7 @@ class PageInkSession(
         connectSpan?.fail(message)
         connectSpan = null
         endReplay(failure = "unauthorized")
+        live = false
         canEdit = false
         stopResend()
         retireSocket()
@@ -657,6 +758,7 @@ class PageInkSession(
     // No socket, nothing going out: an edit made before the next socket has
     // caught up waits for it, instead of reaching a channel not yet subscribed.
     private fun retireSocket() {
+        live = false
         canEdit = false
         socketGeneration++
         socket?.close()
