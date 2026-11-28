@@ -47,6 +47,13 @@ internal fun List<PageSummary>.applying(event: LibraryEvent): List<PageSummary> 
         }
     }
 
+// The server's time for a page whose time in the list is this device's own,
+// from an edit made here (#657): taken as it is, earlier or not, so the
+// server's wins over a device clock that runs ahead. [applying] would drop it.
+internal fun List<PageSummary>.withServerTime(event: LibraryEvent.PageUpdated): List<PageSummary> =
+    map { page -> if (page.id == event.pageId) page.copy(updatedAt = event.updatedAt) else page }
+        .sortedByDescending { it.updatedAt }
+
 // The bin's list rules (#631): most recently binned first; a binned page joins,
 // a restored or permanently deleted one leaves, and its thumbnail keeps
 // updating like the library's. Every other event concerns live pages only.

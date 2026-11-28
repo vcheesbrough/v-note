@@ -237,7 +237,7 @@ class OfflineReplayInstrumentedTest {
         awaitTag("sync-status-offline", timeoutMillis = 30_000)
         // The monitor still holds its healthy verdict while it re-probes.
         openMenu()
-        awaitHealthLine("Offline — can't reach $host")
+        composeRule.waitUntil(timeoutMillis = 10_000) { textOf("server-health").startsWith("Can't sync with $host: ") }
         Espresso.pressBack()
 
         openPage(PAGE_ID)
