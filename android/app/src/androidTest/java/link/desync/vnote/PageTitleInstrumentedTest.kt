@@ -39,9 +39,9 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * #669 on the real app: an untitled page is named by its age, and while it is
- * open the name follows the page. Drawing on it makes it "just now", and so
- * does another device's edit, which reaches this one as the library
- * channel's `page-updated`. How the name ages with no edit at all is
+ * open the name follows the page. Every edit made here makes it "just now" —
+ * a stroke, an erase, a paper change — and so does another device's edit,
+ * which reaches this one as the library channel's `page-updated`. How the name ages with no edit at all is
  * [PageTitleTickInstrumentedTest]'s, on the test's own clock.
  */
 @RunWith(AndroidJUnit4::class)
@@ -52,6 +52,8 @@ class PageTitleInstrumentedTest {
     private val librarySocket = AtomicReference<WebSocket>()
     private val caughtUp = CountDownLatch(1)
     private val commits = AtomicInteger()
+    private val tombstones = AtomicInteger()
+    private val paperChanges = AtomicInteger()
 
     private val environmentRule =
         object : ExternalResource() {
@@ -96,6 +98,32 @@ class PageTitleInstrumentedTest {
 
         composeRule.waitUntil(timeoutMillis = 10_000) { title() == "just now" }
         composeRule.waitUntil(timeoutMillis = 10_000) { commits.get() == 1 }
+    }
+
+    @Test
+    fun erasingOnAnUntitledPageMakesItsNameJustNow() {
+        openPage()
+        // The page's one stroke, from the replay: not an edit made here.
+        composeRule.awaitInkPixels { pixels ->
+            pixels[SEED_CHECK_X, STROKE_Y.toInt()].let { it.green > it.red + 0.15f && it.green > it.blue + 0.15f }
+        }
+        composeRule.onNodeWithTag("eraser-tool").performClick()
+
+        drawStroke()
+
+        composeRule.waitUntil(timeoutMillis = 10_000) { tombstones.get() == 1 }
+        composeRule.waitUntil(timeoutMillis = 10_000) { title() == "just now" }
+    }
+
+    @Test
+    fun changingThePaperOfAnUntitledPageMakesItsNameJustNow() {
+        openPage()
+
+        composeRule.onNodeWithTag("paper-tool").performClick()
+        composeRule.onNodeWithTag("paper-option-ruled-margin-narrow").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 10_000) { paperChanges.get() == 1 }
+        composeRule.waitUntil(timeoutMillis = 10_000) { title() == "just now" }
     }
 
     @Test
@@ -221,14 +249,15 @@ class PageTitleInstrumentedTest {
             }
         }
 
-    // An empty page that echoes each commit as stored.
+    // A page holding one stroke ([seedStroke]) that echoes each commit as
+    // stored, and records the erasures and paper changes it is sent.
     private fun pageChannel() =
         object : AnswersCloses() {
             override fun onOpen(
                 webSocket: WebSocket,
                 response: okhttp3.Response,
             ) {
-                webSocket.send("""{"type":"welcome","session_id":"title","last_seq":0,"paper":"none"}""")
+                webSocket.send("""{"type":"welcome","session_id":"title","last_seq":1,"paper":"none"}""")
             }
 
             override fun onMessage(
@@ -238,14 +267,17 @@ class PageTitleInstrumentedTest {
                 val message = JSONObject(text)
                 when (message.getString("type")) {
                     "subscribe" -> {
-                        webSocket.send("""{"type":"synced","last_seq":0}""")
+                        webSocket.send(seedStroke)
+                        webSocket.send("""{"type":"synced","last_seq":1}""")
                         caughtUp.countDown()
                     }
+                    "commit-tombstones" -> tombstones.incrementAndGet()
+                    "set-paper" -> paperChanges.incrementAndGet()
                     "commit-batch" ->
                         webSocket.send(
                             JSONObject()
                                 .put("type", "stroke-batch")
-                                .put("seq", commits.incrementAndGet())
+                                .put("seq", commits.incrementAndGet() + 1)
                                 .put("client_batch_id", message.getString("client_batch_id"))
                                 .put("strokes", message.getJSONArray("strokes"))
                                 .toString(),
@@ -253,6 +285,13 @@ class PageTitleInstrumentedTest {
                 }
             }
         }
+
+    // Across the canvas at the height [drawStroke] sweeps, so the eraser hits it.
+    private val seedStroke =
+        """{"type":"stroke-batch","seq":1,"client_batch_id":"seed","strokes":[""" +
+            """{"id":"seed-title","style":{"tool_kind":"solid_round","style_version":2,""" +
+            """"parameters":{"color":"#006400","width":4.0,"cap_style":"round","join_style":"round"}},""" +
+            """"points":[{"x":50.0,"y":$STROKE_Y,"t":0},{"x":400.0,"y":$STROKE_Y,"t":5},{"x":1000.0,"y":$STROKE_Y,"t":10}]}]}"""
 
     private abstract class AnswersCloses : WebSocketListener() {
         override fun onClosing(
@@ -281,5 +320,6 @@ class PageTitleInstrumentedTest {
         const val STROKE_Y = 300f
         const val STROKE_START_X = 200f
         const val STROKE_END_X = 600f
+        const val SEED_CHECK_X = 400
     }
 }
