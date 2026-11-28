@@ -58,6 +58,9 @@ internal class LibraryStateHolder(
     var selectedPage by mutableStateOf<PageSummary?>(null)
         private set
 
+    // Which pages' times in the list are this device's own (#657). UI thread only.
+    private val localTimes = LocalTimes()
+
     // The bin screen (#631), kept live by this holder's library channel.
     val bin = BinStateHolder(apiClient, applyEvent = { applyLibraryEvent(it) }, reportError = { error = it })
 
@@ -99,6 +102,10 @@ internal class LibraryStateHolder(
     fun closePage() {
         selectedPage = null
         Telemetry.startScreen(LIBRARY_SCREEN)
+        // The page's edits moved its last-updated time in the device's copy
+        // (#657), which is everything this list holds plus those: the library
+        // shows them at once, and offline, where the refetch below fails.
+        local.store?.let { store -> pageState = localTimes.shown(pageState, store.library.pages()) }
         // Shares the connect path's snapshot guard: a refetch superseded by a
         // sign-out or a reconnect is dropped rather than applied late. Safe
         // because each of those either clears the list deliberately or takes its
@@ -184,6 +191,7 @@ internal class LibraryStateHolder(
         librarySocket = null
         connectionGeneration += 1
         pageState = emptyList()
+        localTimes.clear()
         selectedPage = null
         bin.clear()
     }
@@ -194,7 +202,7 @@ internal class LibraryStateHolder(
     // the page channel's notice offers to restore it.
     internal fun applyLibraryEvent(event: LibraryEvent) {
         snapshotRecorders.forEach { it.events += event }
-        pages = pages.applying(event)
+        pages = localTimes.applying(pages, event)
         bin.apply(event)
         if (event is LibraryEvent.PageDeleted) {
             // Gone for good: so is its confirmed ink. Edits still owed to it
@@ -259,6 +267,8 @@ internal class LibraryStateHolder(
                         ?.localOnlyIds()
                         .orEmpty()
                 pages = current + pages.filter { it.id in localOnly && current.none { listed -> listed.id == it.id } }
+                // The server's rows carry the server's times.
+                localTimes.listedByServer(current)
                 if (local.status == null) {
                     if (clearsError) error = null
                 } else {

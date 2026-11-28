@@ -71,6 +71,23 @@ class LibraryPagesTest {
         assertSame(pages, pages.applying(LibraryEvent.PageUpdated("b", "2026-07-22T08:00:00Z")))
     }
 
+    /**
+     * #657 review: a page whose time is this device's own, from an edit made
+     * here with a clock running ahead, takes the server's time even though it
+     * is earlier — [applying] would drop it — and is re-sorted by it.
+     */
+    @Test
+    fun theServersTimeReplacesALocallyUpdatedOneEvenWhenEarlier() {
+        val pages = listOf(page("edited", "2026-07-22T12:00:00Z"), page("other", "2026-07-22T10:00:00Z"))
+        val fromServer = LibraryEvent.PageUpdated("edited", "2026-07-22T09:00:00Z")
+
+        assertSame("the ordinary rule drops it", pages, pages.applying(fromServer))
+        val updated = pages.withServerTime(fromServer)
+
+        assertEquals(listOf("other", "edited"), updated.ids())
+        assertEquals("2026-07-22T09:00:00Z", updated.last().updatedAt)
+    }
+
     @Test
     fun pageUpdatedForAnUnknownPageIsIgnored() {
         val pages = listOf(page("a", "2026-07-22T10:00:00Z"))

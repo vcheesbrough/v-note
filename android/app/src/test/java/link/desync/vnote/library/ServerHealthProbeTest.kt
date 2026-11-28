@@ -1,6 +1,8 @@
 package link.desync.vnote.library
 
 import kotlinx.coroutines.runBlocking
+import link.desync.vnote.sync.ConnectionProblem
+import link.desync.vnote.sync.ErrorClass
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.net.UnknownHostException
@@ -71,6 +73,41 @@ class ServerHealthProbeTest {
         assertEquals("Checking server health…", ServerHealth.Checking.label)
         assertEquals("Server healthy at $BASE_URL", ServerHealth.Healthy(BASE_URL).label)
         assertEquals("Health check failed: HTTP 502", ServerHealth.Unhealthy("HTTP 502").label)
+    }
+
+    @Test
+    fun onlineTheLineIsTheVerdict() {
+        for (health in listOf(ServerHealth.Checking, ServerHealth.Healthy(BASE_URL), ServerHealth.Unhealthy("HTTP 502"))) {
+            assertEquals(health.label, health.lineGiven(offline = null))
+        }
+    }
+
+    /**
+     * #657: while the last attempt to sync failed, a healthy verdict — kept
+     * up through a re-probe, and perhaps from before the failure — is not
+     * shown. A check under way and a failed one still say what they are.
+     */
+    @Test
+    fun offlineTheLineNeverClaimsHealthy() {
+        val offline = ConnectionProblem("v-notes-dev.example", ErrorClass.OFFLINE, correlationId = null, atMillis = 0)
+
+        assertEquals("Can't sync with v-notes-dev.example: offline", ServerHealth.Healthy(BASE_URL).lineGiven(offline))
+        assertEquals("Checking server health…", ServerHealth.Checking.lineGiven(offline))
+        assertEquals("Health check failed: HTTP 502", ServerHealth.Unhealthy("HTTP 502").lineGiven(offline))
+    }
+
+    /**
+     * #657 review: a failure in which the server answered — an HTTP status,
+     * a page channel's error code — is said as what it was, not as the host
+     * being out of reach.
+     */
+    @Test
+    fun aFailureTheServerAnsweredIsNotCalledUnreachable() {
+        val answered = ConnectionProblem("v-notes-dev.example", ErrorClass.http(503), correlationId = "req-1", atMillis = 0)
+        val pageGone = ConnectionProblem("v-notes-dev.example", ErrorClass.PAGE_DELETED, correlationId = null, atMillis = 0)
+
+        assertEquals("Can't sync with v-notes-dev.example: HTTP 503", ServerHealth.Healthy(BASE_URL).lineGiven(answered))
+        assertEquals("Can't sync with v-notes-dev.example: page_deleted", ServerHealth.Healthy(BASE_URL).lineGiven(pageGone))
     }
 
     private fun httpFailure(code: Int): Result<Unit> = Result.failure(IllegalStateException("HTTP $code"))
