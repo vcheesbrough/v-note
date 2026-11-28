@@ -40,6 +40,7 @@ class PageTitleTickInstrumentedTest {
             PageTitle(page, editedHereAt = { null }, modifier = Modifier.testTag(TAG), clock = { now }, tickMillis = TICK_MILLIS)
         }
         title().assertTextEquals("just now")
+        startTicking()
 
         now = START + Duration.ofMinutes(10)
         composeRule.mainClock.advanceTimeBy(TICK_MILLIS)
@@ -71,6 +72,7 @@ class PageTitleTickInstrumentedTest {
             PageTitle(page, editedHereAt = { START }, modifier = Modifier.testTag(TAG), clock = { now }, tickMillis = TICK_MILLIS)
         }
         title().assertTextEquals("Groceries")
+        startTicking()
 
         now = START + Duration.ofDays(40)
         composeRule.mainClock.advanceTimeBy(TICK_MILLIS)
@@ -78,6 +80,11 @@ class PageTitleTickInstrumentedTest {
     }
 
     private fun title() = composeRule.onNodeWithTag(TAG)
+
+    // With the clock paused, the title's tick loop is launched by the first
+    // frame, not by `setContent`: until a frame runs, no tick is counting, and
+    // advancing exactly one tick from here would stop one frame short of it.
+    private fun startTicking() = composeRule.mainClock.advanceTimeByFrame()
 
     private fun untitled(updatedAt: Instant) =
         PageSummary(id = "page_title", title = "", createdAt = updatedAt.toString(), updatedAt = updatedAt.toString())
