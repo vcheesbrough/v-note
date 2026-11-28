@@ -401,9 +401,11 @@ class OkHttpApiClient(
             if (response.code == HTTP_UNAUTHORIZED && retryOnUnauthorized) {
                 return if (refreshAfterUnauthorized()) makeAuthorizedApiRequestForBytes(false, buildRequest) else noToken()
             }
+            // The status reaches the log (and through it OTLP) here: the tile
+            // that asked only draws the placeholder (#656).
             if (!response.isSuccessful) {
                 logHttpFailure("thumbnail request", response)
-                return Result.failure(IllegalStateException(requestFailureMessage("Thumbnail request failed", response)))
+                return Result.failure(httpFailure("Thumbnail request failed", response))
             }
             return Result.success(response.body.bytes())
         }

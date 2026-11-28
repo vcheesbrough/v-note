@@ -3,6 +3,7 @@ package link.desync.vnote
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import link.desync.vnote.api.HttpStatusException
 import link.desync.vnote.api.LibraryEventListener
 import link.desync.vnote.api.OkHttpApiClient
 import link.desync.vnote.auth.AuthConfig
@@ -130,6 +131,57 @@ class TelemetryInstrumentedTest {
     // body), not at the shared helper that ran it or the one that logged it.
     @Test
     fun aRequestAndItsFailureLogAreLocatedAtTheApiMethod() {
+        val exported =
+            recordingExports {
+                server.enqueue(MockResponse(code = 500))
+                runBlocking { assertTrue(client().deletePage("p1").isFailure) }
+            }
+
+        val span = exported.items(Signal.Traces, "resourceSpans", "scopeSpans", "spans").single { it.getString("name") == "http.client" }
+        val log = exported.items(Signal.Logs, "resourceLogs", "scopeLogs", "logRecords").single()
+        for ((what, item) in listOf("span" to span, "log" to log)) {
+            val function = item.attribute("code.function.name")
+            assertTrue("$what located at deletePage, was $function", function.contains("OkHttpApiClient\$deletePage"))
+            assertEquals("link/desync/vnote/api/OkHttpApiClient.kt", item.attribute("code.file.path"))
+            assertTrue(item.attribute("code.line.number").toInt() > 0)
+        }
+    }
+
+    // #656: the library tile that asked for a thumbnail only draws its
+    // placeholder, so a refused thumbnail is diagnosable through the failure
+    // it returns and the warning it logs, both carrying the HTTP status.
+    @Test
+    fun aFailedThumbnailRequestReportsItsHttpStatus() {
+        var failure: Throwable? = null
+        val exported =
+            recordingExports {
+                server.enqueue(
+                    MockResponse
+                        .Builder()
+                        .code(503)
+                        .addHeader("X-Request-Id", "req-thumb-1")
+                        .build(),
+                )
+                failure = runBlocking { client().fetchThumbnail("/api/pages/p1/thumbnails/3").exceptionOrNull() }
+            }
+
+        val status = failure as? HttpStatusException
+        assertNotNull("a typed HTTP failure, was $failure", status)
+        assertEquals(503, status!!.code)
+        assertEquals("req-thumb-1", status.requestId)
+
+        val log = exported.items(Signal.Logs, "resourceLogs", "scopeLogs", "logRecords").single()
+        assertEquals("WARN", log.getString("severityText"))
+        assertEquals(
+            "thumbnail request failed: HTTP 503 request_id=req-thumb-1",
+            log.getJSONObject("body").getString("stringValue"),
+        )
+        assertEquals("VNoteApi", log.attribute("android.log.tag"))
+    }
+
+    // Runs [block] with a runtime installed that records every export, then
+    // exports what it collected.
+    private fun recordingExports(block: () -> Unit): List<Pair<Signal, JSONObject>> {
         val exported = java.util.Collections.synchronizedList(mutableListOf<Pair<Signal, JSONObject>>())
         val recording =
             TelemetryRuntime(
@@ -153,46 +205,37 @@ class TelemetryInstrumentedTest {
         val installed = Telemetry.runtime
         Telemetry.install(recording)
         try {
-            server.enqueue(MockResponse(code = 500))
-            runBlocking { assertTrue(client().deletePage("p1").isFailure) }
+            block()
             recording.exportNow()
         } finally {
             Telemetry.install(installed)
         }
+        return synchronized(exported) { exported.toList() }
+    }
 
-        fun items(
-            signal: Signal,
-            outer: String,
-            scope: String,
-            list: String,
-        ) = synchronized(exported) { exported.filter { it.first == signal }.map { it.second } }.flatMap { body ->
-            val array =
-                body
-                    .getJSONArray(outer)
-                    .getJSONObject(0)
-                    .getJSONArray(scope)
-                    .getJSONObject(0)
-                    .getJSONArray(list)
-            (0 until array.length()).map(array::getJSONObject)
-        }
+    private fun List<Pair<Signal, JSONObject>>.items(
+        signal: Signal,
+        outer: String,
+        scope: String,
+        list: String,
+    ) = filter { it.first == signal }.map { it.second }.flatMap { body ->
+        val array =
+            body
+                .getJSONArray(outer)
+                .getJSONObject(0)
+                .getJSONArray(scope)
+                .getJSONObject(0)
+                .getJSONArray(list)
+        (0 until array.length()).map(array::getJSONObject)
+    }
 
-        fun JSONObject.attribute(key: String): String {
-            val attributes = getJSONArray("attributes")
-            return (0 until attributes.length())
-                .map(attributes::getJSONObject)
-                .single { it.getString("key") == key }
-                .getJSONObject("value")
-                .let { it.optString("stringValue", it.optString("intValue")) }
-        }
-
-        val span = items(Signal.Traces, "resourceSpans", "scopeSpans", "spans").single { it.getString("name") == "http.client" }
-        val log = items(Signal.Logs, "resourceLogs", "scopeLogs", "logRecords").single()
-        for ((what, item) in listOf("span" to span, "log" to log)) {
-            val function = item.attribute("code.function.name")
-            assertTrue("$what located at deletePage, was $function", function.contains("OkHttpApiClient\$deletePage"))
-            assertEquals("link/desync/vnote/api/OkHttpApiClient.kt", item.attribute("code.file.path"))
-            assertTrue(item.attribute("code.line.number").toInt() > 0)
-        }
+    private fun JSONObject.attribute(key: String): String {
+        val attributes = getJSONArray("attributes")
+        return (0 until attributes.length())
+            .map(attributes::getJSONObject)
+            .single { it.getString("key") == key }
+            .getJSONObject("value")
+            .let { it.optString("stringValue", it.optString("intValue")) }
     }
 
     // Unlike a browser, OkHttp can put headers on a WebSocket upgrade, which is
