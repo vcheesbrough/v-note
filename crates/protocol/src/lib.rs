@@ -459,7 +459,8 @@ pub const PAGE_DELETED_ERROR: &str = "page_deleted";
 /// authenticated owner does not own the page (#159). Ownership is checked when
 /// the socket opens and again, under the page's row lock, on every mutation —
 /// so a replayed outbox can never write to a page that is not its owner's.
-/// Definitive: nothing was stored, and re-sending will not change the answer.
+/// Nothing was stored. Like every error code on an open page channel, a client
+/// keeps the edit owed and retries it (#651).
 pub const FORBIDDEN_ERROR: &str = "forbidden";
 
 /// Server → client messages on the page channel.
@@ -511,14 +512,16 @@ pub enum PageServerMessage {
     /// `client_mutation_id` names the mutation that failed: the
     /// `client_batch_id` of a `commit-batch` (`commit_failed`,
     /// `invalid_stroke_style`) or the `client_mutation_id` of a tombstone or
-    /// paper change. `commit_failed` is transient (the store could not write;
-    /// the batch was not persisted, and re-sending it is idempotent), so a
-    /// client retries it; `invalid_stroke_style` is definitive.
-    /// [`PAGE_DELETED_ERROR`] (protocol 9) is definitive too, and distinct: the
-    /// page was permanently deleted, so the client still holds the only copy
-    /// of whatever it was sending.
-    /// [`FORBIDDEN_ERROR`] is definitive as well: the session's owner does not
-    /// own the page, and nothing was stored.
+    /// paper change. Every code is the same failure to a client (#651): it
+    /// keeps the edit owed and retries it with backoff, whatever the code.
+    /// A code that names one edit holds back only that edit; the page's other
+    /// edits are still sent (#647). The codes differ only in what the server
+    /// did: `commit_failed` means the store could not write (the batch was not
+    /// persisted, and re-sending it is idempotent); `invalid_stroke_style`,
+    /// [`PAGE_DELETED_ERROR`] (protocol 9, the page was permanently deleted) and
+    /// [`FORBIDDEN_ERROR`] (the session's owner does not own the page) all mean
+    /// nothing was stored. The client keeps the only copy of what it was
+    /// sending, so it never discards it on any of them.
     Error {
         code: String,
         message: String,
