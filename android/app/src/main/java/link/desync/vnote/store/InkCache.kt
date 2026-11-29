@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase
 import link.desync.vnote.ink.Paper
 import link.desync.vnote.model.Stroke
 import org.json.JSONArray
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 // One page's confirmed ink as the device holds it: the server's batches in
@@ -34,6 +36,11 @@ class InkCache internal constructor(
     // session that draws nothing to reading none (#666).
     private val strokesUnpacked = AtomicLong()
     internal val strokesRead: Long get() = strokesUnpacked.get()
+
+    // Where ink an older version stored as text is packed (#666): one thread,
+    // so two reads of a page never pack it against each other.
+    private val repacking: Executor =
+        Executors.newSingleThreadExecutor { task -> Thread(task, "vnote-ink-repack").apply { isDaemon = true } }
 
     // The page's confirmed ink. Without [strokes] every batch comes back
     // empty: its id and place are read and its ink is not (#666), which is all
@@ -65,9 +72,10 @@ class InkCache internal constructor(
             buildList { while (it.moveToNext()) add(ConfirmedBatch(it.getLong(0), it.getString(1), emptyList())) }
         }
 
-    // Batches stored before #666 are JSON text. They are read as they are and
-    // stored again packed, so a page pays for that parse once more, the first
-    // time it is opened, and never again.
+    // Batches stored before #666 are JSON text. They are read as they are,
+    // and packed afterwards, off the caller's thread ([repack]): the page
+    // pays for that parse once more, the first time it is opened, and for
+    // nothing else while it waits to be drawn.
     private fun readBatches(pageId: String): List<ConfirmedBatch> {
         val asText = mutableListOf<ConfirmedBatch>()
         val batches =
@@ -83,18 +91,7 @@ class InkCache internal constructor(
                     }
                 }
             }
-        if (asText.isNotEmpty()) {
-            store.transaction { db ->
-                asText.forEach { batch ->
-                    db.update(
-                        BATCHES,
-                        ContentValues().apply { put("strokes", packStrokes(batch.strokes)) },
-                        "page_id = ? AND client_batch_id = ?",
-                        arrayOf(pageId, batch.clientBatchId),
-                    )
-                }
-            }
-        }
+        if (asText.isNotEmpty()) repacking.execute { repack(store, pageId, asText) }
         return batches
     }
 
@@ -183,3 +180,28 @@ class InkCache internal constructor(
         db.insertWithOnConflict(PAGE_INK, null, ContentValues().apply { put("page_id", pageId) }, SQLiteDatabase.CONFLICT_IGNORE)
     }
 }
+
+// Stores [batches] again, packed (#666). A few at a time: SQLite takes one
+// writer, so a stroke drawn meanwhile waits for one short transaction, not
+// for the whole page. A confirmed batch never changes, so what was read is
+// still what is stored; a page forgotten meanwhile has no rows left to update.
+private fun repack(
+    store: LocalStore,
+    pageId: String,
+    batches: List<ConfirmedBatch>,
+) {
+    batches.chunked(REPACK_CHUNK).forEach { chunk ->
+        store.transaction { db ->
+            chunk.forEach { batch ->
+                db.update(
+                    BATCHES,
+                    ContentValues().apply { put("strokes", packStrokes(batch.strokes)) },
+                    "page_id = ? AND client_batch_id = ?",
+                    arrayOf(pageId, batch.clientBatchId),
+                )
+            }
+        }
+    }
+}
+
+private const val REPACK_CHUNK = 100

@@ -204,7 +204,8 @@ class PageInkSession(
         publishRenderableStrokes()
         AppLog.d(
             TAG,
-            "page loaded from the device: strokes=${strokes.size} durationMs=${SystemClock.elapsedRealtime() - loadStartedAt}",
+            "page loaded from the device: headless=${sync.headless} strokes=${strokes.size} " +
+                "durationMs=${SystemClock.elapsedRealtime() - loadStartedAt}",
             context = screen,
         )
         if (sync.createPending()) {

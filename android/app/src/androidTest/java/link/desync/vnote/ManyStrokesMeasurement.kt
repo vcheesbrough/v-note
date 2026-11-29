@@ -63,10 +63,11 @@ class ManyStrokesMeasurement {
         try {
             val results = linkedMapOf<String, Long>()
             // Ink as versions before #666 stored it, JSON text: its first
-            // read parses it and stores it again packed.
+            // read parses it, and it is packed in the background afterwards.
             seedAsText(store, strokeCount!!, pointCount)
             val textBytes = storedBytes(store)
             results["first_open_of_text_ink"] = once { store.ink.load(PAGE_ID) }
+            results["packing_in_background"] = once { while (textRows(store) > 0) Thread.sleep(PACKING_POLL_MS) }
 
             // Where the time goes in reading a page's ink back from then on.
             val rows = mutableListOf<ByteArray>()
@@ -118,6 +119,12 @@ class ManyStrokesMeasurement {
 
     private fun storedBytes(store: LocalStore): Long =
         store.db.rawQuery("SELECT SUM(LENGTH(strokes)) FROM $BATCHES WHERE page_id = ?", arrayOf(PAGE_ID)).use { cursor ->
+            cursor.moveToFirst()
+            cursor.getLong(0)
+        }
+
+    private fun textRows(store: LocalStore): Long =
+        store.db.rawQuery("SELECT COUNT(*) FROM $BATCHES WHERE typeof(strokes) <> 'blob'", null).use { cursor ->
             cursor.moveToFirst()
             cursor.getLong(0)
         }
@@ -186,6 +193,7 @@ class ManyStrokesMeasurement {
         const val UNREACHABLE = "http://127.0.0.1:1"
         const val DEFAULT_POINTS = 40
         const val RUNS = 5
+        const val PACKING_POLL_MS = 10L
         const val NANOS_PER_MS = 1_000_000L
         const val COLUMNS = 24
         const val CELL = 90.0

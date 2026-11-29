@@ -120,11 +120,13 @@ class LocalStoreInstrumentedTest {
     }
 
     /**
-     * #666: ink an older version stored as JSON text opens as the same ink,
-     * and is packed by that first read, so the page pays for the parse once.
+     * #666: ink an older version stored as JSON text opens as the same ink.
+     * The read does not wait for it to be packed — that is seconds for a full
+     * page, and the page is waiting to be drawn — but it is packed soon
+     * after, so the page pays for the parse once.
      */
     @Test
-    fun inkAnOlderVersionStoredAsTextIsReadAndThenKeptPacked() {
+    fun inkAnOlderVersionStoredAsTextIsReadAsItIsAndPackedAfterwards() {
         val strokes = listOf(stroke("s1"), stroke("s2"))
         store.db.execSQL(
             "INSERT INTO confirmed_batches (page_id, client_batch_id, seq, strokes) VALUES (?, 'batch_old', 4, ?)",
@@ -133,11 +135,40 @@ class LocalStoreInstrumentedTest {
         store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 5, clientBatchId = "batch_new", strokes = listOf(stroke("s3"))))
         assertEquals(1, batchesStoredAsText())
 
-        val opened = store.ink.load(PAGE)
+        // Read inside a transaction, which holds the store's one writer: the
+        // packing cannot have happened by the time the read returns.
+        val opened =
+            store.transaction {
+                store.ink.load(PAGE).also { assertEquals("not packed by the read itself", 1, batchesStoredAsText()) }
+            }
 
         assertEquals(listOf(strokes, listOf(stroke("s3"))), opened.batches.map { it.strokes })
-        assertEquals("packed by the read", 0, batchesStoredAsText())
+        assertTrue("packed afterwards", awaitUntil { batchesStoredAsText() == 0 })
         assertEquals("and the same ink the next time", opened, store.ink.load(PAGE))
+    }
+
+    /**
+     * #666: packing a page's text ink never holds the store's writer for the
+     * whole page. It goes a few batches at a time, so an edit made meanwhile
+     * waits for one short transaction.
+     */
+    @Test
+    fun aFullPageOfTextInkIsPackedAFewBatchesAtATime() {
+        store.transaction { db ->
+            repeat(TEXT_BATCHES) { index ->
+                db.execSQL(
+                    "INSERT INTO confirmed_batches (page_id, client_batch_id, seq, strokes) VALUES (?, ?, ?, ?)",
+                    arrayOf<Any>(PAGE, "batch_$index", index + 1L, JSONArray(listOf(encodeStroke(stroke("s$index")))).toString()),
+                )
+            }
+        }
+        val writesBefore = store.changes.value
+
+        val opened = store.ink.load(PAGE)
+
+        assertTrue("all of it packed", awaitUntil { batchesStoredAsText() == 0 })
+        assertTrue("in more than one transaction", awaitUntil { store.changes.value - writesBefore > 1 })
+        assertEquals("and unchanged", opened, store.ink.load(PAGE))
     }
 
     /**
@@ -158,6 +189,15 @@ class LocalStoreInstrumentedTest {
         assertEquals(listOf("batch_1", "batch_2"), books.batches.map { it.clientBatchId })
         assertTrue("and none returned", books.batches.all { it.strokes.isEmpty() })
         assertEquals(store.ink.load(PAGE).copy(batches = books.batches), books)
+    }
+
+    private fun awaitUntil(condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + AWAIT_MS
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            Thread.sleep(25)
+        }
+        return condition()
     }
 
     private fun batchesStoredAsText(): Int =
@@ -427,6 +467,10 @@ class LocalStoreInstrumentedTest {
 
     private companion object {
         const val PAGE = "page_store_test"
+        const val AWAIT_MS = 5_000L
+
+        // More than the store packs in one transaction.
+        const val TEXT_BATCHES = 250
         val ME = MeProfile(sub = "me", email = "me@example.com")
         val OTHER = MeProfile(sub = "someone-else", email = "else@example.com")
     }
