@@ -3,6 +3,7 @@ package link.desync.vnote
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.ui.displayBinnedAge
 import link.desync.vnote.ui.displayTitle
+import link.desync.vnote.ui.displayUpdatedAge
 import link.desync.vnote.ui.openPageTitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,7 +22,7 @@ class PageLabelsTest {
                 updatedAt = "2026-07-06T21:45:00+00:00",
             )
 
-        assertFalse(page.displayTitle().startsWith("2026-07-06 21:45"))
+        assertFalse(page.displayTitle(Instant.parse("2026-07-09T21:45:00Z")).startsWith("2026-07-06 21:45"))
     }
 
     @Test
@@ -32,13 +33,24 @@ class PageLabelsTest {
                 title = "",
                 createdAt = "2026-07-06T21:45:00+00:00",
                 updatedAt = "2026-07-06T21:45:00+00:00",
-                binnedAt =
-                    java.time.Instant
-                        .now()
-                        .toString(),
+                binnedAt = "2026-11-27T21:00:00Z",
             )
 
-        assertEquals("Moved to the bin just now", page.displayBinnedAge())
+        assertEquals("Moved to the bin just now", page.displayBinnedAge(Instant.parse("2026-11-27T21:00:30Z")))
+    }
+
+    // #672: the library and the bin measure every age against their screen's
+    // ticking clock, so the same page reads older as that clock moves on.
+    @Test
+    fun libraryAndBinAgesAreMeasuredAgainstTheGivenTime() {
+        val binnedAt = Instant.parse("2026-11-27T21:00:00Z")
+        val page = untitled(updatedAt = "2026-11-27T19:00:00+00:00").copy(binnedAt = binnedAt.toString())
+
+        assertEquals("2 hours ago", page.displayTitle(binnedAt))
+        assertEquals("4 hours ago", page.displayTitle(binnedAt + Duration.ofHours(2)))
+        assertEquals("2 hours ago", page.displayUpdatedAge(binnedAt))
+        assertEquals("Moved to the bin 10 minutes ago", page.displayBinnedAge(binnedAt + Duration.ofMinutes(10)))
+        assertEquals("In the bin", page.copy(binnedAt = null).displayBinnedAge(binnedAt))
     }
 
     // #669: an open untitled page is named by its age, which follows the page.

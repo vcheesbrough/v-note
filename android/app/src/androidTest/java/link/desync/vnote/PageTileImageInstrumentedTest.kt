@@ -33,6 +33,7 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -180,6 +181,7 @@ class PageTileImageInstrumentedTest {
                 ),
             editPending = false,
             thumbnailUnavailable = thumbnailUnavailable,
+            now = Instant::now,
             onOpen = {},
             onDelete = {},
         )

@@ -43,10 +43,13 @@ import link.desync.vnote.library.ServerHealthProbe
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.telemetry.AppLog
 import link.desync.vnote.ui.LocalSyncUi
+import link.desync.vnote.ui.PAGE_AGE_TICK_MILLIS
 import link.desync.vnote.ui.StatePanel
 import link.desync.vnote.ui.StatusBanner
 import link.desync.vnote.ui.VNoteTopBar
 import link.desync.vnote.ui.displayTitle
+import link.desync.vnote.ui.rememberTickingNow
+import java.time.Instant
 
 // The library screen: one top bar (menu, brand, create/sign-in) over a body that
 // holds the page grid or the state panel standing in for it. Signed out it is the
@@ -66,12 +69,18 @@ internal fun AppScreen(
     onOpenPage: (PageSummary) -> Unit,
     onDeletePage: (PageSummary) -> Unit,
     onOpenBin: () -> Unit = {},
+    clock: () -> Instant = Instant::now,
+    ageTickMillis: Long = PAGE_AGE_TICK_MILLIS,
 ) {
     var pendingDelete by remember { mutableStateOf<PageSummary?>(null) }
+    // The one clock every page age on this screen is measured against (#672).
+    // Read only where an age is shown, so a tick never recomposes the screen.
+    val now = rememberTickingNow(clock, ageTickMillis)
 
     pendingDelete?.let { page ->
         DeletePageDialog(
             page = page,
+            now = now::value,
             onDismiss = { pendingDelete = null },
             onConfirm = {
                 pendingDelete = null
@@ -105,6 +114,7 @@ internal fun AppScreen(
             onReload = onReload,
             onOpenPage = onOpenPage,
             onRequestDelete = { pendingDelete = it },
+            now = now::value,
             modifier = Modifier.weight(1f),
         )
     }
@@ -231,6 +241,7 @@ private fun LibraryBody(
     onReload: () -> Unit,
     onOpenPage: (PageSummary) -> Unit,
     onRequestDelete: (PageSummary) -> Unit,
+    now: () -> Instant,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -270,6 +281,7 @@ private fun LibraryBody(
                         thumbnailUnavailable = libraryError != null,
                         onOpenPage = onOpenPage,
                         onRequestDelete = onRequestDelete,
+                        now = now,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -285,6 +297,7 @@ private fun PageGrid(
     thumbnailUnavailable: Boolean,
     onOpenPage: (PageSummary) -> Unit,
     onRequestDelete: (PageSummary) -> Unit,
+    now: () -> Instant,
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
@@ -299,6 +312,7 @@ private fun PageGrid(
                 page = page,
                 editPending = page.id in pendingPages,
                 thumbnailUnavailable = thumbnailUnavailable,
+                now = now,
                 onOpen = { onOpenPage(page) },
                 onDelete = { onRequestDelete(page) },
             )
@@ -309,13 +323,14 @@ private fun PageGrid(
 @Composable
 private fun DeletePageDialog(
     page: PageSummary,
+    now: () -> Instant,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Move to the bin?") },
-        text = { Text("${page.displayTitle()} moves to the bin. You can restore it from there.") },
+        text = { Text("${page.displayTitle(now())} moves to the bin. You can restore it from there.") },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm-move-to-bin")) { Text("Move to bin") }
         },
