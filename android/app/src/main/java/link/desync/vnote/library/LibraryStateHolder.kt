@@ -216,7 +216,10 @@ internal class LibraryStateHolder(
             // stay owed, and the status details offer them as a new page
             // (#651).
             local.store?.ink?.forget(event.pageId)
-            local.store?.thumbnails?.forget(event.pageId)
+            // Its image too (#659): files, so deleted off this thread.
+            local.store?.thumbnails?.let { cache ->
+                CoroutineScope(Dispatchers.IO).launch { cache.forget(event.pageId) }
+            }
             if (selectedPage?.id == event.pageId) {
                 selectedPage = null
                 Telemetry.startScreen(LIBRARY_SCREEN)

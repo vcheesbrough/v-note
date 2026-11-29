@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.model.ThumbnailMetadata
+import link.desync.vnote.ui.LocalSyncUi
 import link.desync.vnote.ui.displayUpdatedAge
 import link.desync.vnote.ui.hasDisplayTitle
 
@@ -184,7 +185,18 @@ internal fun PagePreview(
     // server, so [unavailable] only colours a tile that has no image to show.
     // The image on screen stays until the next one is loaded, so a tile does
     // not blank between one revision and the next.
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = pageId, key2 = thumbnail) {
+    //
+    // Loaded again when the server comes back within reach: offline, a tile
+    // may be showing an older image, or none, for a revision it could not
+    // fetch, and the thumbnail's state is the same once back, so nothing else
+    // would ask again. A tile that already holds its image only re-reads it.
+    val reachable = LocalSyncUi.current?.status?.problem == null
+    val bitmap by produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = pageId,
+        key2 = thumbnail,
+        key3 = reachable,
+    ) {
         withContext(Dispatchers.Main.immediate) {
             value =
                 thumbnails.load(pageId, thumbnail)?.let { bytes ->

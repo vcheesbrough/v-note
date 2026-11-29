@@ -19,7 +19,8 @@ import java.util.Base64
 // Files, not rows in [LocalStore]'s database: that database commits every
 // stroke on the main thread with a full sync to storage, and image writes must
 // never queue in front of one. Everything here is best effort — a failed read
-// is a miss and a failed write is nothing stored. Called off the main thread.
+// is a miss and a failed write is nothing stored. Reads, writes and [forget]
+// are called off the main thread. [clear] alone is not: see there.
 class ThumbnailCache internal constructor(
     private val directory: File,
     private val maxBytes: Long = DEFAULT_MAX_BYTES,
@@ -58,6 +59,7 @@ class ThumbnailCache internal constructor(
         if (!stored) return
         target.setLastModified(clock())
         held.filter { it.sourceSeq < sourceSeq }.forEach { it.file.delete() }
+        sweepPartials()
         trim(keep = target)
     }
 
@@ -67,6 +69,13 @@ class ThumbnailCache internal constructor(
         entriesOf(pageId).forEach { it.file.delete() }
     }
 
+    // Synchronous, and so on the caller's thread — the main one, when the
+    // install starts over for another identity ([LocalStore.resetAll]). That
+    // is deliberate: it must be complete before the next identity's library
+    // loads, so that none of the previous identity's images can be read and
+    // none of the next one's is swept away by a deletion still running. It is
+    // rare, user-confirmed, and beside a reset that already rewrites the whole
+    // database on that thread.
     @Synchronized
     fun clear() {
         directory.listFiles()?.forEach { it.delete() }
@@ -78,6 +87,13 @@ class ThumbnailCache internal constructor(
         } catch (_: IOException) {
             null
         }
+
+    // A kill between writing an image and renaming it leaves the partial file
+    // behind, which no revision or cap would ever remove. Writes are one at a
+    // time, so any partial file here now is such a leftover.
+    private fun sweepPartials() {
+        directory.listFiles { file -> file.name.endsWith(PARTIAL_SUFFIX) }?.forEach { it.delete() }
+    }
 
     // Past the cap, the images read or written longest ago go first; the one
     // just stored always stays.

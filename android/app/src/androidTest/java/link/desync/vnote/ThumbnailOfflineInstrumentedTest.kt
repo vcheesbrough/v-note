@@ -24,7 +24,6 @@ import okhttp3.WebSocketListener
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -136,7 +135,8 @@ class ThumbnailOfflineInstrumentedTest {
         composeRule.waitUntil(timeoutMillis = TIMEOUT_MILLIS) {
             composeRule.onAllNodesWithTag("page-tile-$PAGE_ID").fetchSemanticsNodes().isEmpty()
         }
-        assertNull("and so is its image", store.thumbnails.readAny(PAGE_ID))
+        // Deleted off the main thread, so a moment after the tile goes.
+        composeRule.waitUntil(timeoutMillis = TIMEOUT_MILLIS) { store.thumbnails.readAny(PAGE_ID) == null }
     }
 
     // The tile shows the server's image: its centre is the PNG's red.

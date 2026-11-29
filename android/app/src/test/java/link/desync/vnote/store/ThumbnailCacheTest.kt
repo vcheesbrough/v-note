@@ -156,6 +156,22 @@ class ThumbnailCacheTest {
         assertEquals("nothing is written outside it", listOf("thumbnails"), beside.toList())
     }
 
+    /** A kill between writing an image and renaming it must not leak the partial file for good. */
+    @Test
+    fun aPartialFileLeftByAKillMidWriteIsRemovedByTheNextWrite() {
+        val cache = cache()
+        cache.write("page_a", 1, bytes(1))
+        val leftover = File(directory, storedFiles().single().name.replace(".1.png", ".2.png.part"))
+        leftover.writeBytes(bytes(9))
+
+        cache.write("page_b", 1, bytes(2))
+
+        assertEquals(false, leftover.exists())
+        assertNull("and was never an image", cache.read("page_a", 2))
+        assertArrayEquals(bytes(1), cache.read("page_a", 1))
+        assertEquals(2, storedFiles().size)
+    }
+
     @Test
     fun aDirectoryThatCannotBeWrittenIsAMissNotAFailure() {
         // A file where the directory should be: nothing can be stored.
