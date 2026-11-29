@@ -2,6 +2,7 @@ package link.desync.vnote.ink
 
 import androidx.compose.runtime.compositionLocalOf
 import link.desync.vnote.store.LocalStore
+import link.desync.vnote.sync.Backoff
 import link.desync.vnote.sync.SyncEngine
 import link.desync.vnote.sync.SyncStatus
 
@@ -14,12 +15,17 @@ class SessionSync(
     // No screen: the sync engine opened this session to replay the page's
     // outbox or fetch its ink, and closes it once [onIdle] fires.
     val headless: Boolean = false,
-    // Nothing left this session can do now: caught up with nothing owed, or
-    // failed — a headless session leaves the retry to the sync engine.
-    val onIdle: () -> Unit = {},
+    // Nothing left this session can do now: caught up with nothing owed
+    // (`caughtUp`), or failed — a headless session leaves the retry to the
+    // sync engine.
+    val onIdle: (caughtUp: Boolean) -> Unit = {},
     // True while the page was made on this device and the server has not
     // acknowledged its create: there is no page channel to open yet.
     val createPending: () -> Boolean = { false },
+    // How long to wait before each resend after an error code: the shared
+    // retry schedule. A test makes it immediate, so a resend falls due while
+    // the backlog is still going out (#673).
+    val resendDelayMs: (step: Int) -> Long = { step -> Backoff.delayMs(step) },
 )
 
 // What an open page needs of local-first sync, provided once by the activity

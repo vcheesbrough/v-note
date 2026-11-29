@@ -165,7 +165,7 @@ class SyncEngine(
                 store = store,
                 status = status,
                 headless = true,
-                onIdle = { scope.launch { finish(pageId, session, markSynced) } },
+                onIdle = { caughtUp -> scope.launch { finish(pageId, session, markSynced, caughtUp) } },
                 createPending = { store.library.isLocalOnly(pageId) },
             )
         session = PageInkSession(apiClient, pageId, scope, sync = sync)
@@ -176,17 +176,18 @@ class SyncEngine(
     }
 
     // A background session has nothing more to do now: it caught up with
-    // nothing owed, or it failed. Either way its slot is free. A fetch that
-    // caught up records that the page's ink is current. A session that
-    // failed did not: its page is tried again on the backoff.
+    // nothing owed, or it failed — as the session says (#673), not read off
+    // its screen state. Either way its slot is free. A fetch that caught up
+    // records that the page's ink is current. A session that failed did not:
+    // its page is tried again on the backoff.
     private fun finish(
         pageId: String,
         session: PageInkSession,
         markSynced: String?,
+        caughtUp: Boolean,
     ) {
         if (background[pageId] !== session) return
         background.remove(pageId)
-        val caughtUp = session.canEdit
         session.disconnect()
         if (caughtUp) {
             if (markSynced != null) store.library.markInkSynced(pageId, markSynced)
