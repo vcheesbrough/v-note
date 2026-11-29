@@ -449,10 +449,11 @@ impl PageClientMessage {
 }
 
 /// The page-channel error code for a mutation on a page that has been
-/// permanently deleted (#631). Its own class, not `commit_failed` (which a
-/// client retries) nor a generic rejection: the server will never accept
-/// anything for this page again, and the client holds the only copy of the
-/// ink it sent. Over REST the same state is `410 Gone`.
+/// permanently deleted (#631). Its own code, distinct from `commit_failed`:
+/// the store did not fail, the page is gone, nothing was stored, and the
+/// client holds the only copy of the ink it sent. A client keeps the edit owed
+/// and retries it like every other code (#651). Over REST the same state is
+/// `410 Gone`.
 pub const PAGE_DELETED_ERROR: &str = "page_deleted";
 
 /// The page-channel error code for a mutation from a session whose
