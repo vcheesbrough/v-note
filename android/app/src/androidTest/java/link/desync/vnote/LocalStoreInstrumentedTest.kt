@@ -67,6 +67,25 @@ class LocalStoreInstrumentedTest {
         assertEquals("in the order they were made", owed.map { it.position }.sorted(), owed.map { it.position })
     }
 
+    /**
+     * #673: a page's backlog read back a few entries at a time — after a
+     * position, at most so many, in the order made — leaves out the page's
+     * create and what the server already acknowledged.
+     */
+    @Test
+    fun aPagesBacklogIsReadBackAFewEntriesAtATime() {
+        store.outbox.createPage(page(PAGE))
+        listOf("a", "b", "c", "d", "e").forEach { store.outbox.enqueue(PAGE, Edit.Batch("batch_$it", listOf(stroke(it)))) }
+        store.outbox.enqueue("page_other", Edit.Batch("batch_other", listOf(stroke("other"))))
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 1, clientBatchId = "batch_b", strokes = listOf(stroke("b"))))
+
+        val first = store.outbox.read.forPageAfter(PAGE, position = 0, limit = 2)
+        val rest = store.outbox.read.forPageAfter(PAGE, position = first.last().position, limit = 10)
+
+        assertEquals("the first few, no create, nothing acknowledged", listOf("batch_a", "batch_c"), first.map { it.opId })
+        assertEquals("then the rest, on from there", listOf("batch_d", "batch_e"), rest.map { it.opId })
+    }
+
     /** Acceptance 4: the echo stores the confirmed ink and acknowledges the entry together. */
     @Test
     fun anAcknowledgementPromotesTheBatchToConfirmedInkAtomically() {

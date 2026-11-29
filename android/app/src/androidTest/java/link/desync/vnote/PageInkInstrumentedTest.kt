@@ -50,6 +50,9 @@ private const val REPLAY_STROKES = 25
 private const val OFFLINE_STROKES = 40
 private const val OFFLINE_STROKE_POINTS = 120
 
+// A backlog that takes many main-thread turns to send (#673).
+private const val BACKLOG_STROKES = 200
+
 // Longer than the first resend backoff step (one second).
 private const val SLOW_CATCH_UP_MS = 2_500L
 
@@ -1983,6 +1986,199 @@ class PageInkInstrumentedTest {
         assertTrue("still live", onMain { session.canEdit })
         assertEquals("nothing to report", null, onMain { session.status })
         assertEquals("the new channel was not taken for a failed one", 2, server.requestCount)
+        onMain { session.disconnect() }
+    }
+
+    /**
+     * #673, item 1: a backlog drawn offline goes out a few main-thread turns
+     * at a time, not in one block as the page comes online — the main thread
+     * is free while it is sent — and an edit made meanwhile is sent after
+     * it, never ahead of older ink. The page is live once the backlog is out.
+     */
+    @Test
+    fun aBacklogGoesOutAFewTurnsAtATimeAndAnEditMadeMeanwhileFollowsIt() {
+        val store = LocalStore.inMemory(context())
+        val owed = (0 until BACKLOG_STROKES).map { offlineStroke(it).copy(id = "owed-$it") }
+        store.transaction {
+            owed.forEach { stroke ->
+                store.outbox.enqueue("page_backlog", Edit.Batch("batch_${stroke.id}", listOf(stroke)))
+            }
+        }
+        val commits = CopyOnWriteArrayList<String>()
+        val firstCommit = CountDownLatch(1)
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .webSocketUpgrade(
+                    object : AnsweringCloses() {
+                        override fun onOpen(
+                            webSocket: WebSocket,
+                            response: okhttp3.Response,
+                        ) {
+                            webSocket.send("""{"type":"welcome","session_id":"me","last_seq":0}""")
+                        }
+
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            val message = JSONObject(text)
+                            when (message.getString("type")) {
+                                "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
+                                "commit-batch" -> {
+                                    commits += message.getJSONArray("strokes").getJSONObject(0).getString("id")
+                                    firstCommit.countDown()
+                                }
+                            }
+                        }
+                    },
+                ).build(),
+        )
+        val session = PageInkSession(apiClient, "page_backlog", CoroutineScope(Dispatchers.Main), sync = SessionSync(store))
+        onMain { session.connect() }
+        assertTrue("the backlog starts going out", firstCommit.await(5, TimeUnit.SECONDS))
+
+        // This turn runs while the backlog is still going out.
+        val (unsent, liveMeanwhile) =
+            onMain {
+                val unsent =
+                    store.outbox.read
+                        .forPage("page_backlog")
+                        .count { it.state == OpState.Pending }
+                val live = session.canEdit
+                session.commitStroke(Stroke(points = listOf(StrokePoint(1.0, 2.0, 0)), id = "drawn-meanwhile"))
+                unsent to live
+            }
+        assertTrue("the main thread was free before the backlog was all out: $unsent unsent", unsent > 0)
+        assertFalse("not live while the backlog goes out", liveMeanwhile)
+
+        assertTrue("everything is sent", awaitUntil(timeoutMs = 20_000) { commits.size == BACKLOG_STROKES + 1 })
+        assertEquals("in the order it was made", owed.map { it.id } + "drawn-meanwhile", commits.toList())
+        assertTrue("live once the backlog is out", awaitUntil { onMain { session.canEdit } })
+        onMain { session.commitStroke(Stroke(points = listOf(StrokePoint(3.0, 4.0, 0)), id = "drawn-live")) }
+        assertTrue("and an edit goes out at once", awaitUntil { commits.lastOrNull() == "drawn-live" })
+        onMain { session.disconnect() }
+    }
+
+    /**
+     * #673, item 2: a headless session tells the sync engine whether it
+     * caught up, rather than leaving the engine to read the screen's
+     * `canEdit` when told. Caught up with nothing owed is `true`; an error
+     * code on the channel, or no token to connect with, is `false`.
+     */
+    @Test
+    fun aHeadlessSessionSaysWhetherItCaughtUpWhenItIsDone() {
+        val store = LocalStore.inMemory(context())
+        val socket = AtomicReference<WebSocket>()
+        openPage(socket) { webSocket, type ->
+            if (type == "subscribe") webSocket.send("""{"type":"synced","last_seq":0}""")
+        }
+        val outcomes = CopyOnWriteArrayList<Boolean>()
+        val session =
+            PageInkSession(
+                apiClient,
+                "page_1",
+                CoroutineScope(Dispatchers.Main),
+                sync = SessionSync(store, headless = true, onIdle = { outcomes += it }),
+            )
+        onMain { session.connect() }
+        assertTrue("caught up: told so", awaitUntil { outcomes.toList() == listOf(true) })
+
+        socket.get().send("""{"type":"error","code":"commit_failed","message":"Commit rejected"}""")
+        assertTrue("failed: told so", awaitUntil { outcomes.toList() == listOf(true, false) })
+        onMain { session.disconnect() }
+
+        tokenStore.clear()
+        val signedOut = CopyOnWriteArrayList<Boolean>()
+        val noToken =
+            PageInkSession(
+                apiClient,
+                "page_2",
+                CoroutineScope(Dispatchers.Main),
+                sync = SessionSync(store, headless = true, onIdle = { signedOut += it }),
+            )
+        onMain { noToken.connect() }
+        assertEquals("no token to connect with: not caught up", listOf(false), signedOut.toList())
+        onMain { noToken.disconnect() }
+    }
+
+    /**
+     * #673, item 3: a disconnect stops listening. Events the socket had
+     * already delivered, waiting to be applied, are dropped with it — the
+     * page that was left is not written to afterwards.
+     */
+    @Test
+    fun eventsWaitingWhenThePageIsLeftAreNotApplied() {
+        val store = LocalStore.inMemory(context())
+        val socket = AtomicReference<WebSocket>()
+        openPage(socket) { webSocket, type ->
+            if (type == "subscribe") webSocket.send("""{"type":"synced","last_seq":0}""")
+        }
+        val session = PageInkSession(apiClient, "page_1", CoroutineScope(Dispatchers.Main), sync = SessionSync(store))
+        onMain { session.connect() }
+        assertTrue("page channel caught up", awaitUntil { onMain { session.canEdit } })
+
+        // Holding the main thread while a stroke arrives queues it for the
+        // next turn: applied once the thread is let go.
+        onMain {
+            socket.get().send(remoteBatch(seq = 1, id = "first"))
+            Thread.sleep(200)
+        }
+        assertTrue("an event that waited is applied", awaitUntil { onMain { session.strokes.map { it.id } == listOf("first") } })
+
+        // The same, with the page left in the turn it was waiting for.
+        onMain {
+            socket.get().send(remoteBatch(seq = 2, id = "late"))
+            Thread.sleep(200)
+            session.disconnect()
+        }
+        Thread.sleep(300)
+
+        assertEquals("not drawn", listOf("first"), onMain { session.strokes.map { it.id } })
+        assertEquals(
+            "not written to the store",
+            listOf("first"),
+            store.ink
+                .load("page_1")
+                .batches
+                .flatMap { batch -> batch.strokes.map { it.id } },
+        )
+    }
+
+    /**
+     * #673, item 4: an event in a burst that retires the socket — a headless
+     * session standing down on an error code — ends the burst for that
+     * socket. What the socket sent after the error is not applied.
+     */
+    @Test
+    fun aSocketRetiredPartWayThroughABurstIsNotListenedToForTheRest() {
+        val store = LocalStore.inMemory(context())
+        val socket = AtomicReference<WebSocket>()
+        openPage(socket) { webSocket, type ->
+            if (type == "subscribe") webSocket.send("""{"type":"synced","last_seq":0}""")
+        }
+        val outcomes = CopyOnWriteArrayList<Boolean>()
+        val session =
+            PageInkSession(
+                apiClient,
+                "page_1",
+                CoroutineScope(Dispatchers.Main),
+                sync = SessionSync(store, headless = true, onIdle = { outcomes += it }),
+            )
+        onMain { session.connect() }
+        assertTrue("caught up", awaitUntil { outcomes.toList() == listOf(true) })
+
+        // Both arrive while the main thread is held: one burst.
+        onMain {
+            socket.get().send("""{"type":"error","code":"commit_failed","message":"Commit rejected"}""")
+            socket.get().send(remoteBatch(seq = 1, id = "after-the-error"))
+            Thread.sleep(200)
+        }
+        // Told at the end of the burst, so the burst has been applied.
+        assertTrue("stood down on the error", awaitUntil { outcomes.toList() == listOf(true, false) })
+
+        assertEquals("what came after it is not stored", emptyList<Any>(), store.ink.load("page_1").batches)
+        assertEquals("nor moves the replay cursor", 0L, store.ink.load("page_1").lastSeq)
         onMain { session.disconnect() }
     }
 

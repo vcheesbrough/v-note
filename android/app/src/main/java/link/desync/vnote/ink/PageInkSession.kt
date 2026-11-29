@@ -19,6 +19,7 @@ import link.desync.vnote.model.PageEvent
 import link.desync.vnote.model.Stroke
 import link.desync.vnote.store.Edit
 import link.desync.vnote.store.OpKind
+import link.desync.vnote.store.OutboxOp
 import link.desync.vnote.sync.Backoff
 import link.desync.vnote.sync.ErrorClass
 import link.desync.vnote.telemetry.AppLog
@@ -144,11 +145,12 @@ class PageInkSession(
     private var acknowledgedDue = false
 
     // True while a burst is applied. [SessionSync.onIdle] asked for meanwhile
-    // waits in [idleDue] until the burst's writes are committed and [canEdit]
-    // says what the session found: the sync engine reads both when told, and
-    // on an immediate dispatcher it is told inline.
+    // waits in [idleDue], with the outcome it will carry, until the burst's
+    // writes are committed: the sync engine acts on the store when told, and
+    // on an immediate dispatcher it is told inline. The last outcome asked
+    // for in a burst is the one told.
     private var applying = false
-    private var idleDue = false
+    private var idleDue: Boolean? = null
 
     // True from `subscribe` until the server's `synced`: replayed batches are
     // applied as they arrive but painted once, at the end (#323).
@@ -165,7 +167,7 @@ class PageInkSession(
     private var subscribeSpan: OpenSpan? = null
     private val strokeSpans = hashMapOf<String, StrokeSpans>()
 
-    // Set by [disconnect]: the close that follows is ours, not a failure.
+    // Set by [disconnect]: nothing is retried or reopened after it.
     @Volatile
     private var closing = false
 
@@ -176,6 +178,12 @@ class PageInkSession(
 
     private var reconnectJob: Job? = null
     private val reconnectBackoff = Backoff()
+
+    // While the backlog goes out ([resendPending]): the outbox position sent
+    // up to, the turn that sends the next entries, and how many have gone.
+    private var backlogFrom: Long? = null
+    private var backlogJob: Job? = null
+    private var backlogSent = 0
 
     // An error code on the open channel (#150, #651): everything owed is sent
     // again on the same schedule as a reconnect.
@@ -302,9 +310,14 @@ class PageInkSession(
         reconnectJob?.cancel()
         reconnectJob = null
         stopResend()
-        failStrokeSpans("page closed")
-        socket?.close()
-        socket = null
+        failStrokeSpans(PAGE_CLOSED)
+        // The socket's events are no longer listened to (#673), even those
+        // already waiting in the inbox, and its close is not reported back:
+        // what the close would have ended is ended here.
+        connectSpan?.fail(PAGE_CLOSED)
+        connectSpan = null
+        endReplay(failure = PAGE_CLOSED)
+        retireSocket()
         syncSpan?.end()
         syncSpan = null
     }
@@ -411,9 +424,9 @@ class PageInkSession(
         }
         if (canEdit != live) canEdit = live
         if (publishDue) publishRenderableStrokes()
-        if (idleDue) {
-            idleDue = false
-            sync.onIdle()
+        idleDue?.let { caughtUp ->
+            idleDue = null
+            sync.onIdle(caughtUp)
         }
         if (events.size > 1) {
             AppLog.d(
@@ -526,42 +539,88 @@ class PageInkSession(
     }
 
     // The socket is welcomed and its replay applied: send everything owed.
+    // The session is live once the backlog has gone out.
     private fun onCaughtUp() {
         if (socket == null) {
             return
         }
-        live = true
         // Reset here, not on `welcome`: a socket that is welcomed and then
         // fails its replay every time must still back off.
         reconnectBackoff.reset()
         resendPending()
-        idleIfDone()
     }
 
     // Everything still owed, in the order it was made. The replay has been
     // applied, so what the server already stored has been acknowledged and is
     // not here; a repeat of what it stored meanwhile is only re-echoed.
+    //
+    // Sent a few main-thread turns at a time (#673): read back, decoded and
+    // re-encoded in one go, a backlog drawn offline held the main thread for
+    // a third of a second per few hundred strokes as the page came online.
+    // The session is not live meanwhile, so an edit made while the backlog
+    // goes out waits in the outbox behind it and is sent in its turn — never
+    // ahead of older ink. Asked again while sending, it starts over.
     private fun resendPending() {
-        val activeSocket = socket ?: return
-        val owed = ledger.replayable()
-        if (owed.isEmpty()) return
-        AppLog.i(TAG, "sending edits owed to the server: entries=${owed.size}", context = screen)
-        // One durable write for the whole backlog (#665), not one per entry:
-        // every commit is synced to storage, and after a long offline session
-        // that was hundreds of syncs on the main thread, freezing the page the
-        // moment the server came back. `Sent` only says an entry may have gone
-        // out, so marking it before the socket's queue drains loses nothing.
+        if (socket == null) return
+        live = false
+        if (!applying) canEdit = false
+        val sending = backlogFrom != null
+        backlogFrom = 0L
+        backlogSent = 0
+        if (!sending) sendBacklog(socketGeneration)
+    }
+
+    // One main-thread turn of the backlog: entries until [BACKLOG_TURN_MS]
+    // is spent, then the rest on a later turn. Live once nothing is left.
+    private fun sendBacklog(generation: Int) {
+        backlogJob = null
+        val activeSocket = socket
+        var from = backlogFrom ?: return
+        if (generation != socketGeneration || activeSocket == null) return
+        val startedAt = SystemClock.elapsedRealtime()
+        var done = false
+        // One durable write per turn (#665), not one per entry: every commit
+        // is synced to storage. `Sent` only says an entry may have gone out,
+        // so marking it before the socket's queue drains loses nothing.
         sync.store.transaction {
-            owed.forEach { op ->
-                when (op.kind) {
-                    OpKind.CommitBatch -> activeSocket.commitBatch(op.opId, op.strokes)
-                    OpKind.Erase -> activeSocket.commitTombstones(op.opId, op.strokeIds)
-                    OpKind.SetPaper -> activeSocket.setPaper(op.opId, op.paper)
-                    OpKind.CreatePage -> Unit
-                }
-                sync.store.outbox.markSent(op.opId)
+            while (!done && SystemClock.elapsedRealtime() - startedAt < BACKLOG_TURN_MS) {
+                val owed = ledger.replayable(after = from, limit = BACKLOG_READ)
+                owed.forEach { op -> send(activeSocket, op) }
+                from = owed.lastOrNull()?.position ?: from
+                backlogSent += owed.size
+                done = owed.size < BACKLOG_READ
             }
         }
+        if (!done) {
+            backlogFrom = from
+            backlogJob = scope.launch(Dispatchers.Main) { sendBacklog(generation) }
+            return
+        }
+        if (backlogSent > 0) AppLog.i(TAG, "sent the edits owed to the server: entries=$backlogSent", context = screen)
+        stopBacklog()
+        live = true
+        // In a burst, [applyEvents] publishes it once the burst commits.
+        if (!applying) canEdit = true
+        idleIfDone()
+    }
+
+    private fun send(
+        activeSocket: PageSocket,
+        op: OutboxOp,
+    ) {
+        when (op.kind) {
+            OpKind.CommitBatch -> activeSocket.commitBatch(op.opId, op.strokes)
+            OpKind.Erase -> activeSocket.commitTombstones(op.opId, op.strokeIds)
+            OpKind.SetPaper -> activeSocket.setPaper(op.opId, op.paper)
+            OpKind.CreatePage -> Unit
+        }
+        sync.store.outbox.markSent(op.opId)
+    }
+
+    private fun stopBacklog() {
+        backlogJob?.cancel()
+        backlogJob = null
+        backlogFrom = null
     }
 
     // An edit of ours reached the server. Noted here and settled once for
@@ -589,14 +648,16 @@ class PageInkSession(
         idleIfDone()
     }
 
-    // Nothing more this session can do now. Told to the sync engine at once,
-    // or at the end of the burst being applied.
-    private fun idle() {
-        if (applying) idleDue = true else sync.onIdle()
+    // Nothing more this session can do now, and whether that is because it
+    // caught up (#673): the sync engine is told the outcome rather than
+    // reading it off the screen's [canEdit]. Told at once, or at the end of
+    // the burst being applied.
+    private fun idle(caughtUp: Boolean) {
+        if (applying) idleDue = caughtUp else sync.onIdle(caughtUp)
     }
 
     private fun idleIfDone() {
-        if (sync.headless && live && !ledger.hasWork) idle()
+        if (sync.headless && live && !ledger.hasWork) idle(caughtUp = true)
     }
 
     // An error code on the open channel. Whatever it says, nothing is
@@ -628,7 +689,8 @@ class PageInkSession(
                 resendJob = null
                 when {
                     closing -> Unit
-                    live -> resendPending()
+                    // Caught up, and maybe still sending the backlog.
+                    live || backlogFrom != null -> resendPending()
                     // Failed before the replay caught up (`replay_failed`,
                     // `welcome_failed`): the socket stays open but will never
                     // reach `synced`, so start over on a new one, which
@@ -650,7 +712,7 @@ class PageInkSession(
         live = false
         canEdit = false
         retireSocket()
-        idle()
+        idle(caughtUp = false)
     }
 
     private fun beginReplay() {
@@ -703,6 +765,7 @@ class PageInkSession(
         live = false
         canEdit = false
         stopResend()
+        stopBacklog()
         if (closing) return
         sync.status?.reportFailure(failure.host, failure.errorClass, failure.correlationId)
         if (ErrorClass.isGone(failure.errorClass)) sync.status?.reportGone(pageId)
@@ -763,12 +826,13 @@ class PageInkSession(
         AppLog.w(TAG, "page channel paused: no token to sync with", context = screen)
         sync.status?.requireSignIn()
         status = PageStatus(PageStatusKind.SessionExpired, message, detail = detail)
-        sync.onIdle()
+        idle(caughtUp = false)
     }
 
     // No socket, nothing going out: an edit made before the next socket has
     // caught up waits for it, instead of reaching a channel not yet subscribed.
     private fun retireSocket() {
+        stopBacklog()
         live = false
         canEdit = false
         socketGeneration++
@@ -805,7 +869,13 @@ class PageInkSession(
         private const val TAG = "PageInkSession"
         private const val RESTORE_FAILED = "Restoring the page failed"
         private const val CLOSED_DETAIL = "connection closed"
+        private const val PAGE_CLOSED = "page closed"
         private val RETRYABLE = setOf(PageStatusKind.Disconnected, PageStatusKind.SessionExpired)
+
+        // A turn's share of the main thread for the backlog, and how many
+        // entries are read back at a time within it.
+        private const val BACKLOG_TURN_MS = 8L
+        private const val BACKLOG_READ = 4
 
         const val CONNECTING = "Connecting…"
         const val DISCONNECTED = "Offline — your changes are kept and sync when you're back"

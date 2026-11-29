@@ -80,12 +80,13 @@ internal class PageLedger(
         }
     }
 
-    // Everything still to send, in the order it was made — the per-page
-    // replay order. Read from the store, which is the record of what is owed.
-    fun replayable(): List<OutboxOp> =
-        store.outbox.read
-            .forPage(pageId)
-            .filter { it.kind != OpKind.CreatePage }
+    // The next [limit] entries still to send after outbox [position], in the
+    // order they were made — the per-page replay order. Read from the store,
+    // which is the record of what is owed.
+    fun replayable(
+        after: Long,
+        limit: Int,
+    ): List<OutboxOp> = store.outbox.read.forPageAfter(pageId, after, limit)
 
     // A batch the server holds. True when it is new to this page. Ours or not,
     // it is stored first, acknowledging our entry in the same transaction.

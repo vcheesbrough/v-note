@@ -216,6 +216,20 @@ class OutboxQueries internal constructor(
     // Unacknowledged entries for one page, in the order they were made.
     fun forPage(pageId: String): List<OutboxOp> = query("page_id = ? AND state <> ?", arrayOf(pageId, OpState.Acknowledged.wire))
 
+    // The next [limit] of one page's unacknowledged edits for its channel —
+    // no create — made after outbox [position]: a backlog read back a few
+    // entries at a time, so no one read holds the main thread (#673).
+    fun forPageAfter(
+        pageId: String,
+        position: Long,
+        limit: Int,
+    ): List<OutboxOp> =
+        query(
+            "page_id = ? AND state <> ? AND kind <> ? AND position > ?",
+            arrayOf(pageId, OpState.Acknowledged.wire, OpKind.CreatePage.wire, position.toString()),
+            limit,
+        )
+
     fun pendingCreates(): List<OutboxOp> =
         query("kind = ? AND state IN (?, ?)", arrayOf(OpKind.CreatePage.wire, OpState.Pending.wire, OpState.Sent.wire))
 
@@ -239,11 +253,12 @@ class OutboxQueries internal constructor(
     private fun query(
         where: String,
         args: Array<String>,
+        limit: Int? = null,
     ): List<OutboxOp> =
         store.db
             .rawQuery(
                 "SELECT position, op_id, page_id, kind, state, payload FROM $OUTBOX " +
-                    "WHERE $where ORDER BY position",
+                    "WHERE $where ORDER BY position" + (limit?.let { " LIMIT $it" } ?: ""),
                 args,
             ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toOp()) } }
 

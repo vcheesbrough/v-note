@@ -14,9 +14,10 @@ class SessionSync(
     // No screen: the sync engine opened this session to replay the page's
     // outbox or fetch its ink, and closes it once [onIdle] fires.
     val headless: Boolean = false,
-    // Nothing left this session can do now: caught up with nothing owed, or
-    // failed — a headless session leaves the retry to the sync engine.
-    val onIdle: () -> Unit = {},
+    // Nothing left this session can do now: caught up with nothing owed
+    // (`caughtUp`), or failed — a headless session leaves the retry to the
+    // sync engine.
+    val onIdle: (caughtUp: Boolean) -> Unit = {},
     // True while the page was made on this device and the server has not
     // acknowledged its create: there is no page channel to open yet.
     val createPending: () -> Boolean = { false },
