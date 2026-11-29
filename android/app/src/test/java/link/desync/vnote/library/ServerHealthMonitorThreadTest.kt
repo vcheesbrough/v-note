@@ -30,6 +30,14 @@ import kotlin.coroutines.EmptyCoroutineContext
  * `Unconfined` as the harness's is, and the collector is `Unconfined` as
  * `collectAsState`'s effectively was, so it runs on whichever thread wrote
  * the value.
+ *
+ * The probe's IO work is held until [ServerHealthMonitor.check] has returned
+ * on the "UI" thread (#677). Without that hold the IO block could finish
+ * before the caller reached its suspension point, and `withContext` then
+ * returns on the calling thread without ever resuming from the IO worker —
+ * so the unpinned control sometimes saw the verdict on the "UI" thread. A
+ * real request is far slower than that window; the hold makes every run take
+ * the resume-from-IO path the pinned context exists to undo.
  */
 class ServerHealthMonitorThreadTest {
     private val uiExecutor = Executors.newSingleThreadExecutor { Thread(it, UI_THREAD) }
@@ -44,7 +52,7 @@ class ServerHealthMonitorThreadTest {
 
     @Test
     fun theVerdictIsWrittenOnTheStateContextAfterAnIoProbe() {
-        val writes = verdictThreads(stateContext = ui, check = { ioCheck(Result.success(Unit)) })
+        val writes = verdictThreads(stateContext = ui, result = Result.success(Unit))
 
         assertEquals(listOf(UI_THREAD), writes)
     }
@@ -56,7 +64,7 @@ class ServerHealthMonitorThreadTest {
         val writes =
             verdictThreads(
                 stateContext = ui,
-                check = { ioCheck(Result.failure(IllegalStateException("HTTP 404"))) },
+                result = Result.failure(IllegalStateException("HTTP 404")),
                 onGiveUp = { givenUpOn += currentThreadName() },
             )
 
@@ -69,7 +77,7 @@ class ServerHealthMonitorThreadTest {
     // able to fail.
     @Test
     fun withoutAPinnedContextTheVerdictLandsOnTheIoWorker() {
-        val writes = verdictThreads(stateContext = EmptyCoroutineContext, check = { ioCheck(Result.success(Unit)) })
+        val writes = verdictThreads(stateContext = EmptyCoroutineContext, result = Result.success(Unit))
 
         assertTrue("written on $writes", writes.single().startsWith("DefaultDispatcher-worker"))
     }
@@ -77,18 +85,25 @@ class ServerHealthMonitorThreadTest {
     // Coroutine debug mode, on under Gradle, appends " @coroutine#N" to the name.
     private fun currentThreadName(): String = Thread.currentThread().name.substringBefore(" @")
 
-    private suspend fun ioCheck(result: Result<Unit>): Result<Unit> = withContext(Dispatchers.IO) { result }
-
-    // Runs one check and returns the threads the verdict (anything past
-    // Checking) was delivered on.
+    // Runs one check whose probe answers [result] from an IO worker, and
+    // returns the threads the verdict (anything past Checking) was delivered on.
     private fun verdictThreads(
         stateContext: CoroutineContext,
-        check: suspend () -> Result<Unit>,
+        result: Result<Unit>,
         onGiveUp: (String) -> Unit = {},
     ): List<String> {
+        val checkReturned = CountDownLatch(1)
+        val ioCheck: suspend () -> Result<Unit> = {
+            withContext(Dispatchers.IO) {
+                // Blocks only this IO worker; the timeout keeps a broken run
+                // failing on the verdict assertion below rather than hanging.
+                checkReturned.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                result
+            }
+        }
         val monitor =
             ServerHealthMonitor(
-                probe = ServerHealthProbe(BASE_URL, check, retryDelaysMillis = emptyList()),
+                probe = ServerHealthProbe(BASE_URL, ioCheck, retryDelaysMillis = emptyList()),
                 scope = scope,
                 onGiveUp = onGiveUp,
                 stateContext = stateContext,
@@ -106,6 +121,12 @@ class ServerHealthMonitorThreadTest {
 
         // Started from the "UI" thread, as the menu and LaunchedEffect do.
         uiExecutor.submit { monitor.check() }.get(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        // Unpinned, check() returns only once the probe has suspended in
+        // withContext (Unconfined runs it inline up to there); pinned, the
+        // probe has not started yet. Either way the IO block now finishes
+        // after its caller stopped waiting, so it resumes the probe from the
+        // IO worker and the stateContext alone decides where the verdict lands.
+        checkReturned.countDown()
 
         assertTrue("no verdict within $TIMEOUT_SECONDS s", verdict.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
         return threads.toList()
