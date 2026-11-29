@@ -68,6 +68,10 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
     @Volatile
     private var signsInAs: MeProfile? = NEXT
 
+    // The status `/me` fails with when [signsInAs] is null.
+    @Volatile
+    private var meFailsWith = 500
+
     // When `/me` was first asked with the sign-in's token, or 0 before that.
     private val meAskedAt = AtomicLong()
     private val meAsks = AtomicInteger()
@@ -201,6 +205,27 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
         )
     }
 
+    // The server refuses the sign-in's token itself (401). Asking again
+    // cannot help, so the sign-in is dropped instead of its dead token being
+    // sent on the backoff schedule for as long as the activity lives.
+    @Test
+    fun aSignInWhoseTokenIsRefusedIsDroppedAndNotAskedAgain() {
+        awaitSyncing()
+        meFailsWith = 401
+
+        completeSignIn(null)
+
+        composeRule.waitUntil(timeoutMillis = 10_000) { meAskedAt.get() != 0L }
+        // Past the answer and the first two backoff steps (1 s, 2 s): a
+        // sign-in still held would have asked again by now.
+        SystemClock.sleep(ME_DELAY_MILLIS + REFUSED_WINDOW_MILLIS)
+        assertEquals("/me was asked once", 1, meAsks.get())
+        assertEquals("the device's own tokens are untouched", OLD_TOKEN, tokenStore.accessToken())
+        assertEquals("old-refresh", tokenStore.refreshToken())
+        assertEquals(PREVIOUS.sub, store.identity.current()?.sub)
+        assertEquals("the sign-in's token was never used", emptyList<String>(), usedTheNewToken())
+    }
+
     // Delete and continue after a real sign-in: the new identity's tokens
     // are stored only once the previous identity's data is gone, so they
     // never reach its page.
@@ -287,7 +312,7 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
         val profile = signsInAs
         val answer =
             if (profile == null) {
-                MockResponse.Builder().code(500)
+                MockResponse.Builder().code(meFailsWith)
             } else {
                 MockResponse
                     .Builder()
@@ -333,6 +358,9 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
         // Longer than the page's first two backoff steps, so the device's
         // own sync retries while `/me` is out.
         const val ME_DELAY_MILLIS = 4_000L
+
+        // Longer than the first two backoff steps after a failed `/me`.
+        const val REFUSED_WINDOW_MILLIS = 5_000L
 
         // For a late answer to be acted on.
         const val SETTLE_MILLIS = 1_000L
