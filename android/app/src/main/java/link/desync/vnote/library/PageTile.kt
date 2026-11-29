@@ -37,7 +37,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import link.desync.vnote.api.ApiClient
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.model.ThumbnailMetadata
 import link.desync.vnote.ui.displayUpdatedAge
@@ -51,8 +50,11 @@ private val PagePreviewEdgeColor = Color(0xFFE0DBCD)
 
 @Composable
 internal fun PageTile(
-    apiClient: ApiClient,
+    thumbnails: PageThumbnails,
     page: PageSummary,
+    // An edit made here has not reached the server (#659): the image is the
+    // server's, so it is behind the page's ink until that edit is rendered.
+    editPending: Boolean,
     thumbnailUnavailable: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
@@ -74,13 +76,17 @@ internal fun PageTile(
                         .clickable(onClick = onOpen),
             ) {
                 PagePreview(
-                    apiClient = apiClient,
+                    thumbnails = thumbnails,
+                    pageId = page.id,
                     thumbnail = page.thumbnail,
                     unavailable = thumbnailUnavailable,
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (page.hasDisplayTitle()) {
                     PageTitleChip(title = page.title, modifier = Modifier.align(Alignment.TopStart))
+                }
+                if (editPending) {
+                    PendingEditChip(modifier = Modifier.align(Alignment.BottomEnd).testTag("page-pending-${page.id}"))
                 }
             }
             PageTileFooter(page = page, onDelete = onDelete)
@@ -104,6 +110,25 @@ private fun PageTitleChip(
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+// Marks a tile whose image is older than the page: the old image stays, and
+// the server's render of the edit replaces it once the edit has synced.
+@Composable
+private fun PendingEditChip(modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
+        shape = RoundedCornerShape(4.dp),
+        modifier = modifier.padding(8.dp).semantics { contentDescription = "Edited, not synced yet" },
+    ) {
+        Text(
+            "Edited · pending",
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
         )
     }
 }
@@ -145,32 +170,35 @@ private fun PageTileFooter(
 // The page's thumbnail on ruled card stock; shared with the bin's rows.
 @Composable
 internal fun PagePreview(
-    apiClient: ApiClient,
+    thumbnails: PageThumbnails,
+    pageId: String,
     thumbnail: ThumbnailMetadata,
     unavailable: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    // Pinned to the main thread (#465): the fetch hops to IO, and in the
+    // Pinned to the main thread (#465): the load hops to IO, and in the
     // Compose test harness this composition-scoped coroutine would otherwise
     // resume — and write the bitmap state — on that IO worker.
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = thumbnail, key2 = unavailable) {
+    //
+    // Loaded whatever the library's state (#659): the device's copy needs no
+    // server, so [unavailable] only colours a tile that has no image to show.
+    // The image on screen stays until the next one is loaded, so a tile does
+    // not blank between one revision and the next.
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = pageId, key2 = thumbnail) {
         withContext(Dispatchers.Main.immediate) {
             value =
-                if (!unavailable && thumbnail is ThumbnailMetadata.Available) {
-                    apiClient.fetchThumbnail(thumbnail.url).getOrNull()?.let { bytes ->
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    }
-                } else {
-                    null
+                thumbnails.load(pageId, thumbnail)?.let { bytes ->
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 }
         }
     }
     val failedColor = MaterialTheme.colorScheme.errorContainer
+    val failed = bitmap == null && (unavailable || thumbnail is ThumbnailMetadata.Failed)
     Box(
         modifier =
             modifier
                 .drawBehind {
-                    drawRect(if (unavailable || thumbnail is ThumbnailMetadata.Failed) failedColor else Color.White)
+                    drawRect(if (failed) failedColor else Color.White)
                     val step = 8.dp.toPx()
                     var y = step
                     while (y < size.height) {

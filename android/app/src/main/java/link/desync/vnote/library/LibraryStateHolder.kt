@@ -216,6 +216,7 @@ internal class LibraryStateHolder(
             // stay owed, and the status details offer them as a new page
             // (#651).
             local.store?.ink?.forget(event.pageId)
+            local.store?.thumbnails?.forget(event.pageId)
             if (selectedPage?.id == event.pageId) {
                 selectedPage = null
                 Telemetry.startScreen(LIBRARY_SCREEN)
