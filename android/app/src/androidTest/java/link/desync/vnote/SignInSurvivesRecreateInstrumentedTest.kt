@@ -1,5 +1,7 @@
 package link.desync.vnote
 
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.SystemClock
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -8,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import link.desync.vnote.SignInEnvironment.Companion.NEW_REFRESH
 import link.desync.vnote.SignInEnvironment.Companion.NEW_TOKEN
 import link.desync.vnote.SignInEnvironment.Companion.NEXT
@@ -132,6 +135,64 @@ class SignInSurvivesRecreateInstrumentedTest {
         SystemClock.sleep(SETTLE_MILLIS)
         assertEquals("the code was exchanged once", 1, environment.tokenRequests.get())
         assertEquals(NEW_TOKEN, tokenStore.accessToken())
+    }
+
+    // Recreated while the code is being exchanged, and the exchange then
+    // fails. The new instance is waiting on nothing else, so it is the one
+    // that has to say so: the error screen, not a spinner for ever.
+    @Test
+    fun signedOutRecreatedWhileTheCodeIsExchangedAFailedExchangeIsStillReported() {
+        awaitText("Sign in to continue")
+        environment.tokenDelayMillis = TOKEN_DELAY_MILLIS
+        environment.tokenFails = true
+        completeSignIn()
+        composeRule.waitUntil(timeoutMillis = 10_000) { environment.tokenRequests.get() == 1 }
+
+        recreate()
+
+        awaitText("Token request failed", substring = true)
+        assertEquals("the code was not tried again", 1, environment.tokenRequests.get())
+        assertNull("nothing was stored", tokenStore.accessToken())
+        assertNull(store.identity.current())
+        assertEquals("there was no token to ask /me with", 0, environment.meAskedAt.size)
+    }
+
+    // The user signs out while the code is being exchanged. The exchange
+    // finishes, and its answer is nobody's: signing out is not undone by a
+    // sign-in that was still on its way.
+    @Test
+    fun signedInSigningOutWhileTheCodeIsExchangedDropsTheSignIn() {
+        awaitTag("create-page-button")
+        environment.tokenDelayMillis = TOKEN_DELAY_MILLIS
+        // Sign-out opens the provider's end-session page in a browser, which
+        // a test must not: the launch is taken here instead.
+        val browser =
+            InstrumentationRegistry.getInstrumentation().addMonitor(
+                IntentFilter(Intent.ACTION_VIEW).apply {
+                    addDataScheme("https")
+                    addDataScheme("http")
+                },
+                null,
+                true,
+            )
+        try {
+            completeSignIn()
+            composeRule.waitUntil(timeoutMillis = 10_000) { environment.tokenRequests.get() == 1 }
+
+            composeRule.onNodeWithTag("main-menu-button").performClick()
+            composeRule.onNodeWithText("Sign out").performClick()
+
+            awaitText("Sign in to continue")
+            // Past the exchange's answer, and long enough to act on it.
+            SystemClock.sleep(TOKEN_DELAY_MILLIS + SETTLE_MILLIS)
+            assertNull("the sign-in was not stored", tokenStore.accessToken())
+            assertEquals("/me was never asked with its token", 0, environment.meAskedAt.size)
+            assertEquals(emptyList<String>(), environment.usedTheNewToken())
+            assertEquals("the device's identity is kept, signed out", true, store.identity.signedOut())
+            awaitText("Sign in to continue")
+        } finally {
+            InstrumentationRegistry.getInstrumentation().removeMonitor(browser)
+        }
     }
 
     // The device is signed in and the same identity signs in again. The

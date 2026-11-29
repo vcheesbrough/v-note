@@ -71,6 +71,10 @@ internal class SignInEnvironment(
     @Volatile
     var tokenDelayMillis = 0L
 
+    // The token endpoint refuses the code's exchange.
+    @Volatile
+    var tokenFails = false
+
     // When `/me` was asked with the sign-in's token, each time.
     val meAskedAt = CopyOnWriteArrayList<Long>()
     val tokenRequests = AtomicInteger()
@@ -144,7 +148,13 @@ internal class SignInEnvironment(
                 return when (path) {
                     "/token" -> {
                         tokenRequests.incrementAndGet()
-                        json("""{"access_token":"$NEW_TOKEN","refresh_token":"$NEW_REFRESH","expires_in":3600}""")
+                        val answer =
+                            if (tokenFails) {
+                                MockResponse.Builder().code(500)
+                            } else {
+                                json("""{"access_token":"$NEW_TOKEN","refresh_token":"$NEW_REFRESH","expires_in":3600}""")
+                            }
+                        answer
                             .headersDelay(tokenDelayMillis, TimeUnit.MILLISECONDS)
                             .build()
                     }

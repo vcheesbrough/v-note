@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import link.desync.vnote.auth.TokenStore
@@ -18,7 +19,12 @@ import link.desync.vnote.auth.TokenStore
 // It is still outside [TokenStore] (#671): nothing that syncs reads this, so
 // a sign-in's token reaches nothing but `/me` until the activity has decided
 // what the sign-in does to this install. Used on the main thread only.
-internal class PendingSignIn : ViewModel() {
+internal class PendingSignIn : ViewModel {
+    constructor() : super()
+
+    // On [scope] instead of the main thread, which a unit test does not have.
+    constructor(scope: CoroutineScope) : super(scope)
+
     // The authorization code being exchanged for tokens, until an activity
     // instance has taken the answer. On this holder's scope, so a recreated
     // activity waits for the same exchange: a code can be spent once.
