@@ -36,11 +36,14 @@ import androidx.compose.ui.unit.dp
 import link.desync.vnote.library.PagePreview
 import link.desync.vnote.library.PageThumbnails
 import link.desync.vnote.model.PageSummary
+import link.desync.vnote.ui.PAGE_AGE_TICK_MILLIS
 import link.desync.vnote.ui.StatePanel
 import link.desync.vnote.ui.StatusBanner
 import link.desync.vnote.ui.VNoteTopBar
 import link.desync.vnote.ui.displayBinnedAge
 import link.desync.vnote.ui.displayTitle
+import link.desync.vnote.ui.rememberTickingNow
+import java.time.Instant
 
 // The recycle bin (#631): pages moved out of the library, each with its
 // thumbnail and when it was binned, and the three things to do with them —
@@ -69,12 +72,18 @@ internal fun BinScreen(
     onRestore: (PageSummary) -> Unit,
     onDeletePermanently: (PageSummary) -> Unit,
     onEmptyBin: (List<PageSummary>) -> Unit,
+    clock: () -> Instant = Instant::now,
+    ageTickMillis: Long = PAGE_AGE_TICK_MILLIS,
 ) {
     BackHandler(onBack = onBack)
     var pending by remember { mutableStateOf<PendingPurge?>(null) }
+    // The one clock every age in the bin is measured against (#672): an
+    // untitled page's name and when it was binned both move on with it.
+    val now = rememberTickingNow(clock, ageTickMillis)
     pending?.let { purge ->
         PurgeDialog(
             purge = purge,
+            now = now::value,
             onDismiss = { pending = null },
             onConfirm = {
                 pending = null
@@ -111,6 +120,7 @@ internal fun BinScreen(
             error = error,
             onRestore = onRestore,
             onRequestDelete = { pending = PendingPurge.One(it) },
+            now = now::value,
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
     }
@@ -123,6 +133,7 @@ private fun BinBody(
     error: String?,
     onRestore: (PageSummary) -> Unit,
     onRequestDelete: (PageSummary) -> Unit,
+    now: () -> Instant,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -142,6 +153,7 @@ private fun BinBody(
                     BinRow(
                         thumbnails = thumbnails,
                         page = page,
+                        now = now,
                         onRestore = { onRestore(page) },
                         onDeletePermanently = { onRequestDelete(page) },
                     )
@@ -155,6 +167,7 @@ private fun BinBody(
 private fun BinRow(
     thumbnails: PageThumbnails,
     page: PageSummary,
+    now: () -> Instant,
     onRestore: () -> Unit,
     onDeletePermanently: () -> Unit,
 ) {
@@ -179,13 +192,14 @@ private fun BinRow(
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    page.displayTitle(),
+                    page.displayTitle(now()),
+                    modifier = Modifier.testTag("bin-title-${page.id}"),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    page.displayBinnedAge(),
+                    page.displayBinnedAge(now()),
                     modifier = Modifier.testTag("bin-binned-at-${page.id}"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary,
@@ -209,6 +223,7 @@ private fun BinRow(
 @Composable
 private fun PurgeDialog(
     purge: PendingPurge,
+    now: () -> Instant,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -216,7 +231,7 @@ private fun PurgeDialog(
         when (purge) {
             is PendingPurge.One ->
                 "Delete permanently?" to
-                    "${purge.page.displayTitle()} and all its ink will be deleted. This can't be undone."
+                    "${purge.page.displayTitle(now())} and all its ink will be deleted. This can't be undone."
             is PendingPurge.All -> {
                 val what = if (purge.pages.size == 1) "1 page" else "${purge.pages.size} pages"
                 "Empty the bin?" to "$what and all their ink will be deleted. This can't be undone."

@@ -43,6 +43,7 @@ import link.desync.vnote.model.ThumbnailMetadata
 import link.desync.vnote.ui.LocalSyncUi
 import link.desync.vnote.ui.displayUpdatedAge
 import link.desync.vnote.ui.hasDisplayTitle
+import java.time.Instant
 
 // One page in the library grid: the thumbnail that opens it, its age, and
 // delete. The SPA counterpart is `.page-tile`.
@@ -58,6 +59,9 @@ internal fun PageTile(
     // server's, so it is behind the page's ink until that edit is rendered.
     editPending: Boolean,
     thumbnailUnavailable: Boolean,
+    // The library's ticking clock (#672): read only by the age, so a tick
+    // recomposes the footer and never the thumbnail.
+    now: () -> Instant,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -91,7 +95,7 @@ internal fun PageTile(
                     PendingEditChip(modifier = Modifier.align(Alignment.BottomEnd).testTag("page-pending-${page.id}"))
                 }
             }
-            PageTileFooter(page = page, onDelete = onDelete)
+            PageTileFooter(page = page, now = now, onDelete = onDelete)
         }
     }
 }
@@ -138,6 +142,7 @@ private fun PendingEditChip(modifier: Modifier = Modifier) {
 @Composable
 private fun PageTileFooter(
     page: PageSummary,
+    now: () -> Instant,
     onDelete: () -> Unit,
 ) {
     Row(
@@ -146,7 +151,7 @@ private fun PageTileFooter(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            page.displayUpdatedAge(),
+            page.displayUpdatedAge(now()),
             modifier = Modifier.weight(1f).testTag("page-updated-${page.id}"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.secondary,

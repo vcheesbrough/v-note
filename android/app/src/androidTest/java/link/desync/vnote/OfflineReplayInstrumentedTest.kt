@@ -50,6 +50,7 @@ import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import java.net.InetAddress
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -270,7 +271,7 @@ class OfflineReplayInstrumentedTest {
                 .updatedAt == SERVER_UPDATED_AT
         }
         val serverPage = PageSummary(id = PAGE_ID, title = "", createdAt = SERVER_UPDATED_AT, updatedAt = SERVER_UPDATED_AT)
-        composeRule.waitUntil(timeoutMillis = 10_000) { textOf("page-updated-$PAGE_ID") == serverPage.displayUpdatedAge() }
+        composeRule.waitUntil(timeoutMillis = 10_000) { textOf("page-updated-$PAGE_ID") == serverPage.displayUpdatedAge(Instant.now()) }
     }
 
     /** A page made offline is created on the server under its own id, then its ink follows. */
