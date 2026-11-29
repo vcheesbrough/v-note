@@ -32,7 +32,7 @@ import kotlin.coroutines.EmptyCoroutineContext
  * the value.
  *
  * The probe's IO work is held until [ServerHealthMonitor.check] has returned
- * on the "UI" thread (#677). Without that hold the IO block could finish
+ * on the "UI" thread and that thread has run what it queued (#677). Without that hold the IO block could finish
  * before the caller reached its suspension point, and `withContext` then
  * returns on the calling thread without ever resuming from the IO worker —
  * so the unpinned control sometimes saw the verdict on the "UI" thread. A
@@ -122,10 +122,13 @@ class ServerHealthMonitorThreadTest {
         // Started from the "UI" thread, as the menu and LaunchedEffect do.
         uiExecutor.submit { monitor.check() }.get(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         // Unpinned, check() returns only once the probe has suspended in
-        // withContext (Unconfined runs it inline up to there); pinned, the
-        // probe has not started yet. Either way the IO block now finishes
-        // after its caller stopped waiting, so it resumes the probe from the
-        // IO worker and the stateContext alone decides where the verdict lands.
+        // withContext (Unconfined runs it inline up to there). Pinned, check()
+        // only queued the probe on the "UI" thread; this empty task runs after
+        // it, by which point the probe has suspended in withContext too.
+        // Either way the IO block now finishes after its caller stopped
+        // waiting, so it resumes the probe from the IO worker and the
+        // stateContext alone decides where the verdict lands.
+        uiExecutor.submit {}.get(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         checkReturned.countDown()
 
         assertTrue("no verdict within $TIMEOUT_SECONDS s", verdict.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
