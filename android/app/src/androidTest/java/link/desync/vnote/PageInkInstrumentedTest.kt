@@ -1872,9 +1872,12 @@ class PageInkInstrumentedTest {
             onMain { session.connect() }
 
             assertEquals("drawn from the start", listOf("stuck-stroke"), onMain { session.strokes.map { it.id } })
-            assertTrue("replayed with no user action", awaitUntil(timeoutMs = 10_000) { session.canEdit && session.pendingBatchCount == 0 })
+            assertTrue(
+                "replayed with no user action",
+                awaitUntil(timeoutMs = 10_000) { onMain { session.canEdit && session.pendingBatchCount == 0 } },
+            )
             assertEquals("sent once, under its own id", listOf("batch_stuck"), commits.map { it.getString("client_batch_id") })
-            assertEquals("nothing owed", 0, upgraded.outbox.read.unsyncedCount())
+            assertTrue("nothing owed", awaitUntil(timeoutMs = 10_000) { onMain { upgraded.outbox.read.unsyncedCount() == 0 } })
             assertEquals("the stroke is the page's confirmed ink", listOf("stuck-stroke"), onMain { session.strokes.map { it.id } })
             session.disconnect()
         } finally {
