@@ -17,6 +17,7 @@ import link.desync.vnote.model.SolidRoundParameters
 import link.desync.vnote.model.Stroke
 import link.desync.vnote.model.StrokePoint
 import link.desync.vnote.model.StrokeStyle
+import link.desync.vnote.store.ConfirmedBatch
 import link.desync.vnote.store.Edit
 import link.desync.vnote.store.LocalStore
 import link.desync.vnote.store.OpState
@@ -1496,6 +1497,39 @@ class PageInkInstrumentedTest {
         )
         assertEquals("nothing asked of the server", 0, server.requestCount)
         onMain { session.disconnect() }
+    }
+
+    /**
+     * #666: the sync engine's session for a page — no screen, nothing drawn —
+     * leaves the page's confirmed ink in the store. It used to read every
+     * stroke back, on the main thread, for the page the user had just left,
+     * so closing a full page froze the library as it came up. It still knows
+     * what the page owes; the session with a screen still draws everything.
+     */
+    @Test
+    fun aSessionWithNoScreenReadsNoneOfThePagesInk() {
+        val store = LocalStore.inMemory(context())
+        repeat(REPLAY_STROKES) { index ->
+            store.ink.confirmBatch("page_dense", ConfirmedBatch(index + 1L, "batch_$index", listOf(offlineStroke(index))))
+        }
+        store.outbox.enqueue("page_dense", Edit.Batch("batch_owed", listOf(offlineStroke(REPLAY_STROKES))))
+        val readBefore = store.ink.strokesRead
+        val scope = CoroutineScope(Dispatchers.Main)
+
+        val background =
+            PageInkSession(apiClient, "page_dense", scope, sync = SessionSync(store, headless = true, createPending = { true }))
+        onMain { background.connect() }
+
+        assertEquals("no confirmed stroke read", readBefore, store.ink.strokesRead)
+        assertEquals("what the page owes is known", 1, onMain { background.unsentStrokeCount })
+        onMain { background.disconnect() }
+
+        val open = PageInkSession(apiClient, "page_dense", scope, sync = SessionSync(store, createPending = { true }))
+        onMain { open.connect() }
+
+        assertEquals("the open page draws all of it", REPLAY_STROKES + 1, onMain { open.strokes.size })
+        assertEquals("having read it", readBefore + REPLAY_STROKES, store.ink.strokesRead)
+        onMain { open.disconnect() }
     }
 
     /**

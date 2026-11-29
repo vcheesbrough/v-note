@@ -50,6 +50,7 @@ import link.desync.vnote.ink.PaperPreferences
 import link.desync.vnote.ink.normalizedSamsungSpenAction
 import link.desync.vnote.library.LibraryLocal
 import link.desync.vnote.library.LibraryStateHolder
+import link.desync.vnote.library.PageThumbnails
 import link.desync.vnote.library.ServerHealthProbe
 import link.desync.vnote.model.LibraryEvent
 import link.desync.vnote.model.MeProfile
@@ -97,6 +98,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: LocalStore
     private lateinit var syncStatus: SyncStatus
     private lateinit var syncEngine: SyncEngine
+
+    // The tiles' images (#659): the device's copy first, then the server.
+    private val thumbnails by lazy { PageThumbnails(apiClient::fetchThumbnail, store.thumbnails) }
 
     // Cuts every retry backoff short when the network returns (#651).
     private lateinit var networkWatcher: NetworkWatcher
@@ -212,7 +216,7 @@ class MainActivity : ComponentActivity() {
             )
         } else if (session is SessionState.SignedIn && library.bin.showing) {
             BinScreen(
-                apiClient = apiClient,
+                thumbnails = thumbnails,
                 pages = library.bin.pages,
                 error = library.error,
                 onBack = library.bin::close,
@@ -222,7 +226,7 @@ class MainActivity : ComponentActivity() {
             )
         } else {
             AppScreen(
-                apiClient = apiClient,
+                thumbnails = thumbnails,
                 healthProbe = healthProbe,
                 sessionState = session,
                 onSignIn = { signIn() },

@@ -34,7 +34,6 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 private const val REQUEST_ID_HEADER = "X-Request-Id"
 private const val CORRELATION_ID_HEADER = "X-Correlation-Id"
@@ -81,7 +80,6 @@ class OkHttpApiClient(
         )
     override val signInHost: String get() = authRepository.providerHost
     private val jsonMediaType = "application/json".toMediaType()
-    private val thumbnailCache = ConcurrentHashMap<String, ByteArray>()
 
     // On the shared, traced client, so each probe is an `http.client` span the
     // server's `/health` span joins. Retrying is the caller's
@@ -159,12 +157,13 @@ class OkHttpApiClient(
             }.mapCatching { body -> decodePageIds(JSONObject(body)) }
         }
 
+    // Always the server: what is fetched is kept by
+    // [link.desync.vnote.library.PageThumbnails], on disk (#659).
     override suspend fun fetchThumbnail(url: String): Result<ByteArray> =
         reachingServer {
-            thumbnailCache[url]?.let { return@reachingServer Result.success(it) }
             makeAuthorizedApiRequestForBytes(retryOnUnauthorized = true) { token ->
                 authorizedRequest("$baseUrl$url", token, THUMBNAIL_ROUTE).get().build()
-            }.onSuccess { bytes -> thumbnailCache[url] = bytes }
+            }
         }
 
     override fun openLibrarySocket(listener: LibraryEventListener): WebSocket? {

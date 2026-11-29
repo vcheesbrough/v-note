@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
+import java.util.UUID
 
 // The on-device copy of everything the app shows (#159): the library, every
 // page's confirmed ink, and the outbox of edits the server has not yet
@@ -31,6 +33,9 @@ class LocalStore internal constructor(
     val library = LibraryCache(this)
     val ink = InkCache(this)
     val outbox = SyncOutbox(this)
+
+    // The tiles' images (#659): files beside the database, not rows in it.
+    val thumbnails = ThumbnailCache(thumbnailDirectory(context.applicationContext, name))
 
     // Bumped after every committed write, so the sync status can recount what
     // is pending without polling.
@@ -60,6 +65,7 @@ class LocalStore internal constructor(
     // whole install starts over. Tokens are the caller's to clear.
     fun resetAll() {
         transaction { database -> TABLES.forEach { database.delete(it, null, null) } }
+        thumbnails.clear()
     }
 
     private class Helper(
@@ -95,7 +101,15 @@ class LocalStore internal constructor(
 
         // 2 (#651): the outbox has no refused state. See [UNSTICK_REFUSED].
         private const val SCHEMA_NO_REFUSALS = 2
-        private const val SCHEMA_VERSION = SCHEMA_NO_REFUSALS
+
+        // 3 (#666): confirmed strokes are stored packed. Nothing is migrated
+        // — text rows are packed as their pages are opened ([InkCache]) — and
+        // the tables are the same. The number moves because the change is one
+        // way: a build from before it cannot read a packed row, and with this
+        // it refuses the store when it opens it, by name, instead of failing
+        // inside the first page it reads.
+        private const val SCHEMA_PACKED_INK = 3
+        private const val SCHEMA_VERSION = SCHEMA_PACKED_INK
 
         @Volatile
         private var shared: LocalStore? = null
@@ -111,6 +125,19 @@ class LocalStore internal constructor(
         internal fun inMemory(context: Context): LocalStore = LocalStore(context, null)
     }
 }
+
+// Never backed up or transferred, like the database (#159). A named store's
+// images are kept across restarts; an in-memory store's are its own, and the
+// system's to reclaim.
+private fun thumbnailDirectory(
+    context: Context,
+    name: String?,
+): File =
+    if (name != null) {
+        File(context.noBackupFilesDir, "thumbnails")
+    } else {
+        File(context.cacheDir, "thumbnails-${UUID.randomUUID()}")
+    }
 
 internal const val META = "meta"
 internal const val PAGES = "pages"
@@ -133,7 +160,11 @@ private val SCHEMA =
             "local_only INTEGER NOT NULL DEFAULT 0, ink_synced_at TEXT)",
         // Per page: the replay cursor and the paper the server confirmed.
         "CREATE TABLE $PAGE_INK (page_id TEXT PRIMARY KEY, last_seq INTEGER NOT NULL DEFAULT 0, paper TEXT)",
-        // Server-confirmed batches, in server order (`seq`).
+        // Server-confirmed batches, in server order (`seq`). `strokes` holds
+        // them packed ([packStrokes], #666) — a blob, whatever the column's
+        // declared type, which SQLite does not enforce. Rows written before
+        // that are JSON text until their page is next opened ([InkCache]).
+        // One way: see [SCHEMA_PACKED_INK].
         "CREATE TABLE $BATCHES (page_id TEXT NOT NULL, client_batch_id TEXT NOT NULL, seq INTEGER NOT NULL, " +
             "strokes TEXT NOT NULL, PRIMARY KEY (page_id, client_batch_id))",
         "CREATE TABLE $TOMBSTONES (page_id TEXT NOT NULL, stroke_id TEXT NOT NULL, PRIMARY KEY (page_id, stroke_id))",

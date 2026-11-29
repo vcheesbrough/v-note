@@ -33,8 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import link.desync.vnote.api.ApiClient
 import link.desync.vnote.library.PagePreview
+import link.desync.vnote.library.PageThumbnails
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.ui.StatePanel
 import link.desync.vnote.ui.StatusBanner
@@ -62,7 +62,7 @@ private sealed interface PendingPurge {
 
 @Composable
 internal fun BinScreen(
-    apiClient: ApiClient,
+    thumbnails: PageThumbnails,
     pages: List<PageSummary>,
     error: String?,
     onBack: () -> Unit,
@@ -106,7 +106,7 @@ internal fun BinScreen(
             }
         }
         BinBody(
-            apiClient = apiClient,
+            thumbnails = thumbnails,
             pages = pages,
             error = error,
             onRestore = onRestore,
@@ -118,7 +118,7 @@ internal fun BinScreen(
 
 @Composable
 private fun BinBody(
-    apiClient: ApiClient,
+    thumbnails: PageThumbnails,
     pages: List<PageSummary>,
     error: String?,
     onRestore: (PageSummary) -> Unit,
@@ -140,7 +140,7 @@ private fun BinBody(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(pages, key = { it.id }) { page ->
                     BinRow(
-                        apiClient = apiClient,
+                        thumbnails = thumbnails,
                         page = page,
                         onRestore = { onRestore(page) },
                         onDeletePermanently = { onRequestDelete(page) },
@@ -153,7 +153,7 @@ private fun BinBody(
 
 @Composable
 private fun BinRow(
-    apiClient: ApiClient,
+    thumbnails: PageThumbnails,
     page: PageSummary,
     onRestore: () -> Unit,
     onDeletePermanently: () -> Unit,
@@ -171,7 +171,8 @@ private fun BinRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PagePreview(
-                apiClient = apiClient,
+                thumbnails = thumbnails,
+                pageId = page.id,
                 thumbnail = page.thumbnail,
                 unavailable = false,
                 modifier = Modifier.width(120.dp).aspectRatio(1.5f).testTag("bin-thumbnail-${page.id}"),

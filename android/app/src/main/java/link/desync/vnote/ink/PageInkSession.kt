@@ -194,9 +194,20 @@ class PageInkSession(
         } else {
             screen = Telemetry.startScreen("screen.page", listOf(Attribute("vnote.page_id", pageId)))
         }
-        ledger.load()
+        // A session with no screen draws nothing, so it leaves the page's
+        // confirmed strokes in the store (#666): the sync engine opens one for
+        // the page just left, and reading a full page back held the main
+        // thread for seconds as the library came up.
+        val loadStartedAt = SystemClock.elapsedRealtime()
+        ledger.load(ink = !sync.headless)
         paperState = ledger.requestedPaper ?: ledger.confirmedPaper ?: paperState
         publishRenderableStrokes()
+        AppLog.d(
+            TAG,
+            "page loaded from the device: headless=${sync.headless} strokes=${strokes.size} " +
+                "durationMs=${SystemClock.elapsedRealtime() - loadStartedAt}",
+            context = screen,
+        )
         if (sync.createPending()) {
             // Made on this device and not yet on the server: drawing works,
             // and the channel opens once the sync engine's create lands.
