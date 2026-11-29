@@ -419,24 +419,19 @@ class LocalStoreInstrumentedTest {
 
     /**
      * Acceptance 9: a different identity with changes owed warns first, with
-     * the count. Cancel changes nothing — the tokens from before the sign-in
-     * come back and every record stays; Delete and continue starts over.
+     * the count. Until the user decides every record stays; Delete and
+     * continue starts over. What happens to the tokens is the activity's, and
+     * is tested there (IdentitySwitchWhileSyncingInstrumentedTest, #671).
      */
     @Test
     fun aDifferentIdentityWithChangesOwedWarnsAndCancelChangesNothing() {
         store.identity.save(ME)
         store.outbox.enqueue(PAGE, Edit.Batch("batch_1", listOf(stroke("s1"))))
         store.outbox.enqueue(PAGE, Edit.Erase("erase_1", listOf("s0")))
-        tokenStore.saveTokens("mine", "my-refresh", 123L)
-        val before = tokenStore.snapshot()
-        tokenStore.saveTokens("theirs", "their-refresh", 456L)
 
         assertEquals(IdentityDecision.Warn(unsynced = 2), decideIdentity(store, OTHER))
 
-        // Cancel.
-        tokenStore.restore(before)
-        assertEquals("mine", tokenStore.accessToken())
-        assertEquals("my-refresh", tokenStore.refreshToken())
+        // Deciding changed nothing.
         assertEquals(ME.sub, store.identity.current()?.sub)
         assertEquals(2, store.outbox.read.unsyncedCount())
 

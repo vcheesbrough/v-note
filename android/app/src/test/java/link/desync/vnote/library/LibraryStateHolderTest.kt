@@ -510,7 +510,7 @@ class LibraryStateHolderTest {
 
         override suspend fun checkHealth(): Result<Unit> = error("unused")
 
-        override suspend fun fetchMe(): Result<MeProfile> = error("unused")
+        override suspend fun fetchMe(accessToken: String?): Result<MeProfile> = error("unused")
 
         override suspend fun listPages(): Result<List<PageSummary>> = error("unused")
 

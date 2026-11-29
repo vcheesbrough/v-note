@@ -88,9 +88,9 @@ class AuthRepositoryInstrumentedTest {
                 authRepository.handleAuthorizationResponse(authorizationResponseIntent("auth-code"))
             }
 
-        assertTrue(result.isSuccess)
-        assertEquals("access-token", tokenStore.accessToken())
-        assertEquals("refresh-token", tokenStore.refreshToken())
+        val tokens = result.getOrThrow()
+        assertEquals("access-token", tokens.accessToken)
+        assertEquals("refresh-token", tokens.refreshToken)
 
         val request = server.takeRequest()
         assertEquals("/token", request.target)
@@ -103,6 +103,106 @@ class AuthRepositoryInstrumentedTest {
         // secret — is what binds this code to this app.
         assertTrue(body.contains("code_verifier="))
         assertTrue("a public client must never send a secret", !body.contains("client_secret"))
+    }
+
+    // #671: whose a sign-in's tokens are is not known until `/me` answers, and
+    // everything that syncs reads the store. The store is left exactly as it
+    // was — here, holding another sign-in's tokens.
+    @Test
+    fun aSignInIsHandedBackAndNotStored() {
+        tokenStore.saveTokens("held-access", "held-refresh", 123L)
+        server.enqueue(jsonResponse("""{"access_token": "signed-in-access", "expires_in": 3600}"""))
+
+        val tokens =
+            runBlocking {
+                authRepository.handleAuthorizationResponse(authorizationResponseIntent("auth-code"))
+            }.getOrThrow()
+
+        assertEquals("signed-in-access", tokens.accessToken)
+        assertNull("never the stored identity's refresh token", tokens.refreshToken)
+        assertEquals("held-access", tokenStore.accessToken())
+        assertEquals("held-refresh", tokenStore.refreshToken())
+        assertEquals(123L, tokenStore.accessTokenExpiryEpochSeconds())
+    }
+
+    @Test
+    fun aRefreshWithoutANewRefreshTokenKeepsTheStoredOne() {
+        tokenStore.saveTokens("stale-access", "kept-refresh", 1L)
+        server.enqueue(jsonResponse("""{"access_token": "fresh-access", "expires_in": 3600}"""))
+
+        assertTrue(runBlocking { authRepository.refreshAccessTokenIfNeeded(force = true) })
+
+        assertEquals("fresh-access", tokenStore.accessToken())
+        assertEquals("kept-refresh", tokenStore.refreshToken())
+    }
+
+    // #671: a refresh is a round trip, and someone else may sign in while
+    // it is out. Its answer is the previous session's: it must not replace
+    // the tokens stored since.
+    @Test
+    fun aRefreshAnsweredAfterAnotherSignInWasStoredIsDropped() {
+        tokenStore.saveTokens("stale-access", "previous-refresh", 1L)
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(200)
+                .body("""{"access_token": "previous-fresh-access", "expires_in": 3600}""")
+                .addHeader("Content-Type", "application/json")
+                .headersDelay(REFRESH_DELAY_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .build(),
+        )
+
+        val outcome = refreshWhileAnotherSignInIsStored()
+
+        assertEquals("not refreshed, and not refused either", RefreshOutcome.Unavailable, outcome)
+        assertEquals("next-access", tokenStore.accessToken())
+        assertEquals("next-refresh", tokenStore.refreshToken())
+    }
+
+    // The same, refused: the previous session's `invalid_grant` does not
+    // sign the new identity out.
+    @Test
+    fun aRefusalAnsweredAfterAnotherSignInWasStoredClearsNothing() {
+        tokenStore.saveTokens("stale-access", "previous-refresh", 1L)
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(400)
+                .body("""{"error":"invalid_grant"}""")
+                .addHeader("Content-Type", "application/json")
+                .headersDelay(REFRESH_DELAY_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                .build(),
+        )
+
+        val outcome = refreshWhileAnotherSignInIsStored()
+
+        assertEquals(RefreshOutcome.Unavailable, outcome)
+        assertEquals("next-access", tokenStore.accessToken())
+        assertEquals("next-refresh", tokenStore.refreshToken())
+    }
+
+    // Starts a refresh, stores another sign-in's tokens once the provider
+    // has the request, and returns what the refresh came to.
+    private fun refreshWhileAnotherSignInIsStored(): RefreshOutcome {
+        val refreshing =
+            java.util.concurrent.Executors
+                .newSingleThreadExecutor()
+        try {
+            val outcome = refreshing.submit<RefreshOutcome> { runBlocking { authRepository.refresh() } }
+            assertTrue(
+                "the refresh went out with the previous session's token",
+                server
+                    .takeRequest()
+                    .body
+                    ?.utf8()
+                    .orEmpty()
+                    .contains("refresh_token=previous-refresh"),
+            )
+            tokenStore.save(TokenStore.Tokens("next-access", "next-refresh", System.currentTimeMillis() / 1000 + 3600))
+            return outcome.get(30, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            refreshing.shutdownNow()
+        }
     }
 
     @Test
@@ -358,4 +458,10 @@ class AuthRepositoryInstrumentedTest {
             .body(body)
             .addHeader("Content-Type", "application/json")
             .build()
+
+    private companion object {
+        // Long enough for the test to store other tokens while the refresh
+        // is out.
+        const val REFRESH_DELAY_MILLIS = 1_500L
+    }
 }

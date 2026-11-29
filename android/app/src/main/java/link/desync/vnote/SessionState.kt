@@ -25,7 +25,7 @@ internal sealed interface SessionState {
 internal data class IdentitySwitch(
     val profile: MeProfile,
     val unsynced: Int,
-    // The tokens from before the sign-in, restored if the user cancels; null
-    // when there were none to restore.
-    val previousTokens: link.desync.vnote.auth.TokenStore.Snapshot?,
+    // The sign-in's tokens, held back from the store until the user decides
+    // (#671); null when the store already holds them.
+    val signedIn: link.desync.vnote.auth.TokenStore.Tokens?,
 )
