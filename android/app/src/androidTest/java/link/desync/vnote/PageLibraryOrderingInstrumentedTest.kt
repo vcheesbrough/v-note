@@ -281,13 +281,14 @@ class PageLibraryOrderingInstrumentedTest {
      * Waits for the recreated activity to show the library again, one request
      * at a time, and says which step stalled if it does not (#364).
      *
-     * Nothing survives recreation: `MainActivity` keeps its session and
-     * `LibraryStateHolder` in plain fields, not a ViewModel, so the new
-     * instance starts from an empty list and re-runs the cold path —
-     * `GET /api/me`, then (only once that succeeds) `GET /api/pages`, then the
-     * grid. No channel event is involved, and the one fetch that can overlap
-     * it — the old instance's library refetch from the Back tap just before —
-     * is written into the destroyed holder, never the new one. So the tile
+     * Nothing of the library survives recreation: `MainActivity` keeps its
+     * session and `LibraryStateHolder` in plain fields, not a ViewModel, so
+     * the new instance starts over. It signs in from the device (#159) and
+     * opens its own library channel — the `/api/realtime` upgrade — and,
+     * once that has opened, sends `GET /api/pages`, then the grid. No
+     * channel event is involved, and the one fetch that can overlap it — the
+     * old instance's library refetch from the Back tap just before — is
+     * written into the destroyed holder, never the new one. So the tile
      * cannot be lost across recreation, only delayed.
      *
      * That is why the old single 10 s wait was split rather than just raised.
@@ -305,18 +306,23 @@ class PageLibraryOrderingInstrumentedTest {
      * The server-side request log is the check for the first phase, not a
      * counter snapshot: the old instance's refetch can reach the server
      * after `recreate()` begins, so "one more `/api/pages`" would be satisfied
-     * by the wrong activity. Only the new instance sends `/api/me`.
+     * by the wrong activity. Only the new instance upgrades `/api/realtime`,
+     * and its `/api/pages` follows that upgrade. `/api/me` is no marker for
+     * it (#676): since #159 it is a background check sent alongside the
+     * channel, so it reaches the server before or after the new instance's
+     * `/api/pages`, and waiting for it to come first timed out whenever it
+     * came second.
      */
     private fun awaitLibraryReloadAfterRecreation(requestsBeforeRecreate: Int) {
         fun requestsSinceRecreate() = requestPaths.drop(requestsBeforeRecreate)
 
         fun reloadedLibraryRequested(): Boolean {
             val since = requestsSinceRecreate()
-            val me = since.indexOf("/api/me")
-            return me >= 0 && since.subList(me + 1, since.size).contains("/api/pages")
+            val channel = since.indexOf("/api/realtime")
+            return channel >= 0 && since.subList(channel + 1, since.size).contains("/api/pages")
         }
         waitUntilOrFail(
-            step = "the recreated activity to sign in and refetch the library",
+            step = "the recreated activity to open its library channel and refetch the library",
             observed = { "requests since recreate: ${requestsSinceRecreate()}" },
         ) { reloadedLibraryRequested() }
 
