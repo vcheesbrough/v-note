@@ -9,11 +9,13 @@ private const val UNTITLED_PAGE = "Untitled page"
 
 fun PageSummary.hasDisplayTitle(): Boolean = title.trim().isNotEmpty() && title.trim() != UNTITLED_PAGE
 
-fun PageSummary.displayTitle(): String =
+// A page's name as the library and the bin show it: an untitled page is named
+// by its age at [now], which the screen moves on as time passes (#672).
+fun PageSummary.displayTitle(now: Instant): String =
     if (hasDisplayTitle()) {
         title
     } else {
-        updatedAt.approximateRelativeTimestamp()
+        updatedAt.approximateRelativeTimestamp(now)
     }
 
 // The open page's name (#669). An untitled page is named by its age, which
@@ -29,10 +31,11 @@ fun PageSummary.openPageTitle(
     return latest.relativeTo(now)
 }
 
-fun PageSummary.displayUpdatedAge(): String = updatedAt.approximateRelativeTimestamp()
+fun PageSummary.displayUpdatedAge(now: Instant): String = updatedAt.approximateRelativeTimestamp(now)
 
 // When a binned page went to the bin (#631), as the bin lists it.
-fun PageSummary.displayBinnedAge(): String = binnedAt?.let { "Moved to the bin ${it.approximateRelativeTimestamp()}" } ?: "In the bin"
+fun PageSummary.displayBinnedAge(now: Instant): String =
+    binnedAt?.let { "Moved to the bin ${it.approximateRelativeTimestamp(now)}" } ?: "In the bin"
 
 private fun String.compactTimestamp(): String =
     trim()
@@ -40,7 +43,7 @@ private fun String.compactTimestamp(): String =
         .replace('T', ' ')
         .take(16)
 
-private fun String.approximateRelativeTimestamp(): String = parseInstant()?.relativeTo(Instant.now()) ?: compactTimestamp()
+private fun String.approximateRelativeTimestamp(now: Instant): String = parseInstant()?.relativeTo(now) ?: compactTimestamp()
 
 private fun Instant.relativeTo(now: Instant): String {
     val elapsedSeconds = Duration.between(this, now).seconds.coerceAtLeast(0)

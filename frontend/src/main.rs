@@ -172,11 +172,15 @@ fn PageTile(
     pages: RwSignal<Vec<PageSummary>>,
     selected_page: RwSignal<Option<PageSummary>>,
     library_error: RwSignal<Option<String>>,
+    /// The library's ticking clock (#672), so the age moves on while the
+    /// library stays open.
+    now: ReadSignal<f64>,
 ) -> impl IntoView {
     let preview_page = page.clone();
     let delete_page_id = page.id.clone();
     let display_title = page_has_title(&page).then(|| page.title.clone());
-    let page_age = approximate_relative_datetime(&page.updated_at);
+    let updated_at = page.updated_at.clone();
+    let page_age = move || approximate_relative_datetime(&updated_at, now.get());
     let open_label = display_title
         .as_ref()
         .map_or_else(|| "Open page".to_string(), |title| format!("Open {title}"));
@@ -256,6 +260,8 @@ fn Library(
     library_error: RwSignal<Option<String>>,
     route_notice: RwSignal<Option<String>>,
 ) -> impl IntoView {
+    // The one clock every tile's age is measured against (#672).
+    let now = library::ticking_now();
     view! {
         <section class="library-shell" aria-label="Page library">
             // Why the address bar did not open what it named. Its own signal
@@ -319,7 +325,7 @@ fn Library(
                             // "Updated …" age label and the click-handler's page snapshot.
                             key=|page| (page.id.clone(), page.updated_at.clone(), thumbnail_key(&page.thumbnail))
                             children=move |page| view! {
-                                <PageTile page=page pages=pages selected_page=selected_page library_error=library_error />
+                                <PageTile page=page pages=pages selected_page=selected_page library_error=library_error now=now />
                             }
                         />
                     </ul>
@@ -492,16 +498,26 @@ fn App() -> impl IntoView {
             {move || match selected_page.get() {
                 // The viewer brings its own `.top-bar` — same bar, different
                 // contents — so exactly one is on screen either way.
-                Some(page) => view! {
-                    // Leaving pops the entry the tile pushed where there is one;
-                    // only a rewritten URL (a cold deep link) leaves the screen
-                    // change to us, since no `popstate` follows it.
-                    <InkViewer page=page on_close=Callback::new(move |_| {
-                        if route::leave_page() == Leave::Rewrote {
-                            selected_page.set(None);
-                        }
-                    }) />
-                }.into_any(),
+                Some(page) => {
+                    // The library's current copy of the open page, which
+                    // `page-updated` keeps moving on while the viewer is open
+                    // (#672). The viewer is not rebuilt for it: only its title
+                    // follows.
+                    let listed_id = page.id.clone();
+                    let listed = Signal::derive(move || {
+                        pages.with(|items| items.iter().find(|item| item.id == listed_id).cloned())
+                    });
+                    view! {
+                        // Leaving pops the entry the tile pushed where there is one;
+                        // only a rewritten URL (a cold deep link) leaves the screen
+                        // change to us, since no `popstate` follows it.
+                        <InkViewer page=page listed=listed on_close=Callback::new(move |_| {
+                            if route::leave_page() == Leave::Rewrote {
+                                selected_page.set(None);
+                            }
+                        }) />
+                    }.into_any()
+                }
                 None => view! {
                     <LibraryBar me=me />
                     <Library me=me meta=meta pages=pages selected_page=selected_page library_sync=library_sync library_error=library_error route_notice=route_notice />

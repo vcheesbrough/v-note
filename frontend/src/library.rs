@@ -2,7 +2,10 @@
 //! the reducers that apply library events to it. Pure over the vector where it
 //! can be, so the ordering rules are unit-tested without a reactive runtime.
 
+use std::time::Duration;
+
 use js_sys::Date;
+use leptos::leptos_dom::helpers::set_interval_with_handle;
 use leptos::prelude::*;
 use protocol::{LibraryEvent, PageSummary, ThumbnailMetadata};
 
@@ -10,17 +13,35 @@ use crate::route::{self, Route};
 
 const UNTITLED_PAGE: &str = "Untitled page";
 
+/// How often a page age on screen re-reads the clock (#672). An age moves in
+/// whole minutes at the finest ("just now" lasts 89 s), so a tick a few times a
+/// minute keeps it within seconds of right. Android's tick is the same.
+const PAGE_AGE_TICK: Duration = Duration::from_secs(15);
+
 pub(crate) fn page_has_title(page: &PageSummary) -> bool {
     let title = page.title.trim();
     !title.is_empty() && title != UNTITLED_PAGE
 }
 
-pub(crate) fn page_display_title(page: &PageSummary) -> String {
+/// A page's name: its title, or for an untitled page its age at `now_ms`.
+pub(crate) fn page_display_title(page: &PageSummary, now_ms: f64) -> String {
     if page_has_title(page) {
         page.title.clone()
     } else {
-        approximate_relative_datetime(&page.updated_at)
+        approximate_relative_datetime(&page.updated_at, now_ms)
     }
+}
+
+/// The time a screen's page ages are measured against (#672), in `Date::now`
+/// milliseconds: read now and again every [`PAGE_AGE_TICK`] until the screen
+/// that asked for it goes away. One per screen, not one per page, so a tick
+/// is one timer however many pages show an age.
+pub(crate) fn ticking_now() -> ReadSignal<f64> {
+    let (now, set_now) = signal(Date::now());
+    if let Ok(handle) = set_interval_with_handle(move || set_now.set(Date::now()), PAGE_AGE_TICK) {
+        on_cleanup(move || handle.clear());
+    }
+    now
 }
 
 fn compact_datetime(value: &str) -> String {
@@ -32,13 +53,13 @@ fn compact_datetime(value: &str) -> String {
         .collect()
 }
 
-pub(crate) fn approximate_relative_datetime(value: &str) -> String {
+pub(crate) fn approximate_relative_datetime(value: &str, now_ms: f64) -> String {
     let then = Date::parse(value);
     if then.is_nan() {
         return compact_datetime(value);
     }
 
-    let elapsed_seconds = ((Date::now() - then) / 1000.0).max(0.0).round() as u64;
+    let elapsed_seconds = ((now_ms - then) / 1000.0).max(0.0).round() as u64;
     let (amount, unit) = match elapsed_seconds {
         0..=89 => return "just now".to_string(),
         90..=5_399 => ((elapsed_seconds + 30) / 60, "minute"),

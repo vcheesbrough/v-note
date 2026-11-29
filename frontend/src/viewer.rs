@@ -159,7 +159,13 @@ fn follow_page_channel(page_id: String, initial_paper: Paper, feed: PageFeed) {
 }
 
 #[component]
-pub(crate) fn InkViewer(page: PageSummary, on_close: Callback<()>) -> impl IntoView {
+pub(crate) fn InkViewer(
+    page: PageSummary,
+    /// The library's current copy of this page, `None` once it has left the
+    /// library: `page-updated` moves its `updated_at` on while the page is open.
+    listed: Signal<Option<PageSummary>>,
+    on_close: Callback<()>,
+) -> impl IntoView {
     let canvas = NodeRef::<leptos::html::Canvas>::new();
     // Seeded from the library listing so the first frame is not blank, then
     // superseded by the authoritative value `Welcome` carries.
@@ -179,7 +185,15 @@ pub(crate) fn InkViewer(page: PageSummary, on_close: Callback<()>) -> impl IntoV
     let canvas_resize_tick = RwSignal::new(0_u64);
     let initial_paper = page.paper;
     let page_id = page.id.clone();
-    let page_title = library::page_display_title(&page);
+    // An untitled page is named by its age (#672), so the name follows the
+    // page while it is open: another device's edit makes it "just now", and it
+    // ages as the minutes pass.
+    let now = library::ticking_now();
+    let opened = page.clone();
+    let page_title = move || {
+        let current = listed.get().unwrap_or_else(|| opened.clone());
+        library::page_display_title(&current, now.get())
+    };
 
     Effect::new(move |_| follow_page_channel(page_id.clone(), initial_paper, feed));
 

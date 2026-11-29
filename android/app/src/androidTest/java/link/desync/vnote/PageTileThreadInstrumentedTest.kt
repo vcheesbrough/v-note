@@ -23,6 +23,7 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -63,6 +64,7 @@ class PageTileThreadInstrumentedTest {
                 page = page,
                 editPending = false,
                 thumbnailUnavailable = false,
+                now = Instant::now,
                 onOpen = {},
                 onDelete = {},
             )
