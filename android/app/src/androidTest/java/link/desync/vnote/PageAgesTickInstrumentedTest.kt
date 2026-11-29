@@ -1,5 +1,10 @@
 package link.desync.vnote
 
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,6 +18,7 @@ import link.desync.vnote.library.ServerHealthProbe
 import link.desync.vnote.model.MeProfile
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.store.ThumbnailCache
+import link.desync.vnote.ui.rememberTickingNow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -118,6 +124,34 @@ class PageAgesTickInstrumentedTest {
         composeRule.onNodeWithText("4 hours ago and all its ink will be deleted. This can't be undone.").assertExists()
     }
 
+    // A clock that starts ticking (an open page whose title was just cleared)
+    // reads the time at once, not a tick later: until then it would show the
+    // time it was first composed at.
+    @Test
+    fun aClockThatStartsTickingReadsTheTimeAtOnce() {
+        val ticks = mutableStateOf(false)
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            val shown by rememberTickingNow(clock, TICK_MILLIS, ticks.value)
+            Text(shown.toString(), modifier = Modifier.testTag(CLOCK_TAG))
+        }
+        startTicking()
+        shownTime().assertTextEquals(START.toString())
+
+        now = START + Duration.ofMinutes(10)
+        composeRule.mainClock.advanceTimeBy(TICK_MILLIS * 3)
+        shownTime().assertTextEquals(START.toString())
+
+        composeRule.runOnUiThread { ticks.value = true }
+        // Two frames: one restarts the clock, the next shows what it read.
+        // Both are far short of a tick, so no tick can have read it.
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
+        shownTime().assertTextEquals(now.toString())
+    }
+
+    private fun shownTime() = composeRule.onNodeWithTag(CLOCK_TAG)
+
     @androidx.compose.runtime.Composable
     private fun Library(pages: List<PageSummary>) {
         AppScreen(
@@ -182,6 +216,7 @@ class PageAgesTickInstrumentedTest {
 
     private companion object {
         const val TICK_MILLIS = 1_000L
+        const val CLOCK_TAG = "ticking-now"
         val START: Instant = Instant.parse("2026-07-06T21:45:00Z")
     }
 }
