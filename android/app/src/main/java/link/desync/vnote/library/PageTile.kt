@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -168,6 +169,20 @@ private fun PageTileFooter(
     }
 }
 
+// How many times the server has come back within reach while a tile has been
+// on screen: the one change of reachability a tile reloads its image for.
+internal class ServerReturns(
+    private var reachable: Boolean,
+) {
+    private var count = 0
+
+    fun countGiven(reachableNow: Boolean): Int {
+        if (reachableNow && !reachable) count += 1
+        reachable = reachableNow
+        return count
+    }
+}
+
 // The page's thumbnail on ruled card stock; shared with the bin's rows.
 @Composable
 internal fun PagePreview(
@@ -189,13 +204,15 @@ internal fun PagePreview(
     // Loaded again when the server comes back within reach: offline, a tile
     // may be showing an older image, or none, for a revision it could not
     // fetch, and the thumbnail's state is the same once back, so nothing else
-    // would ask again. A tile that already holds its image only re-reads it.
+    // would ask again. Only the return reloads: losing the server never
+    // does, so a tile keeps the image it has when the connection drops.
     val reachable = LocalSyncUi.current?.status?.problem == null
+    val serverReturns = remember { ServerReturns(reachable) }.countGiven(reachable)
     val bitmap by produceState<android.graphics.Bitmap?>(
         initialValue = null,
         key1 = pageId,
         key2 = thumbnail,
-        key3 = reachable,
+        key3 = serverReturns,
     ) {
         withContext(Dispatchers.Main.immediate) {
             value =

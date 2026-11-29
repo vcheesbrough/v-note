@@ -138,6 +138,31 @@ class PageTileImageInstrumentedTest {
         awaitCentre { it == Color.Red }
     }
 
+    /**
+     * Losing the server must not touch a tile's image. The cache is best
+     * effort, so a tile can hold an image with no file behind it; a reload on
+     * going offline would then find nothing and blank the tile.
+     */
+    @Test
+    fun aTileKeepsTheImageItHoldsWhenTheServerDropsOut() {
+        val status = SyncStatus(LocalStore.inMemory(context))
+        composeRule.setContent {
+            CompositionLocalProvider(LocalSyncUi provides SyncUi(status, SyncActions())) {
+                Tile(available(1), thumbnailUnavailable = false)
+            }
+        }
+        awaitCentre { it == Color.Red }
+        // The image is on screen only: nothing on the device, nothing to fetch.
+        cache.clear()
+        serverReachable = false
+
+        composeRule.runOnUiThread { status.reportFailure("127.0.0.1", ErrorClass.OFFLINE, null) }
+        composeRule.waitForIdle()
+
+        assertEquals("going offline does not reload the tile", 1, fetches.get())
+        awaitCentre { it == Color.Red }
+    }
+
     @androidx.compose.runtime.Composable
     private fun Tile(
         thumbnail: ThumbnailMetadata,
