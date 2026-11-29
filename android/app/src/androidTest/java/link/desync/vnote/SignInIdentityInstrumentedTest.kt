@@ -41,7 +41,8 @@ import java.util.concurrent.atomic.AtomicLong
  * #671: a sign-in's tokens are held outside the store until `/me` has said
  * whose they are and the app has decided what that does to this install.
  * These are the paths from a completed sign-in that no dialog is part of;
- * the identity-switch dialog's are IdentitySwitchWhileSyncingInstrumentedTest.
+ * the identity-switch dialog's are IdentitySwitchWhileSyncingInstrumentedTest,
+ * and an activity recreated on the way is SignInSurvivesRecreateInstrumentedTest.
  *
  * The sign-in is delivered as AppAuth delivers it ([completeSignIn]), as
  * [NEXT]. A request carrying its token is recorded.
@@ -158,26 +159,6 @@ class SignInIdentityInstrumentedTest {
         )
     }
 
-    // The activity is recreated (a rotation) while `/me` is out. The
-    // instance that asked is gone, and so are its sync and library: it must
-    // not store the tokens or sign anyone in. The sign-in is dropped, which
-    // changes nothing.
-    @Test
-    fun anActivityThatWentAwayDoesNotAdoptTheSignIn() {
-        awaitText("Sign in to continue")
-        meDelayMillis = ME_DELAY_MILLIS
-        completeSignIn()
-        composeRule.waitUntil(timeoutMillis = 10_000) { meAskedAt.get() != 0L }
-
-        composeRule.activityRule.scenario.recreate()
-
-        SystemClock.sleep(ME_DELAY_MILLIS + SETTLE_MILLIS)
-        assertNull("nothing was stored", tokenStore.accessToken())
-        assertNull(store.identity.current())
-        assertEquals(emptyList<String>(), usesOfTheNewToken.map { it.first })
-        awaitText("Sign in to continue")
-    }
-
     private fun completeSignIn() {
         val tokenEndpoint = server.url("/token").toString()
         composeRule.runOnUiThread { composeRule.activity.completeSignIn(tokenEndpoint) }
@@ -269,9 +250,6 @@ class SignInIdentityInstrumentedTest {
 
         // Long enough for anything that would use a stored token to do so.
         const val ME_DELAY_MILLIS = 3_000L
-
-        // For a late answer to be acted on.
-        const val SETTLE_MILLIS = 1_000L
         val PREVIOUS = MeProfile(sub = "previous-user", email = "previous@example.com")
         val NEXT = MeProfile(sub = "next-user", email = "next@example.com")
         val PAGE =
