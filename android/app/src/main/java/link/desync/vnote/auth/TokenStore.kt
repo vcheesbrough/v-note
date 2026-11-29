@@ -48,30 +48,10 @@ class TokenStore(
 
     fun hasSession(): Boolean = !accessToken().isNullOrBlank()
 
-    // The tokens as they are, so a sign-in the user then backs out of — a
-    // different identity, with unsynced changes at stake (#159) — can be
-    // undone and change nothing.
-    fun snapshot(): Snapshot = Snapshot(accessToken(), refreshToken(), accessTokenExpiryEpochSeconds())
-
-    fun restore(snapshot: Snapshot) {
-        val accessToken = snapshot.accessToken
-        if (accessToken == null) {
-            clear()
-        } else {
-            saveTokens(accessToken, snapshot.refreshToken, snapshot.accessTokenExpiryEpochSeconds)
-        }
-    }
-
     // What a token request was given. A sign-in's are held outside the store
     // until it is known whose they are (#671).
     data class Tokens(
         val accessToken: String,
-        val refreshToken: String?,
-        val accessTokenExpiryEpochSeconds: Long?,
-    )
-
-    data class Snapshot(
-        val accessToken: String?,
         val refreshToken: String?,
         val accessTokenExpiryEpochSeconds: Long?,
     )

@@ -314,8 +314,8 @@ class LocalStoreInstrumentedTest {
 
     /**
      * Acceptance 9: a different identity with changes owed warns first, with
-     * the count. Cancel changes nothing — the tokens from before the sign-in
-     * come back and every record stays; Delete and continue starts over.
+     * the count. Cancel changes nothing — the sign-in's tokens were never
+     * stored (#671) and every record stays; Delete and continue starts over.
      */
     @Test
     fun aDifferentIdentityWithChangesOwedWarnsAndCancelChangesNothing() {
@@ -323,13 +323,11 @@ class LocalStoreInstrumentedTest {
         store.outbox.enqueue(PAGE, Edit.Batch("batch_1", listOf(stroke("s1"))))
         store.outbox.enqueue(PAGE, Edit.Erase("erase_1", listOf("s0")))
         tokenStore.saveTokens("mine", "my-refresh", 123L)
-        val before = tokenStore.snapshot()
-        tokenStore.saveTokens("theirs", "their-refresh", 456L)
+        val theirs = TokenStore.Tokens("theirs", "their-refresh", 456L)
 
         assertEquals(IdentityDecision.Warn(unsynced = 2), decideIdentity(store, OTHER))
 
         // Cancel.
-        tokenStore.restore(before)
         assertEquals("mine", tokenStore.accessToken())
         assertEquals("my-refresh", tokenStore.refreshToken())
         assertEquals(ME.sub, store.identity.current()?.sub)
@@ -337,8 +335,11 @@ class LocalStoreInstrumentedTest {
 
         // Delete and continue.
         resetInstallFor(store, OTHER)
+        tokenStore.save(theirs)
         assertEquals(0, store.outbox.read.unsyncedCount())
         assertEquals(OTHER.sub, store.identity.current()?.sub)
+        assertEquals("theirs", tokenStore.accessToken())
+        assertEquals("their-refresh", tokenStore.refreshToken())
     }
 
     /** An explicit sign-out keeps the identity and everything it owns. */
