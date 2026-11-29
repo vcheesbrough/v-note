@@ -101,7 +101,15 @@ class LocalStore internal constructor(
 
         // 2 (#651): the outbox has no refused state. See [UNSTICK_REFUSED].
         private const val SCHEMA_NO_REFUSALS = 2
-        private const val SCHEMA_VERSION = SCHEMA_NO_REFUSALS
+
+        // 3 (#666): confirmed strokes are stored packed. Nothing is migrated
+        // — text rows are packed as their pages are opened ([InkCache]) — and
+        // the tables are the same. The number moves because the change is one
+        // way: a build from before it cannot read a packed row, and with this
+        // it refuses the store when it opens it, by name, instead of failing
+        // inside the first page it reads.
+        private const val SCHEMA_PACKED_INK = 3
+        private const val SCHEMA_VERSION = SCHEMA_PACKED_INK
 
         @Volatile
         private var shared: LocalStore? = null
@@ -152,7 +160,11 @@ private val SCHEMA =
             "local_only INTEGER NOT NULL DEFAULT 0, ink_synced_at TEXT)",
         // Per page: the replay cursor and the paper the server confirmed.
         "CREATE TABLE $PAGE_INK (page_id TEXT PRIMARY KEY, last_seq INTEGER NOT NULL DEFAULT 0, paper TEXT)",
-        // Server-confirmed batches, in server order (`seq`).
+        // Server-confirmed batches, in server order (`seq`). `strokes` holds
+        // them packed ([packStrokes], #666) — a blob, whatever the column's
+        // declared type, which SQLite does not enforce. Rows written before
+        // that are JSON text until their page is next opened ([InkCache]).
+        // One way: see [SCHEMA_PACKED_INK].
         "CREATE TABLE $BATCHES (page_id TEXT NOT NULL, client_batch_id TEXT NOT NULL, seq INTEGER NOT NULL, " +
             "strokes TEXT NOT NULL, PRIMARY KEY (page_id, client_batch_id))",
         "CREATE TABLE $TOMBSTONES (page_id TEXT NOT NULL, stroke_id TEXT NOT NULL, PRIMARY KEY (page_id, stroke_id))",
