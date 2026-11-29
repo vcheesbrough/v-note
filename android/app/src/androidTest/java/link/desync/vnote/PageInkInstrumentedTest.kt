@@ -121,6 +121,13 @@ class PageInkInstrumentedTest {
         server.close()
     }
 
+    // The status can clear a beat before the burst's transaction marks the
+    // outbox row synced, so "nothing owed" is awaited, never read once (#674).
+    private fun awaitNothingOwed(): Boolean {
+        val store = LocalStore.shared(context())
+        return awaitUntil(timeoutMs = 10_000) { onMain { store.outbox.read.unsyncedCount() == 0 } }
+    }
+
     @Test
     fun rendersSnapshotThenCommitsStroke() {
         val committed = AtomicReference<String>()
@@ -346,13 +353,9 @@ class PageInkInstrumentedTest {
             awaitUntil(timeoutMs = 10_000) { onMain { session.pendingBatchCount == 0 && session.status == null } },
         )
         assertEquals("confirmed stroke rendered once", 1, session.strokes.size)
-        assertEquals(
+        assertTrue(
             "nothing owed once stored",
-            0,
-            LocalStore
-                .shared(context())
-                .outbox.read
-                .unsyncedCount(),
+            awaitNothingOwed(),
         )
         assertEquals("re-sent under the same id", 1, commits.toSet().size)
         assertEquals("sent twice", 2, commits.size)
@@ -593,13 +596,9 @@ class PageInkInstrumentedTest {
         assertTrue("still live", session.canEdit)
         assertTrue("the erase is sent again", awaitUntil(timeoutMs = 10_000) { erases.get() >= 2 })
         assertTrue("and settles once stored", awaitUntil(timeoutMs = 10_000) { session.status == null })
-        assertEquals(
+        assertTrue(
             "nothing owed",
-            0,
-            LocalStore
-                .shared(context())
-                .outbox.read
-                .unsyncedCount(),
+            awaitNothingOwed(),
         )
 
         session.disconnect()
@@ -1212,13 +1211,9 @@ class PageInkInstrumentedTest {
         assertEquals("drawn from the device's copy at once", listOf(stroke.id), second.strokes.map { it.id })
         assertTrue("acknowledged", awaitUntil(timeoutMs = 10_000) { onMain { second.pendingBatchCount == 0 && second.canEdit } })
         assertEquals("sent once", 1, commits.size)
-        assertEquals(
+        assertTrue(
             "nothing owed",
-            0,
-            LocalStore
-                .shared(context())
-                .outbox.read
-                .unsyncedCount(),
+            awaitNothingOwed(),
         )
         second.disconnect()
 
@@ -1877,9 +1872,12 @@ class PageInkInstrumentedTest {
             onMain { session.connect() }
 
             assertEquals("drawn from the start", listOf("stuck-stroke"), onMain { session.strokes.map { it.id } })
-            assertTrue("replayed with no user action", awaitUntil(timeoutMs = 10_000) { session.canEdit && session.pendingBatchCount == 0 })
+            assertTrue(
+                "replayed with no user action",
+                awaitUntil(timeoutMs = 10_000) { onMain { session.canEdit && session.pendingBatchCount == 0 } },
+            )
             assertEquals("sent once, under its own id", listOf("batch_stuck"), commits.map { it.getString("client_batch_id") })
-            assertEquals("nothing owed", 0, upgraded.outbox.read.unsyncedCount())
+            assertTrue("nothing owed", awaitUntil(timeoutMs = 10_000) { onMain { upgraded.outbox.read.unsyncedCount() == 0 } })
             assertEquals("the stroke is the page's confirmed ink", listOf("stuck-stroke"), onMain { session.strokes.map { it.id } })
             session.disconnect()
         } finally {
@@ -1910,13 +1908,9 @@ class PageInkInstrumentedTest {
 
         assertTrue("settled", awaitUntil { onMain { session.canEdit && session.pendingBatchCount == 0 } })
         assertEquals("not drawn", emptyList<String>(), session.strokes.map { it.id })
-        assertEquals(
+        assertTrue(
             "nothing owed",
-            0,
-            LocalStore
-                .shared(context())
-                .outbox.read
-                .unsyncedCount(),
+            awaitNothingOwed(),
         )
         session.disconnect()
     }
