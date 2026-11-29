@@ -49,9 +49,11 @@ internal class PageLedger(
 
     // Restores the page from the store: its confirmed ink and every edit still
     // on its way, so a page opened offline — or after a crash — is the page
-    // the user left.
-    fun load() {
-        val cached = store.ink.load(pageId)
+    // the user left. Without [ink] the confirmed strokes stay in the store
+    // (#666): the books are kept just the same, and [renderable] has only this
+    // device's unconfirmed ink to offer — for a session nobody is looking at.
+    fun load(ink: Boolean = true) {
+        val cached = store.ink.load(pageId, strokes = ink)
         tombstones += cached.tombstones
         cached.batches.forEach { batch ->
             seenBatchIds += batch.clientBatchId

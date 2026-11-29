@@ -2,6 +2,7 @@ package link.desync.vnote
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import link.desync.vnote.api.codec.encodeStroke
 import link.desync.vnote.auth.TokenStore
 import link.desync.vnote.ink.Paper
 import link.desync.vnote.model.MeProfile
@@ -100,6 +101,70 @@ class LocalStoreInstrumentedTest {
                 .batches.size,
         )
     }
+
+    /**
+     * #666: confirmed ink is stored packed, and read back as it was stored —
+     * pressure or none, in server order.
+     */
+    @Test
+    fun confirmedInkIsStoredPackedAndReadBackUnchanged() {
+        val first = Stroke(points = listOf(StrokePoint(1.25, 2.5, 0, pressure = 0.4627451002597809), StrokePoint(3.0, 4.0, 16)), id = "s1")
+        val second = stroke("s2")
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 2, clientBatchId = "batch_2", strokes = listOf(second)))
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 1, clientBatchId = "batch_1", strokes = listOf(first)))
+
+        val opened = store.ink.load(PAGE)
+
+        assertEquals(listOf(listOf(first), listOf(second)), opened.batches.map { it.strokes })
+        assertEquals("nothing stored as text", 0, batchesStoredAsText())
+    }
+
+    /**
+     * #666: ink an older version stored as JSON text opens as the same ink,
+     * and is packed by that first read, so the page pays for the parse once.
+     */
+    @Test
+    fun inkAnOlderVersionStoredAsTextIsReadAndThenKeptPacked() {
+        val strokes = listOf(stroke("s1"), stroke("s2"))
+        store.db.execSQL(
+            "INSERT INTO confirmed_batches (page_id, client_batch_id, seq, strokes) VALUES (?, 'batch_old', 4, ?)",
+            arrayOf<Any>(PAGE, JSONArray(strokes.map(::encodeStroke)).toString()),
+        )
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 5, clientBatchId = "batch_new", strokes = listOf(stroke("s3"))))
+        assertEquals(1, batchesStoredAsText())
+
+        val opened = store.ink.load(PAGE)
+
+        assertEquals(listOf(strokes, listOf(stroke("s3"))), opened.batches.map { it.strokes })
+        assertEquals("packed by the read", 0, batchesStoredAsText())
+        assertEquals("and the same ink the next time", opened, store.ink.load(PAGE))
+    }
+
+    /**
+     * #666: a session with no screen reads a page's books — its batches, what
+     * was erased, the cursor, the paper — and none of its ink.
+     */
+    @Test
+    fun aPageReadWithoutItsStrokesReadsNoInk() {
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 1, clientBatchId = "batch_1", strokes = listOf(stroke("s1"))))
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 2, clientBatchId = "batch_2", strokes = listOf(stroke("s2"))))
+        store.ink.confirmTombstones(PAGE, "erase_1", listOf("s1"))
+        store.ink.confirmPaper(PAGE, Paper.RuledWide)
+        val readBefore = store.ink.strokesRead
+
+        val books = store.ink.load(PAGE, strokes = false)
+
+        assertEquals("no stroke read", readBefore, store.ink.strokesRead)
+        assertEquals(listOf("batch_1", "batch_2"), books.batches.map { it.clientBatchId })
+        assertTrue("and none returned", books.batches.all { it.strokes.isEmpty() })
+        assertEquals(store.ink.load(PAGE).copy(batches = books.batches), books)
+    }
+
+    private fun batchesStoredAsText(): Int =
+        store.db.rawQuery("SELECT COUNT(*) FROM confirmed_batches WHERE typeof(strokes) <> 'blob'", null).use { cursor ->
+            cursor.moveToFirst()
+            cursor.getInt(0)
+        }
 
     /**
      * #651, acceptance 5: an install the bug left with `rejected` outbox
