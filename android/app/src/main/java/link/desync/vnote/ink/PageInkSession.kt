@@ -612,10 +612,7 @@ class PageInkSession(
             OpKind.CommitBatch -> activeSocket.commitBatch(op.opId, op.strokes)
             OpKind.Erase -> activeSocket.commitTombstones(op.opId, op.strokeIds)
             OpKind.SetPaper -> activeSocket.setPaper(op.opId, op.paper)
-            // Never read for a page's channel ([PageLedger.replayable]): a
-            // create is the sync engine's to send, so it is never marked
-            // sent here either.
-            OpKind.CreatePage -> return
+            OpKind.CreatePage -> Unit
         }
         sync.store.outbox.markSent(op.opId)
     }
