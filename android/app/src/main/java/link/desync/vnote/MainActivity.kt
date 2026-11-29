@@ -8,6 +8,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,15 +25,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import link.desync.vnote.api.ApiClient
 import link.desync.vnote.api.HttpStatusException
@@ -108,16 +112,13 @@ class MainActivity : ComponentActivity() {
     private val sessionState =
         androidx.compose.runtime.mutableStateOf<SessionState>(SessionState.Loading)
 
-    // A sign-in as a different identity, waiting on the user because this
-    // device still holds another account's unsynced changes (#159).
-    private var identitySwitch by mutableStateOf<IdentitySwitch?>(null)
+    // A sign-in under way (#671, #676): the code being exchanged, the tokens
+    // `/me` has not identified yet, the identity-switch dialog. Not stored,
+    // and not this instance's either: a recreated activity carries on with it.
+    private val pending: PendingSignIn by viewModels()
 
-    // A completed sign-in whose tokens are not stored yet (#671): `/me` has
-    // not said whose they are. Kept so Retry asks again instead of sending
-    // the user back through the browser. It lives and dies with this
-    // activity instance, as the identity-switch dialog does: an activity
-    // that is recreated drops both, which is Cancel — nothing is stored.
-    private var unidentifiedSignIn: TokenStore.Tokens? = null
+    // This instance asking `/me` whose [PendingSignIn.unidentified] is.
+    private var identifying: Job? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val normalizedAction = normalizedSamsungSpenAction(event.actionMasked)
@@ -189,15 +190,18 @@ class MainActivity : ComponentActivity() {
                 ) {
                     CompositionLocalProvider(LocalSyncUi provides syncUi, LocalPageSync provides pageSync) {
                         AppRoot { CurrentScreen() }
-                        identitySwitch?.let { IdentitySwitchDialog(it) }
+                        pending.identitySwitch?.let { IdentitySwitchDialog(it) }
                     }
                 }
             }
         }
 
-        if (!handleAuthorizationIntent(intent)) {
-            reloadSession()
-        }
+        // A redirect that started the activity is still its intent when it
+        // is recreated, and its code is spent (#676): only the instance it
+        // started handles it. One that follows picks up what came of it.
+        if (savedInstanceState == null && handleAuthorizationIntent(intent)) return
+        reloadSession()
+        pending.redeeming?.let(::awaitRedeemed)
     }
 
     // Which screen fills the surface: an open page, the bin (#631), or the
@@ -251,8 +255,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-        handleAuthorizationIntent(intent)
+        // A redirect is not kept as the activity's intent (#676): it is
+        // handled here, once.
+        if (!handleAuthorizationIntent(intent)) setIntent(intent)
     }
 
     override fun onDestroy() {
@@ -263,8 +268,13 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    // The session's coroutines belong to this instance (#676): one that has
+    // gone away signs nobody in. Posted, as they always were, so that
+    // `onCreate` has returned before the first of them runs.
+    private fun launchOnMain(block: suspend CoroutineScope.() -> Unit): Job = lifecycleScope.launch(Dispatchers.Main, block = block)
+
     private fun signIn() {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+        launchOnMain {
             // Signed in from the device with sync paused (#159): the library
             // stays on screen while the browser signs in again.
             if (sessionState.value !is SessionState.SignedIn) sessionState.value = SessionState.Loading
@@ -319,9 +329,21 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-            authRepository.handleAuthorizationResponse(intent).fold(
-                onSuccess = { tokens -> adoptSignIn(tokens) },
+        // Exchanged on [pending]'s scope, not this instance's (#676): the
+        // code can be spent once, so the exchange has to finish whatever
+        // happens to the activity, and the instance then alive takes it.
+        val repository = authRepository
+        awaitRedeemed(pending.redeem { repository.handleAuthorizationResponse(intent) })
+        return true
+    }
+
+    // The tokens a redirect's code was exchanged for, when they arrive.
+    private fun awaitRedeemed(exchange: Deferred<Result<TokenStore.Tokens>>) {
+        launchOnMain {
+            val result = exchange.await()
+            if (!pending.take(exchange)) return@launchOnMain
+            result.fold(
+                onSuccess = ::identify,
                 onFailure = { error ->
                     AppLog.w(TAG, "sign in failed", error)
                     if (sessionState.value !is SessionState.SignedIn) {
@@ -330,7 +352,6 @@ class MainActivity : ComponentActivity() {
                 },
             )
         }
-        return true
     }
 
     // An explicit sign-out keeps every local record (#159): signing in again
@@ -342,7 +363,7 @@ class MainActivity : ComponentActivity() {
         syncEngine.stop()
         library.clear()
         store.identity.markSignedOut()
-        unidentifiedSignIn = null
+        pending.drop()
         authRepository.signOutLocal()
         syncStatus.requireSignIn()
         sessionState.value = SessionState.SignedOut
@@ -355,23 +376,38 @@ class MainActivity : ComponentActivity() {
     // library straight away, online or not, and `/me` runs in the background
     // as one more sync step. The sign-in screen is only for first use and
     // after an explicit sign-out.
+    //
+    // A sign-in an earlier instance of this activity left under way (#676)
+    // is carried on with rather than started over.
     private fun reloadSession() {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+        launchOnMain {
             val stored = store.identity.current()
+            // The identity-switch dialog is open: nothing syncs while the
+            // user decides, in this instance as in the one that opened it.
+            val deciding = pending.identitySwitch != null
             if (stored != null && !store.identity.signedOut()) {
+                if (deciding) {
+                    sessionState.value = SessionState.SignedIn(stored)
+                    return@launchOnMain
+                }
                 enterSignedIn(stored)
+                // A sign-in nobody is asking about: this instance asks.
+                if (identifying?.isActive != true) pending.unidentified?.let(::identify)
                 checkProfileInBackground(stored)
-                return@launch
+                return@launchOnMain
             }
             sessionState.value = SessionState.Loading
-            // A sign-in whose `/me` failed: Retry asks again.
-            unidentifiedSignIn?.let { tokens ->
-                adoptSignIn(tokens)
-                return@launch
+            // The dialog decides, or the exchange is awaited.
+            if (deciding || pending.redeeming != null) return@launchOnMain
+            // A sign-in whose `/me` failed, or was out when the activity was
+            // recreated: Retry, or the new instance, asks again.
+            pending.unidentified?.let { tokens ->
+                identify(tokens)
+                return@launchOnMain
             }
             if (!tokenStore.hasSession()) {
                 sessionState.value = SessionState.SignedOut
-                return@launch
+                return@launchOnMain
             }
             // Stored tokens and no identity in use: an install from before
             // #159, or one whose sign-in was stored before `/me` answered
@@ -400,12 +436,24 @@ class MainActivity : ComponentActivity() {
     // device's identity on screen there is no Retry, so `/me` is asked again
     // on the [Backoff] schedule until it answers, like everything else that
     // fails (#651); only the server refusing the token itself drops it.
+    //
+    // The tokens are held in [pending], and asked about by one instance at
+    // a time (#676): the one recreated while `/me` is out stops, and the
+    // next asks again.
+    private fun identify(tokens: TokenStore.Tokens) {
+        pending.unidentified = tokens
+        identifying?.cancel()
+        identifying = launchOnMain { adoptSignIn(tokens) }
+    }
+
     private suspend fun adoptSignIn(tokens: TokenStore.Tokens) {
-        unidentifiedSignIn = tokens
         val backoff = Backoff()
         var asking = true
         while (asking) {
             val answer = apiClient.fetchMe(tokens.accessToken)
+            // An asking that was replaced, or whose activity went away, acts
+            // on no answer.
+            currentCoroutineContext().ensureActive()
             asking = stillHeld(tokens) && !signInSettled(tokens, answer)
             if (asking) {
                 delay(backoff.next())
@@ -417,7 +465,7 @@ class MainActivity : ComponentActivity() {
     // False once the user signed out, or signed in again, while `/me` was
     // out — and for an activity that has gone away, which is not to adopt
     // anything: its sync and library are closed.
-    private fun stillHeld(tokens: TokenStore.Tokens): Boolean = !isDestroyed && unidentifiedSignIn === tokens
+    private fun stillHeld(tokens: TokenStore.Tokens): Boolean = !isDestroyed && pending.unidentified === tokens
 
     // What `/me` said about a sign-in. True when there is nothing more to
     // ask: it was adopted, it is left to Retry, or its token was refused.
@@ -428,7 +476,7 @@ class MainActivity : ComponentActivity() {
         val profile = answer.getOrNull()
         val error = answer.exceptionOrNull()
         if (profile != null) {
-            unidentifiedSignIn = null
+            pending.unidentified = null
             adoptIdentity(profile, tokens)
             return true
         }
@@ -439,7 +487,7 @@ class MainActivity : ComponentActivity() {
                 true
             }
             error is HttpStatusException && error.code == HTTP_UNAUTHORIZED -> {
-                unidentifiedSignIn = null
+                pending.unidentified = null
                 true
             }
             else -> false
@@ -471,7 +519,7 @@ class MainActivity : ComponentActivity() {
                 // stays true. Cancel's reload starts everything again.
                 syncEngine.stop()
                 library.clear()
-                identitySwitch = IdentitySwitch(profile, decision.unsynced, signedIn)
+                pending.identitySwitch = IdentitySwitch(profile, decision.unsynced, signedIn)
             }
         }
     }
@@ -502,7 +550,7 @@ class MainActivity : ComponentActivity() {
         signedIn: TokenStore.Tokens?,
     ) {
         AppLog.i(TAG, "a different identity signed in; resetting the install")
-        identitySwitch = null
+        pending.identitySwitch = null
         syncEngine.stop()
         library.clear()
         resetInstallFor(store, profile)
@@ -517,7 +565,7 @@ class MainActivity : ComponentActivity() {
     // (`signedIn` null) are the new identity's, and are cleared.
     private fun cancelIdentitySwitch(switch: IdentitySwitch) {
         AppLog.i(TAG, "identity switch canceled; keeping the device's data")
-        identitySwitch = null
+        pending.identitySwitch = null
         if (switch.signedIn == null) authRepository.signOutLocal()
         reloadSession()
     }

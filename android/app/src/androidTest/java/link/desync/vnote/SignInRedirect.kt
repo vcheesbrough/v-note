@@ -1,5 +1,6 @@
 package link.desync.vnote
 
+import android.content.Intent
 import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import net.openid.appauth.AuthorizationRequest
@@ -15,6 +16,14 @@ import net.openid.appauth.ResponseTypeValues
  * thread.
  */
 internal fun MainActivity.completeSignIn(tokenEndpoint: String) {
+    InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(this, signInRedirect(tokenEndpoint))
+}
+
+/**
+ * The redirect itself, addressed to the activity: what AppAuth's pending
+ * intent delivers, to a running activity or as the intent that starts one.
+ */
+internal fun signInRedirect(tokenEndpoint: String): Intent {
     val provider =
         AuthorizationServiceConfiguration(
             Uri.parse("https://auth.example.test/authorize"),
@@ -24,18 +33,12 @@ internal fun MainActivity.completeSignIn(tokenEndpoint: String) {
         AuthorizationRequest
             .Builder(provider, "v-note-dev", ResponseTypeValues.CODE, Uri.parse("https://v-notes-dev.desync.link/auth/mobile/callback"))
             .build()
-    val completed =
-        AuthorizationResponse
-            .Builder(request)
-            .setState(request.state)
-            .setAuthorizationCode("auth-code")
-            .build()
-            .toIntent()
-            .setAction(MainActivity.AUTH_COMPLETED_ACTION)
-    val launchedWith = intent
-    InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(this, completed)
-    // The activity keeps the redirect as its intent, and the test rule only
-    // follows an activity that still has the intent it was launched with:
-    // without this it never sees the activity close.
-    intent = launchedWith
+    return AuthorizationResponse
+        .Builder(request)
+        .setState(request.state)
+        .setAuthorizationCode("auth-code")
+        .build()
+        .toIntent()
+        .setClass(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
+        .setAction(MainActivity.AUTH_COMPLETED_ACTION)
 }
