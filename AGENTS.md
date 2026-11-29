@@ -27,34 +27,19 @@ treat that document as the spec source of truth. **Repository overview** is in
 | **Layout** | **Monorepo** (server, SPA, Android, deploy, schemas — when scaffolded) |
 | **License** | **PolyForm Noncommercial 1.0.0** — see [`LICENSE`](LICENSE), [`LICENSE-TIER.md`](LICENSE-TIER.md) |
 | **Kanban board** | **[v-notes](https://bored.desync.link/boards/v-notes)** (not the bored product board) |
-| **Phase** | **Minimal bootstrap done** — planning locked; **#145** lands the monorepo scaffold + push CI; pre-MVP semver `0.N.P` |
+| **Phase** | **Minimal bootstrap done** — planning locked; **#145** lands the monorepo scaffold + push CI |
 
 **Stack summary:** Rust (Axum) server, PostgreSQL, Leptos/Trunk SPA, native
 Kotlin (Compose) Android, Authentik OIDC. Locked decisions live in
 [`docs/PLAN.md`](docs/PLAN.md).
 
-### Versioning specifics (extends baseline §2)
+### Plan backbone
 
-- **Minor `N` = iteration number**, assigned only when work starts, **globally
-  sequential** (highest existing `N` + 1 across Done + In Progress).
-- **Pre-MVP** (before **`vertical-slice-mvp`** closes on trunk): `0.N.0`.
-- **MVP release:** when the **MVP-completion card** (**#151** today) merges to
-  trunk, set the workspace to `1.0.0`; the first build claims `1.0.0` and its
-  first deploy writes the tag. Never tag by hand.
-- **Post-MVP:** `1.N.P`, `N` continuing from the last pre-MVP iteration.
-- **Patch `P` and every git tag belong to the release-versions plugin (#476)**,
-  following the agent-shared **`release-flow`** skill: `P` is the next number on
-  the `MAJOR.MINOR` line, claimed per build as `refs/builds/<version>` on GitHub
-  (gaps are failed builds), and a tag means **"this build was deployed"**,
-  written by the deployment's `tag` step. A branch builds `0.N.x` while master
-  keeps its own line. Never create, move or delete a tag or a `refs/builds/*` /
-  `refs/build-pipelines/*` ref by hand.
+- The MVP-completion card is **#151** (`vertical-slice-mvp`) today.
 - **Do not assume** a fixed backbone — new MVP iterations may be inserted before
   release; the backbone is **not** frozen at **#145–#151**. Discover new
   iterations → `create_card` in TODO and update the **Kanban card map** in the
   plan.
-- On **In progress**, `update_card` to record **Branch:** `feat/iteration-N-short-slug`
-  and **Version:** `0.N.0` / `1.N.0` in the card body once a workspace exists.
 
 ### Planning vs implementation (scope gate)
 
