@@ -45,7 +45,7 @@ internal class SwitchableApiClient(
 
     override suspend fun checkHealth(): Result<Unit> = resolving { current.checkHealth() }
 
-    override suspend fun fetchMe(): Result<MeProfile> = resolving { current.fetchMe() }
+    override suspend fun fetchMe(accessToken: String?): Result<MeProfile> = resolving { current.fetchMe(accessToken) }
 
     override suspend fun listPages(): Result<List<PageSummary>> = resolving { current.listPages() }
 

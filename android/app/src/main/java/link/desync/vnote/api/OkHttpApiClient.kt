@@ -89,9 +89,11 @@ class OkHttpApiClient(
     // is worth a warning, so a single failed attempt logs at debug.
     override suspend fun checkHealth(): Result<Unit> = withContext(Dispatchers.IO) { healthCheck.check() }
 
-    override suspend fun fetchMe(): Result<MeProfile> =
+    override suspend fun fetchMe(accessToken: String?): Result<MeProfile> =
         reachingServer {
-            requestMe(retryOnUnauthorized = true)
+            if (accessToken != null) return@reachingServer requestMe(accessToken, retryOnUnauthorized = false)
+            val stored = tokenStore.accessToken() ?: return@reachingServer noToken()
+            requestMe(stored, retryOnUnauthorized = true)
         }
 
     override suspend fun listPages(): Result<List<PageSummary>> =
@@ -345,11 +347,10 @@ class OkHttpApiClient(
             else -> baseUrl
         }
 
-    private suspend fun requestMe(retryOnUnauthorized: Boolean): Result<MeProfile> {
-        val accessToken =
-            tokenStore.accessToken()
-                ?: return noToken()
-
+    private suspend fun requestMe(
+        accessToken: String,
+        retryOnUnauthorized: Boolean,
+    ): Result<MeProfile> {
         val request =
             authorizedRequest("$baseUrl/api/me", accessToken, "/api/me")
                 .get()
@@ -357,7 +358,9 @@ class OkHttpApiClient(
 
         http.newCall(request).execute().use { response ->
             if (response.code == HTTP_UNAUTHORIZED && retryOnUnauthorized) {
-                return if (refreshAfterUnauthorized()) requestMe(retryOnUnauthorized = false) else noToken()
+                if (!refreshAfterUnauthorized()) return noToken()
+                val refreshed = tokenStore.accessToken() ?: return noToken()
+                return requestMe(refreshed, retryOnUnauthorized = false)
             }
             if (!response.isSuccessful) {
                 logHttpFailure("GET /api/me", response)

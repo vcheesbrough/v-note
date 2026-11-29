@@ -88,9 +88,9 @@ class AuthRepositoryInstrumentedTest {
                 authRepository.handleAuthorizationResponse(authorizationResponseIntent("auth-code"))
             }
 
-        assertTrue(result.isSuccess)
-        assertEquals("access-token", tokenStore.accessToken())
-        assertEquals("refresh-token", tokenStore.refreshToken())
+        val tokens = result.getOrThrow()
+        assertEquals("access-token", tokens.accessToken)
+        assertEquals("refresh-token", tokens.refreshToken)
 
         val request = server.takeRequest()
         assertEquals("/token", request.target)
@@ -103,6 +103,37 @@ class AuthRepositoryInstrumentedTest {
         // secret — is what binds this code to this app.
         assertTrue(body.contains("code_verifier="))
         assertTrue("a public client must never send a secret", !body.contains("client_secret"))
+    }
+
+    // #671: whose a sign-in's tokens are is not known until `/me` answers, and
+    // everything that syncs reads the store. The store is left exactly as it
+    // was — here, holding another sign-in's tokens.
+    @Test
+    fun aSignInIsHandedBackAndNotStored() {
+        tokenStore.saveTokens("held-access", "held-refresh", 123L)
+        server.enqueue(jsonResponse("""{"access_token": "signed-in-access", "expires_in": 3600}"""))
+
+        val tokens =
+            runBlocking {
+                authRepository.handleAuthorizationResponse(authorizationResponseIntent("auth-code"))
+            }.getOrThrow()
+
+        assertEquals("signed-in-access", tokens.accessToken)
+        assertNull("never the stored identity's refresh token", tokens.refreshToken)
+        assertEquals("held-access", tokenStore.accessToken())
+        assertEquals("held-refresh", tokenStore.refreshToken())
+        assertEquals(123L, tokenStore.accessTokenExpiryEpochSeconds())
+    }
+
+    @Test
+    fun aRefreshWithoutANewRefreshTokenKeepsTheStoredOne() {
+        tokenStore.saveTokens("stale-access", "kept-refresh", 1L)
+        server.enqueue(jsonResponse("""{"access_token": "fresh-access", "expires_in": 3600}"""))
+
+        assertTrue(runBlocking { authRepository.refreshAccessTokenIfNeeded(force = true) })
+
+        assertEquals("fresh-access", tokenStore.accessToken())
+        assertEquals("kept-refresh", tokenStore.refreshToken())
     }
 
     @Test

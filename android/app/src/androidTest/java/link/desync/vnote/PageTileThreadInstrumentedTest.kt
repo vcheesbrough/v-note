@@ -96,7 +96,7 @@ class PageTileThreadInstrumentedTest {
 
         override suspend fun checkHealth(): Result<Unit> = unused()
 
-        override suspend fun fetchMe(): Result<MeProfile> = unused()
+        override suspend fun fetchMe(accessToken: String?): Result<MeProfile> = unused()
 
         override suspend fun listPages(): Result<List<PageSummary>> = unused()
 

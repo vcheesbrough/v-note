@@ -93,7 +93,13 @@ open class AuthRepository(
         authService.performAuthorizationRequest(request, completedIntent, canceledIntent)
     }
 
-    suspend fun handleAuthorizationResponse(data: Intent?): Result<Unit> {
+    // Completes a sign-in: the tokens the provider gave for the authorization
+    // code. They are handed back and **not stored** (#671). Whose they are is
+    // not known until `/me` answers, and everything that syncs reads the
+    // store: a token stored here would be used at once for the data of
+    // whichever identity the device holds. The caller stores them once it has
+    // decided what the sign-in does to this install.
+    suspend fun handleAuthorizationResponse(data: Intent?): Result<TokenStore.Tokens> {
         val intent =
             data ?: return Result.failure(IllegalStateException("Missing authorization intent"))
         val response = AuthorizationResponse.fromIntent(intent)
@@ -108,7 +114,7 @@ open class AuthRepository(
         return exchangeAuthorizationCode(response)
     }
 
-    private suspend fun exchangeAuthorizationCode(response: AuthorizationResponse): Result<Unit> =
+    private suspend fun exchangeAuthorizationCode(response: AuthorizationResponse): Result<TokenStore.Tokens> =
         performTokenRequest(response.createTokenExchangeRequest(), "auth.sign_in")
 
     // True when a usable access token is now stored. Refreshes only when the
@@ -169,14 +175,14 @@ open class AuthRepository(
                 .setGrantType("refresh_token")
                 .setRefreshToken(refreshToken)
                 .build()
-        var result = performTokenRequest(request, "auth.token_refresh")
+        var result = refreshTokens(request)
         // A response lost on the way back (a dropped connection, a timeout)
         // may still have been acted on. Retry once with the same refresh
         // token: the provider only replaces it in its last week (#159's
         // `refresh_token_threshold`), so the old one almost always still works.
         if (result.exceptionOrNull() is IOException) {
             AppLog.i(TAG, "token refresh response lost; retrying once with the same refresh token")
-            result = performTokenRequest(request, "auth.token_refresh")
+            result = refreshTokens(request)
         }
         return result.fold(
             onSuccess = { RefreshOutcome.Refreshed },
@@ -192,13 +198,21 @@ open class AuthRepository(
         )
     }
 
-    // One token-endpoint round trip, as a span named [spanName] (#406). The
-    // request itself carries no `traceparent`: it goes to the identity
-    // provider, which is not ours to put in our traces.
+    // One refresh round trip, stored when it succeeds. A provider that does
+    // not rotate the refresh token leaves the stored one in place.
+    private suspend fun refreshTokens(request: TokenRequest): Result<Unit> =
+        performTokenRequest(request, "auth.token_refresh").map { tokens ->
+            tokenStore.save(tokens.copy(refreshToken = tokens.refreshToken ?: tokenStore.refreshToken()))
+        }
+
+    // One token-endpoint round trip, as a span named [spanName] (#406),
+    // returning the tokens it was given without storing them. The request
+    // itself carries no `traceparent`: it goes to the identity provider,
+    // which is not ours to put in our traces.
     private suspend fun performTokenRequest(
         tokenRequest: TokenRequest,
         spanName: String,
-    ): Result<Unit> =
+    ): Result<TokenStore.Tokens> =
         withContext(Dispatchers.IO) {
             val span = Telemetry.span(spanName)
             runCatching {
@@ -230,7 +244,7 @@ open class AuthRepository(
                     if (json == null || json.optString("access_token").isBlank()) {
                         throw TokenEndpointException("Token request failed: HTTP ${response.code} without a token")
                     }
-                    persistTokenResponse(json)
+                    tokensIn(json)
                 }
             }.onSuccess {
                 span.end()
@@ -256,21 +270,18 @@ open class AuthRepository(
         authService.dispose()
     }
 
-    private fun persistTokenResponse(tokenResponse: JSONObject) {
-        val expiry =
-            if (tokenResponse.has("expires_in")) {
-                System.currentTimeMillis() / 1000 + tokenResponse.getLong("expires_in")
-            } else {
-                null
-            }
-        val accessToken = tokenResponse.optString("access_token").ifBlank { return }
-        val refreshToken = tokenResponse.optString("refresh_token").ifBlank { tokenStore.refreshToken() }
-        tokenStore.saveTokens(
-            accessToken = accessToken,
-            refreshToken = refreshToken,
-            accessTokenExpiryEpochSeconds = expiry,
+    // The caller has checked that there is an access token.
+    private fun tokensIn(tokenResponse: JSONObject): TokenStore.Tokens =
+        TokenStore.Tokens(
+            accessToken = tokenResponse.getString("access_token"),
+            refreshToken = tokenResponse.optString("refresh_token").ifBlank { null },
+            accessTokenExpiryEpochSeconds =
+                if (tokenResponse.has("expires_in")) {
+                    System.currentTimeMillis() / 1000 + tokenResponse.getLong("expires_in")
+                } else {
+                    null
+                },
         )
-    }
 
     private companion object {
         const val TAG = "VNoteAuth"

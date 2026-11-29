@@ -31,6 +31,8 @@ class TokenStore(
             ).apply()
     }
 
+    fun save(tokens: Tokens) = saveTokens(tokens.accessToken, tokens.refreshToken, tokens.accessTokenExpiryEpochSeconds)
+
     fun accessToken(): String? = prefs.getString(KEY_ACCESS_TOKEN, null)
 
     fun refreshToken(): String? = prefs.getString(KEY_REFRESH_TOKEN, null)
@@ -59,6 +61,14 @@ class TokenStore(
             saveTokens(accessToken, snapshot.refreshToken, snapshot.accessTokenExpiryEpochSeconds)
         }
     }
+
+    // What a token request was given. A sign-in's are held outside the store
+    // until it is known whose they are (#671).
+    data class Tokens(
+        val accessToken: String,
+        val refreshToken: String?,
+        val accessTokenExpiryEpochSeconds: Long?,
+    )
 
     data class Snapshot(
         val accessToken: String?,
