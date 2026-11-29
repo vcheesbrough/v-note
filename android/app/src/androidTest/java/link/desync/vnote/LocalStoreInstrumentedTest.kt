@@ -2,6 +2,7 @@ package link.desync.vnote
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import link.desync.vnote.api.codec.encodeStroke
 import link.desync.vnote.auth.TokenStore
 import link.desync.vnote.ink.Paper
 import link.desync.vnote.model.MeProfile
@@ -100,6 +101,110 @@ class LocalStoreInstrumentedTest {
                 .batches.size,
         )
     }
+
+    /**
+     * #666: confirmed ink is stored packed, and read back as it was stored —
+     * pressure or none, in server order.
+     */
+    @Test
+    fun confirmedInkIsStoredPackedAndReadBackUnchanged() {
+        val first = Stroke(points = listOf(StrokePoint(1.25, 2.5, 0, pressure = 0.4627451002597809), StrokePoint(3.0, 4.0, 16)), id = "s1")
+        val second = stroke("s2")
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 2, clientBatchId = "batch_2", strokes = listOf(second)))
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 1, clientBatchId = "batch_1", strokes = listOf(first)))
+
+        val opened = store.ink.load(PAGE)
+
+        assertEquals(listOf(listOf(first), listOf(second)), opened.batches.map { it.strokes })
+        assertEquals("nothing stored as text", 0, batchesStoredAsText())
+    }
+
+    /**
+     * #666: ink an older version stored as JSON text opens as the same ink.
+     * The read does not wait for it to be packed — that is seconds for a full
+     * page, and the page is waiting to be drawn — but it is packed soon
+     * after, so the page pays for the parse once.
+     */
+    @Test
+    fun inkAnOlderVersionStoredAsTextIsReadAsItIsAndPackedAfterwards() {
+        val strokes = listOf(stroke("s1"), stroke("s2"))
+        store.db.execSQL(
+            "INSERT INTO confirmed_batches (page_id, client_batch_id, seq, strokes) VALUES (?, 'batch_old', 4, ?)",
+            arrayOf<Any>(PAGE, JSONArray(strokes.map(::encodeStroke)).toString()),
+        )
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 5, clientBatchId = "batch_new", strokes = listOf(stroke("s3"))))
+        assertEquals(1, batchesStoredAsText())
+
+        // Read inside a transaction, which holds the store's one writer: the
+        // packing cannot have happened by the time the read returns.
+        val opened =
+            store.transaction {
+                store.ink.load(PAGE).also { assertEquals("not packed by the read itself", 1, batchesStoredAsText()) }
+            }
+
+        assertEquals(listOf(strokes, listOf(stroke("s3"))), opened.batches.map { it.strokes })
+        assertTrue("packed afterwards", awaitUntil { batchesStoredAsText() == 0 })
+        assertEquals("and the same ink the next time", opened, store.ink.load(PAGE))
+    }
+
+    /**
+     * #666: packing a page's text ink never holds the store's writer for the
+     * whole page. It goes a few batches at a time, so an edit made meanwhile
+     * waits for one short transaction.
+     */
+    @Test
+    fun aFullPageOfTextInkIsPackedAFewBatchesAtATime() {
+        store.transaction { db ->
+            repeat(TEXT_BATCHES) { index ->
+                db.execSQL(
+                    "INSERT INTO confirmed_batches (page_id, client_batch_id, seq, strokes) VALUES (?, ?, ?, ?)",
+                    arrayOf<Any>(PAGE, "batch_$index", index + 1L, JSONArray(listOf(encodeStroke(stroke("s$index")))).toString()),
+                )
+            }
+        }
+        val writesBefore = store.changes.value
+
+        val opened = store.ink.load(PAGE)
+
+        assertTrue("all of it packed", awaitUntil { batchesStoredAsText() == 0 })
+        assertTrue("in more than one transaction", awaitUntil { store.changes.value - writesBefore > 1 })
+        assertEquals("and unchanged", opened, store.ink.load(PAGE))
+    }
+
+    /**
+     * #666: a session with no screen reads a page's books — its batches, what
+     * was erased, the cursor, the paper — and none of its ink.
+     */
+    @Test
+    fun aPageReadWithoutItsStrokesReadsNoInk() {
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 1, clientBatchId = "batch_1", strokes = listOf(stroke("s1"))))
+        store.ink.confirmBatch(PAGE, ConfirmedBatch(seq = 2, clientBatchId = "batch_2", strokes = listOf(stroke("s2"))))
+        store.ink.confirmTombstones(PAGE, "erase_1", listOf("s1"))
+        store.ink.confirmPaper(PAGE, Paper.RuledWide)
+        val readBefore = store.ink.strokesRead
+
+        val books = store.ink.load(PAGE, strokes = false)
+
+        assertEquals("no stroke read", readBefore, store.ink.strokesRead)
+        assertEquals(listOf("batch_1", "batch_2"), books.batches.map { it.clientBatchId })
+        assertTrue("and none returned", books.batches.all { it.strokes.isEmpty() })
+        assertEquals(store.ink.load(PAGE).copy(batches = books.batches), books)
+    }
+
+    private fun awaitUntil(condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + AWAIT_MS
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            Thread.sleep(25)
+        }
+        return condition()
+    }
+
+    private fun batchesStoredAsText(): Int =
+        store.db.rawQuery("SELECT COUNT(*) FROM confirmed_batches WHERE typeof(strokes) <> 'blob'", null).use { cursor ->
+            cursor.moveToFirst()
+            cursor.getInt(0)
+        }
 
     /**
      * #651, acceptance 5: an install the bug left with `rejected` outbox
@@ -314,24 +419,19 @@ class LocalStoreInstrumentedTest {
 
     /**
      * Acceptance 9: a different identity with changes owed warns first, with
-     * the count. Cancel changes nothing — the tokens from before the sign-in
-     * come back and every record stays; Delete and continue starts over.
+     * the count. Until the user decides every record stays; Delete and
+     * continue starts over. What happens to the tokens is the activity's, and
+     * is tested there (IdentitySwitchWhileSyncingInstrumentedTest, #671).
      */
     @Test
     fun aDifferentIdentityWithChangesOwedWarnsAndCancelChangesNothing() {
         store.identity.save(ME)
         store.outbox.enqueue(PAGE, Edit.Batch("batch_1", listOf(stroke("s1"))))
         store.outbox.enqueue(PAGE, Edit.Erase("erase_1", listOf("s0")))
-        tokenStore.saveTokens("mine", "my-refresh", 123L)
-        val before = tokenStore.snapshot()
-        tokenStore.saveTokens("theirs", "their-refresh", 456L)
 
         assertEquals(IdentityDecision.Warn(unsynced = 2), decideIdentity(store, OTHER))
 
-        // Cancel.
-        tokenStore.restore(before)
-        assertEquals("mine", tokenStore.accessToken())
-        assertEquals("my-refresh", tokenStore.refreshToken())
+        // Deciding changed nothing.
         assertEquals(ME.sub, store.identity.current()?.sub)
         assertEquals(2, store.outbox.read.unsyncedCount())
 
@@ -362,6 +462,10 @@ class LocalStoreInstrumentedTest {
 
     private companion object {
         const val PAGE = "page_store_test"
+        const val AWAIT_MS = 5_000L
+
+        // More than the store packs in one transaction.
+        const val TEXT_BATCHES = 250
         val ME = MeProfile(sub = "me", email = "me@example.com")
         val OTHER = MeProfile(sub = "someone-else", email = "else@example.com")
     }

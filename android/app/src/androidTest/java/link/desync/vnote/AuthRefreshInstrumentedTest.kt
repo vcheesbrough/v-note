@@ -86,4 +86,47 @@ class AuthRefreshInstrumentedTest {
         val second = server.takeRequest()
         assertEquals("Bearer fresh-access", second.headers["Authorization"])
     }
+
+    // #671: `/me` for a sign-in that is not stored yet. It carries that
+    // sign-in's token, never the stored one, and a refusal is final: the
+    // stored session — another identity's, possibly — is not refreshed for it.
+    @Test
+    fun askingWhoATokenBelongsToUsesOnlyThatToken() {
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(200)
+                .body("""{"sub":"user-2","email":"other@example.com"}""")
+                .addHeader("Content-Type", "application/json")
+                .build(),
+        )
+        server.enqueue(MockResponse(code = 401))
+        val refreshes =
+            java.util.concurrent.atomic
+                .AtomicInteger()
+        val authRepository =
+            object : AuthRepository(
+                InstrumentationRegistry.getInstrumentation().targetContext,
+                AuthConfig.fromBuildConfig(),
+                tokenStore,
+            ) {
+                override suspend fun refreshAccessTokenIfNeeded(force: Boolean): Boolean {
+                    refreshes.incrementAndGet()
+                    return true
+                }
+            }
+        val client = OkHttpApiClient(server.url("/").toString().removeSuffix("/"), tokenStore, authRepository)
+        apiClient = client
+
+        runBlocking {
+            assertEquals("user-2", client.fetchMe("signed-in-access").getOrNull()?.sub)
+            assertTrue("a refused token is a failed call", client.fetchMe("signed-in-access").isFailure)
+        }
+
+        assertEquals("Bearer signed-in-access", server.takeRequest().headers["Authorization"])
+        assertEquals("Bearer signed-in-access", server.takeRequest().headers["Authorization"])
+        assertEquals("one attempt, no retry", 2, server.requestCount)
+        assertEquals("the stored session is not refreshed", 0, refreshes.get())
+        assertEquals("stale-access", tokenStore.accessToken())
+    }
 }

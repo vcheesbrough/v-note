@@ -41,7 +41,12 @@ interface ApiClient : PageBinApi {
     // ("HTTP 502", or the transport error) for the menu to show.
     suspend fun checkHealth(): Result<Unit>
 
-    suspend fun fetchMe(): Result<MeProfile>
+    // Who is signed in: `/me` with the stored token, refreshed once if the
+    // server refuses it. Given an [accessToken], who *that* belongs to
+    // instead — a sign-in's token, which is not stored until it is known
+    // whose it is (#671), so nothing else can use it meanwhile. That is one
+    // attempt: a token that is not stored has nothing to be refreshed with.
+    suspend fun fetchMe(accessToken: String? = null): Result<MeProfile>
 
     suspend fun listPages(): Result<List<PageSummary>>
 

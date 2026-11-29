@@ -32,8 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import link.desync.vnote.api.ApiClient
+import link.desync.vnote.api.HttpStatusException
 import link.desync.vnote.api.OkHttpApiClient
 import link.desync.vnote.api.SessionExpiredException
 import link.desync.vnote.api.hostOf
@@ -55,6 +57,7 @@ import link.desync.vnote.model.MeProfile
 import link.desync.vnote.net.Endpoints
 import link.desync.vnote.net.NetworkWatcher
 import link.desync.vnote.store.LocalStore
+import link.desync.vnote.sync.Backoff
 import link.desync.vnote.sync.IdentityDecision
 import link.desync.vnote.sync.SyncEngine
 import link.desync.vnote.sync.SyncStatus
@@ -68,11 +71,13 @@ import link.desync.vnote.ui.theme.VNoteTheme
 
 class MainActivity : ComponentActivity() {
     companion object {
-        private const val AUTH_COMPLETED_ACTION = "link.desync.vnote.AUTH_COMPLETED"
+        // Internal so a test can deliver a completed sign-in as AppAuth does.
+        internal const val AUTH_COMPLETED_ACTION = "link.desync.vnote.AUTH_COMPLETED"
         private const val AUTH_CANCELED_ACTION = "link.desync.vnote.AUTH_CANCELED"
         private const val AUTH_COMPLETED_REQUEST_CODE = 100
         private const val AUTH_CANCELED_REQUEST_CODE = 101
         private const val TAG = "VNoteSession"
+        private const val HTTP_UNAUTHORIZED = 401
 
         @Volatile
         internal var apiClientFactory: ((TokenStore, AuthRepository) -> ApiClient)? = null
@@ -106,6 +111,13 @@ class MainActivity : ComponentActivity() {
     // A sign-in as a different identity, waiting on the user because this
     // device still holds another account's unsynced changes (#159).
     private var identitySwitch by mutableStateOf<IdentitySwitch?>(null)
+
+    // A completed sign-in whose tokens are not stored yet (#671): `/me` has
+    // not said whose they are. Kept so Retry asks again instead of sending
+    // the user back through the browser. It lives and dies with this
+    // activity instance, as the identity-switch dialog does: an activity
+    // that is recreated drops both, which is Cancel — nothing is stored.
+    private var unidentifiedSignIn: TokenStore.Tokens? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val normalizedAction = normalizedSamsungSpenAction(event.actionMasked)
@@ -308,11 +320,8 @@ class MainActivity : ComponentActivity() {
         }
 
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-            // The tokens before this sign-in, so backing out of an identity
-            // switch puts them back and changes nothing (#159).
-            val previousTokens = tokenStore.snapshot()
             authRepository.handleAuthorizationResponse(intent).fold(
-                onSuccess = { adoptSignIn(previousTokens) },
+                onSuccess = { tokens -> adoptSignIn(tokens) },
                 onFailure = { error ->
                     AppLog.w(TAG, "sign in failed", error)
                     if (sessionState.value !is SessionState.SignedIn) {
@@ -333,6 +342,7 @@ class MainActivity : ComponentActivity() {
         syncEngine.stop()
         library.clear()
         store.identity.markSignedOut()
+        unidentifiedSignIn = null
         authRepository.signOutLocal()
         syncStatus.requireSignIn()
         sessionState.value = SessionState.SignedOut
@@ -354,14 +364,20 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             sessionState.value = SessionState.Loading
+            // A sign-in whose `/me` failed: Retry asks again.
+            unidentifiedSignIn?.let { tokens ->
+                adoptSignIn(tokens)
+                return@launch
+            }
             if (!tokenStore.hasSession()) {
                 sessionState.value = SessionState.SignedOut
                 return@launch
             }
-            // Tokens and no stored identity: an install from before #159, or
-            // a sign-out followed by a sign-in. The server says who this is.
+            // Stored tokens and no identity in use: an install from before
+            // #159, or one whose sign-in was stored before `/me` answered
+            // (before #671). The server says who this is.
             apiClient.fetchMe().fold(
-                onSuccess = { profile -> adoptIdentity(profile, previousTokens = null) },
+                onSuccess = { profile -> adoptIdentity(profile, signedIn = null) },
                 onFailure = { error ->
                     // A failed `/me` never signs the user out (#651),
                     // whatever the failure: the stored tokens are kept, so
@@ -374,41 +390,88 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // A sign-in completed: who is it?
-    private suspend fun adoptSignIn(previousTokens: TokenStore.Snapshot) {
-        apiClient.fetchMe().fold(
-            onSuccess = { profile -> adoptIdentity(profile, previousTokens) },
-            onFailure = { error ->
-                AppLog.w(TAG, "profile check after sign in failed", error)
-                if (sessionState.value !is SessionState.SignedIn) {
-                    sessionState.value = SessionState.Error(error.message ?: "Session check failed")
-                }
-            },
-        )
+    // A sign-in completed: who is it? Asked with the sign-in's own token,
+    // which is not stored until [adoptIdentity] has decided (#671): until
+    // then everything that syncs carries on with the tokens of the identity
+    // the device holds, or with none, and never with these.
+    //
+    // A `/me` that fails does not cost the user the sign-in. Signed out,
+    // the error screen's Retry asks again ([reloadSession]). With the
+    // device's identity on screen there is no Retry, so `/me` is asked again
+    // on the [Backoff] schedule until it answers, like everything else that
+    // fails (#651); only the server refusing the token itself drops it.
+    private suspend fun adoptSignIn(tokens: TokenStore.Tokens) {
+        unidentifiedSignIn = tokens
+        val backoff = Backoff()
+        var asking = true
+        while (asking) {
+            val answer = apiClient.fetchMe(tokens.accessToken)
+            asking = stillHeld(tokens) && !signInSettled(tokens, answer)
+            if (asking) {
+                delay(backoff.next())
+                asking = stillHeld(tokens)
+            }
+        }
+    }
+
+    // False once the user signed out, or signed in again, while `/me` was
+    // out — and for an activity that has gone away, which is not to adopt
+    // anything: its sync and library are closed.
+    private fun stillHeld(tokens: TokenStore.Tokens): Boolean = !isDestroyed && unidentifiedSignIn === tokens
+
+    // What `/me` said about a sign-in. True when there is nothing more to
+    // ask: it was adopted, it is left to Retry, or its token was refused.
+    private fun signInSettled(
+        tokens: TokenStore.Tokens,
+        answer: Result<MeProfile>,
+    ): Boolean {
+        val profile = answer.getOrNull()
+        val error = answer.exceptionOrNull()
+        if (profile != null) {
+            unidentifiedSignIn = null
+            adoptIdentity(profile, tokens)
+            return true
+        }
+        AppLog.w(TAG, "profile check after sign in failed", error)
+        return when {
+            sessionState.value !is SessionState.SignedIn -> {
+                sessionState.value = SessionState.Error(error?.message ?: "Session check failed")
+                true
+            }
+            error is HttpStatusException && error.code == HTTP_UNAUTHORIZED -> {
+                unidentifiedSignIn = null
+                true
+            }
+            else -> false
+        }
     }
 
     // One identity per install (#159). The same identity carries on with
     // everything kept; a different one resets the install — silently when
     // nothing is owed to the server, after a warning when something is.
-    @androidx.annotation.VisibleForTesting
-    internal fun adoptIdentity(
+    //
+    // [signedIn] is the sign-in's tokens, stored here and only here (#671):
+    // for the same identity at once, for a different one only after the
+    // previous identity's sync has stopped and its data is gone. Null when
+    // the store already holds them.
+    private fun adoptIdentity(
         profile: MeProfile,
-        previousTokens: TokenStore.Snapshot?,
+        signedIn: TokenStore.Tokens?,
     ) {
         when (val decision = decideIdentity(store, profile)) {
             IdentityDecision.Continue -> {
+                signedIn?.let(tokenStore::save)
                 store.identity.save(profile)
                 enterSignedIn(profile)
             }
-            IdentityDecision.Reset -> switchIdentity(profile)
+            IdentityDecision.Reset -> switchIdentity(profile, signedIn)
             is IdentityDecision.Warn -> {
                 AppLog.w(TAG, "a different identity signed in with unsynced changes on the device: count=${decision.unsynced}")
-                // The new identity's tokens are already stored: nothing may
-                // sync with them against the old identity's data while the
-                // user decides. Cancel's reload starts everything again.
+                // Nothing syncs while the user decides, so the count shown
+                // stays true. Cancel's reload starts everything again.
                 syncEngine.stop()
                 library.clear()
-                identitySwitch = IdentitySwitch(profile, decision.unsynced, previousTokens)
+                identitySwitch = IdentitySwitch(profile, decision.unsynced, signedIn)
             }
         }
     }
@@ -434,21 +497,28 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun switchIdentity(profile: MeProfile) {
+    private fun switchIdentity(
+        profile: MeProfile,
+        signedIn: TokenStore.Tokens?,
+    ) {
         AppLog.i(TAG, "a different identity signed in; resetting the install")
         identitySwitch = null
         syncEngine.stop()
         library.clear()
         resetInstallFor(store, profile)
+        // Only now, with nothing of the previous identity left to sync.
+        signedIn?.let(tokenStore::save)
         enterSignedIn(profile)
     }
 
-    // Cancel changes nothing: the new sign-in is undone, its tokens replaced
-    // by the ones from before, and the previous account's data kept.
+    // Cancel changes nothing: the new sign-in's tokens were never stored and
+    // are dropped, so the previous account's tokens and data are as they
+    // were. Tokens the store already held when the identity was checked
+    // (`signedIn` null) are the new identity's, and are cleared.
     private fun cancelIdentitySwitch(switch: IdentitySwitch) {
         AppLog.i(TAG, "identity switch canceled; keeping the device's data")
         identitySwitch = null
-        switch.previousTokens?.let(tokenStore::restore) ?: authRepository.signOutLocal()
+        if (switch.signedIn == null) authRepository.signOutLocal()
         reloadSession()
     }
 
@@ -464,7 +534,7 @@ class MainActivity : ComponentActivity() {
             },
             confirmButton = {
                 TextButton(
-                    onClick = { switchIdentity(switch.profile) },
+                    onClick = { switchIdentity(switch.profile, switch.signedIn) },
                     modifier = Modifier.testTag("identity-switch-delete"),
                 ) { Text("Delete and continue") }
             },

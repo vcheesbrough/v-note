@@ -16,6 +16,7 @@ class TokenStore(
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
 
+    @Synchronized
     fun saveTokens(
         accessToken: String,
         refreshToken: String?,
@@ -31,6 +32,26 @@ class TokenStore(
             ).apply()
     }
 
+    @Synchronized
+    fun save(tokens: Tokens) = saveTokens(tokens.accessToken, tokens.refreshToken, tokens.accessTokenExpiryEpochSeconds)
+
+    // What a refresh made with [refreshToken] came to, applied only while
+    // the store still holds that refresh token (#671). A refresh is a round
+    // trip, and a sign-in — possibly as someone else — may have been stored
+    // while it was out: its answer is then about tokens that are no longer
+    // here, and must neither replace nor clear the ones that are. False when
+    // it was dropped. [tokens] null is the provider refusing the grant.
+    @Synchronized
+    fun settleRefresh(
+        refreshToken: String,
+        tokens: Tokens?,
+    ): Boolean {
+        if (refreshToken() != refreshToken) return false
+        // A provider that does not rotate the refresh token sends none.
+        if (tokens == null) clear() else save(tokens.copy(refreshToken = tokens.refreshToken ?: refreshToken))
+        return true
+    }
+
     fun accessToken(): String? = prefs.getString(KEY_ACCESS_TOKEN, null)
 
     fun refreshToken(): String? = prefs.getString(KEY_REFRESH_TOKEN, null)
@@ -40,28 +61,17 @@ class TokenStore(
         return if (value > 0L) value else null
     }
 
+    @Synchronized
     fun clear() {
         prefs.edit().clear().apply()
     }
 
     fun hasSession(): Boolean = !accessToken().isNullOrBlank()
 
-    // The tokens as they are, so a sign-in the user then backs out of — a
-    // different identity, with unsynced changes at stake (#159) — can be
-    // undone and change nothing.
-    fun snapshot(): Snapshot = Snapshot(accessToken(), refreshToken(), accessTokenExpiryEpochSeconds())
-
-    fun restore(snapshot: Snapshot) {
-        val accessToken = snapshot.accessToken
-        if (accessToken == null) {
-            clear()
-        } else {
-            saveTokens(accessToken, snapshot.refreshToken, snapshot.accessTokenExpiryEpochSeconds)
-        }
-    }
-
-    data class Snapshot(
-        val accessToken: String?,
+    // What a token request was given. A sign-in's are held outside the store
+    // until it is known whose they are (#671).
+    data class Tokens(
+        val accessToken: String,
         val refreshToken: String?,
         val accessTokenExpiryEpochSeconds: Long?,
     )
