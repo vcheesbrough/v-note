@@ -438,6 +438,15 @@ against the dev stack:
   back on (`… airplane-mode disable`): the outbox replays on its own and the icon goes. Kill the
   process while offline (`adb shell am force-stop link.desync.vnote.dev`) to check nothing
   accepted is lost.
+- **Tiles offline (#659).** The server is the only thumbnail renderer; the app keeps what it
+  fetched as files in `no_backup/thumbnails/` (`store/ThumbnailCache.kt`: one image per page, the
+  newest `source_seq` seen, 32 MB overall with the least recently shown evicted first; emptied
+  with the install when a different identity signs in). Open the library online, go offline and
+  force-stop: the tiles are drawn again from the device. Draw on a page offline and go back: its
+  tile keeps the old image and wears an *Edited · pending* marker, for as long as the outbox holds
+  an unacknowledged edit for that page. Back online the marker goes with the acknowledgement and
+  the server's new render replaces the image. The SPA has no counterpart: it has no outbox, so no
+  edit can be pending, and the browser's HTTP cache holds its images.
 - **Every failure is the same failure (#651).** Whatever stands between the app and the server,
   the app must do exactly what it does offline: no banner on the page, drawing and creating pages
   work, the top bar shows the cloud-with-a-line icon, its details name the host and the failure,

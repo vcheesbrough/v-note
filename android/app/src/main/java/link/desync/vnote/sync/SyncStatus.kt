@@ -59,6 +59,12 @@ class SyncStatus(
     var pendingCount by mutableStateOf(0)
         private set
 
+    // The pages with an edit made here the server has not acknowledged
+    // (#659): their thumbnails are behind their ink, since only the server
+    // renders one, and their tiles say so.
+    var pendingPages by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     var gonePages by mutableStateOf<List<GonePage>>(emptyList())
         private set
 
@@ -83,6 +89,11 @@ class SyncStatus(
     // Re-reads the counts after the store changed.
     fun refresh() {
         pendingCount = store.outbox.read.unsyncedCount()
+        val pending =
+            store.outbox.read
+                .pagesWithWork()
+                .toSet()
+        if (pending != pendingPages) pendingPages = pending
         lastSyncAt = store.identity.lastSyncAt()
         refreshGone()
     }

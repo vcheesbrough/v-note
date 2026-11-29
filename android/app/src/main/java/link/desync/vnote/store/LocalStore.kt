@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteOpenHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
+import java.util.UUID
 
 // The on-device copy of everything the app shows (#159): the library, every
 // page's confirmed ink, and the outbox of edits the server has not yet
@@ -31,6 +33,9 @@ class LocalStore internal constructor(
     val library = LibraryCache(this)
     val ink = InkCache(this)
     val outbox = SyncOutbox(this)
+
+    // The tiles' images (#659): files beside the database, not rows in it.
+    val thumbnails = ThumbnailCache(thumbnailDirectory(context.applicationContext, name))
 
     // Bumped after every committed write, so the sync status can recount what
     // is pending without polling.
@@ -60,6 +65,7 @@ class LocalStore internal constructor(
     // whole install starts over. Tokens are the caller's to clear.
     fun resetAll() {
         transaction { database -> TABLES.forEach { database.delete(it, null, null) } }
+        thumbnails.clear()
     }
 
     private class Helper(
@@ -119,6 +125,19 @@ class LocalStore internal constructor(
         internal fun inMemory(context: Context): LocalStore = LocalStore(context, null)
     }
 }
+
+// Never backed up or transferred, like the database (#159). A named store's
+// images are kept across restarts; an in-memory store's are its own, and the
+// system's to reclaim.
+private fun thumbnailDirectory(
+    context: Context,
+    name: String?,
+): File =
+    if (name != null) {
+        File(context.noBackupFilesDir, "thumbnails")
+    } else {
+        File(context.cacheDir, "thumbnails-${UUID.randomUUID()}")
+    }
 
 internal const val META = "meta"
 internal const val PAGES = "pages"

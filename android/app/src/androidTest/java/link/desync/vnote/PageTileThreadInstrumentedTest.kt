@@ -7,25 +7,22 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.withContext
-import link.desync.vnote.api.ApiClient
-import link.desync.vnote.api.LibraryEventListener
-import link.desync.vnote.api.PageEventListener
-import link.desync.vnote.api.PageSocket
-import link.desync.vnote.ink.Paper
+import link.desync.vnote.library.PageThumbnails
 import link.desync.vnote.library.PageTile
-import link.desync.vnote.model.MeProfile
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.model.ThumbnailMetadata
-import okhttp3.WebSocket
+import link.desync.vnote.store.ThumbnailCache
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -62,8 +59,9 @@ class PageTileThreadInstrumentedTest {
 
         composeRule.setContent {
             PageTile(
-                apiClient = IoThumbnailClient(fetches),
+                thumbnails = ioThumbnails(),
                 page = page,
+                editPending = false,
                 thumbnailUnavailable = false,
                 onOpen = {},
                 onDelete = {},
@@ -82,63 +80,37 @@ class PageTileThreadInstrumentedTest {
         check(fetches.get() == 1) { "expected one thumbnail fetch, saw ${fetches.get()}" }
     }
 
-    // Serves a solid red PNG from an IO thread, as OkHttpApiClient does.
-    private class IoThumbnailClient(
-        private val fetches: AtomicInteger,
-    ) : ApiClient {
-        override val baseUrl: String = "http://127.0.0.1"
-
-        override suspend fun fetchThumbnail(url: String): Result<ByteArray> =
-            withContext(Dispatchers.IO) {
-                fetches.incrementAndGet()
-                Result.success(redPng())
-            }
-
-        override suspend fun checkHealth(): Result<Unit> = unused()
-
-        override suspend fun fetchMe(): Result<MeProfile> = unused()
-
-        override suspend fun listPages(): Result<List<PageSummary>> = unused()
-
-        override suspend fun createPage(
-            title: String?,
-            paper: Paper,
-            id: String?,
-        ): Result<PageSummary> = unused()
-
-        override suspend fun deletePage(pageId: String): Result<Unit> = unused()
-
-        override suspend fun listBin(): Result<List<PageSummary>> = unused()
-
-        override suspend fun restorePage(pageId: String): Result<PageSummary> = unused()
-
-        override suspend fun deletePagePermanently(pageId: String): Result<Unit> = unused()
-
-        override suspend fun emptyBin(pageIds: List<String>): Result<List<String>> = unused()
-
-        override fun openLibrarySocket(listener: LibraryEventListener): WebSocket? = unused()
-
-        override fun openPageSocket(
-            pageId: String,
-            listener: PageEventListener,
-        ): PageSocket? = unused()
-
-        override fun shutdown() = Unit
-
-        private fun unused(): Nothing = throw UnsupportedOperationException("not used by a page tile")
-
-        private fun redPng(): ByteArray {
-            val bitmap = Bitmap.createBitmap(THUMBNAIL_SIZE, THUMBNAIL_SIZE, Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(android.graphics.Color.RED)
-            return ByteArrayOutputStream().use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                out.toByteArray()
-            }
-        }
+    // Serves a solid red PNG from an IO thread, as OkHttpApiClient does, into
+    // a cache of this test's own that starts empty.
+    private fun ioThumbnails(): PageThumbnails {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val cache = ThumbnailCache(File(context.cacheDir, "page-tile-thread-test"))
+        cache.clear()
+        return PageThumbnails(
+            fetch = {
+                withContext(Dispatchers.IO) {
+                    fetches.incrementAndGet()
+                    Result.success(solidPng(android.graphics.Color.RED))
+                }
+            },
+            cache = cache,
+        )
     }
 
     private companion object {
         const val PAGE_ID = "page_thumb"
-        const val THUMBNAIL_SIZE = 32
     }
 }
+
+/** A solid [color] PNG the size of the server's thumbnails. */
+internal fun solidPng(color: Int): ByteArray {
+    val bitmap = Bitmap.createBitmap(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, Bitmap.Config.ARGB_8888)
+    bitmap.eraseColor(color)
+    return ByteArrayOutputStream().use { out ->
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        out.toByteArray()
+    }
+}
+
+private const val THUMBNAIL_WIDTH = 240
+private const val THUMBNAIL_HEIGHT = 160
