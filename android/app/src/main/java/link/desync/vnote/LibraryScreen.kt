@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import link.desync.vnote.api.ApiClient
+import link.desync.vnote.library.PageThumbnails
 import link.desync.vnote.library.PageTile
 import link.desync.vnote.library.ServerHealthMonitor
 import link.desync.vnote.library.ServerHealthProbe
@@ -54,7 +54,7 @@ import link.desync.vnote.ui.displayTitle
 
 @Composable
 internal fun AppScreen(
-    apiClient: ApiClient,
+    thumbnails: PageThumbnails,
     healthProbe: ServerHealthProbe,
     sessionState: SessionState,
     onSignIn: () -> Unit,
@@ -83,7 +83,8 @@ internal fun AppScreen(
     val health = rememberServerHealth(healthProbe)
     val healthState by health.state.collectAsState()
     // What the offline icon knows, so the menu never contradicts it (#657).
-    val offline = LocalSyncUi.current?.status?.problem
+    val syncStatus = LocalSyncUi.current?.status
+    val offline = syncStatus?.problem
 
     Column(modifier = Modifier.fillMaxSize()) {
         LibraryTopBar(
@@ -96,9 +97,10 @@ internal fun AppScreen(
             onOpenBin = onOpenBin,
         )
         LibraryBody(
-            apiClient = apiClient,
+            thumbnails = thumbnails,
             sessionState = sessionState,
             pages = pages,
+            pendingPages = syncStatus?.pendingPages.orEmpty(),
             libraryError = libraryError,
             onReload = onReload,
             onOpenPage = onOpenPage,
@@ -221,9 +223,10 @@ private fun MenuNote(
 
 @Composable
 private fun LibraryBody(
-    apiClient: ApiClient,
+    thumbnails: PageThumbnails,
     sessionState: SessionState,
     pages: List<PageSummary>,
+    pendingPages: Set<String>,
     libraryError: String?,
     onReload: () -> Unit,
     onOpenPage: (PageSummary) -> Unit,
@@ -261,8 +264,9 @@ private fun LibraryBody(
                     )
                 } else {
                     PageGrid(
-                        apiClient = apiClient,
+                        thumbnails = thumbnails,
                         pages = pages,
+                        pendingPages = pendingPages,
                         thumbnailUnavailable = libraryError != null,
                         onOpenPage = onOpenPage,
                         onRequestDelete = onRequestDelete,
@@ -275,8 +279,9 @@ private fun LibraryBody(
 
 @Composable
 private fun PageGrid(
-    apiClient: ApiClient,
+    thumbnails: PageThumbnails,
     pages: List<PageSummary>,
+    pendingPages: Set<String>,
     thumbnailUnavailable: Boolean,
     onOpenPage: (PageSummary) -> Unit,
     onRequestDelete: (PageSummary) -> Unit,
@@ -290,8 +295,9 @@ private fun PageGrid(
     ) {
         items(pages, key = { it.id }) { page ->
             PageTile(
-                apiClient = apiClient,
+                thumbnails = thumbnails,
                 page = page,
+                editPending = page.id in pendingPages,
                 thumbnailUnavailable = thumbnailUnavailable,
                 onOpen = { onOpenPage(page) },
                 onDelete = { onRequestDelete(page) },
