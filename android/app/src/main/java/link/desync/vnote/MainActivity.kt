@@ -32,8 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import link.desync.vnote.api.ApiClient
+import link.desync.vnote.api.HttpStatusException
 import link.desync.vnote.api.OkHttpApiClient
 import link.desync.vnote.api.SessionExpiredException
 import link.desync.vnote.api.hostOf
@@ -54,6 +56,7 @@ import link.desync.vnote.model.MeProfile
 import link.desync.vnote.net.Endpoints
 import link.desync.vnote.net.NetworkWatcher
 import link.desync.vnote.store.LocalStore
+import link.desync.vnote.sync.Backoff
 import link.desync.vnote.sync.IdentityDecision
 import link.desync.vnote.sync.SyncEngine
 import link.desync.vnote.sync.SyncStatus
@@ -73,6 +76,7 @@ class MainActivity : ComponentActivity() {
         private const val AUTH_COMPLETED_REQUEST_CODE = 100
         private const val AUTH_CANCELED_REQUEST_CODE = 101
         private const val TAG = "VNoteSession"
+        private const val HTTP_UNAUTHORIZED = 401
 
         @Volatile
         internal var apiClientFactory: ((TokenStore, AuthRepository) -> ApiClient)? = null
@@ -106,7 +110,9 @@ class MainActivity : ComponentActivity() {
 
     // A completed sign-in whose tokens are not stored yet (#671): `/me` has
     // not said whose they are. Kept so Retry asks again instead of sending
-    // the user back through the browser.
+    // the user back through the browser. It lives and dies with this
+    // activity instance, as the identity-switch dialog does: an activity
+    // that is recreated drops both, which is Cancel — nothing is stored.
     private var unidentifiedSignIn: TokenStore.Tokens? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -384,28 +390,56 @@ class MainActivity : ComponentActivity() {
     // which is not stored until [adoptIdentity] has decided (#671): until
     // then everything that syncs carries on with the tokens of the identity
     // the device holds, or with none, and never with these.
+    //
+    // A `/me` that fails does not cost the user the sign-in. Signed out,
+    // the error screen's Retry asks again ([reloadSession]). With the
+    // device's identity on screen there is no Retry, so `/me` is asked again
+    // on the [Backoff] schedule until it answers, like everything else that
+    // fails (#651); only the server refusing the token itself drops it.
     private suspend fun adoptSignIn(tokens: TokenStore.Tokens) {
         unidentifiedSignIn = tokens
-        val answer = apiClient.fetchMe(tokens.accessToken)
-        // Signed out, or signed in again, while `/me` was out: not this one's.
-        if (unidentifiedSignIn !== tokens) return
-        answer.fold(
-            onSuccess = { profile ->
+        val backoff = Backoff()
+        var asking = true
+        while (asking) {
+            val answer = apiClient.fetchMe(tokens.accessToken)
+            asking = stillHeld(tokens) && !signInSettled(tokens, answer)
+            if (asking) {
+                delay(backoff.next())
+                asking = stillHeld(tokens)
+            }
+        }
+    }
+
+    // False once the user signed out, or signed in again, while `/me` was
+    // out — and for an activity that has gone away, which is not to adopt
+    // anything: its sync and library are closed.
+    private fun stillHeld(tokens: TokenStore.Tokens): Boolean = !isDestroyed && unidentifiedSignIn === tokens
+
+    // What `/me` said about a sign-in. True when there is nothing more to
+    // ask: it was adopted, it is left to Retry, or its token was refused.
+    private fun signInSettled(
+        tokens: TokenStore.Tokens,
+        answer: Result<MeProfile>,
+    ): Boolean {
+        val profile = answer.getOrNull()
+        val error = answer.exceptionOrNull()
+        if (profile != null) {
+            unidentifiedSignIn = null
+            adoptIdentity(profile, tokens)
+            return true
+        }
+        AppLog.w(TAG, "profile check after sign in failed", error)
+        return when {
+            sessionState.value !is SessionState.SignedIn -> {
+                sessionState.value = SessionState.Error(error?.message ?: "Session check failed")
+                true
+            }
+            error is HttpStatusException && error.code == HTTP_UNAUTHORIZED -> {
                 unidentifiedSignIn = null
-                adoptIdentity(profile, tokens)
-            },
-            onFailure = { error ->
-                AppLog.w(TAG, "profile check after sign in failed", error)
-                if (sessionState.value is SessionState.SignedIn) {
-                    // The device's identity carries on as it was, with sync
-                    // still paused for a sign-in: there is no Retry to ask
-                    // again from, so the sign-in is dropped.
-                    unidentifiedSignIn = null
-                } else {
-                    sessionState.value = SessionState.Error(error.message ?: "Session check failed")
-                }
-            },
-        )
+                true
+            }
+            else -> false
+        }
     }
 
     // One identity per install (#159). The same identity carries on with

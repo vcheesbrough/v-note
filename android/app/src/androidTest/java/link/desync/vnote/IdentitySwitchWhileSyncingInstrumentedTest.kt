@@ -1,6 +1,5 @@
 package link.desync.vnote
 
-import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -21,10 +20,6 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
-import net.openid.appauth.AuthorizationRequest
-import net.openid.appauth.AuthorizationResponse
-import net.openid.appauth.AuthorizationServiceConfiguration
-import net.openid.appauth.ResponseTypeValues
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
@@ -75,6 +70,8 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
 
     // When `/me` was first asked with the sign-in's token, or 0 before that.
     private val meAskedAt = AtomicLong()
+    private val meAsks = AtomicInteger()
+    private val tokenRequests = AtomicInteger()
 
     // Everything but `/me` that carried the sign-in's token, and when.
     private val usesOfTheNewToken = ConcurrentLinkedQueue<Pair<String, Long>>()
@@ -170,22 +167,67 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
         )
     }
 
-    // `/me` fails after the sign-in: nobody knows whose the tokens are, so
-    // they are dropped, and the device's identity syncs on as it was.
+    // `/me` fails after the sign-in. Nobody knows whose the tokens are yet,
+    // so the device's identity syncs on as it was, with its own — and the
+    // sign-in is not lost: `/me` is asked again until it answers, with no
+    // second trip through the browser.
     @Test
-    fun aSignInThatCannotBeIdentifiedLeavesTheDeviceAsItWas() {
+    fun aSignInThatCannotBeIdentifiedYetIsAskedAgainWhileTheDeviceCarriesOn() {
         awaitSyncing()
 
         completeSignIn(null)
 
         composeRule.waitUntil(timeoutMillis = 10_000) { meAskedAt.get() != 0L }
-        SystemClock.sleep(ME_DELAY_MILLIS)
-        val upgradesAfterTheFailure = pageUpgrades.get()
-        composeRule.waitUntil(timeoutMillis = 20_000) { pageUpgrades.get() > upgradesAfterTheFailure }
-        assertEquals(OLD_TOKEN, tokenStore.accessToken())
+        SystemClock.sleep(ME_DELAY_MILLIS + SETTLE_MILLIS)
+        assertEquals("the device's own tokens are untouched", OLD_TOKEN, tokenStore.accessToken())
         assertEquals("old-refresh", tokenStore.refreshToken())
         assertEquals(PREVIOUS.sub, store.identity.current()?.sub)
-        assertEquals("the sign-in's token was never used", emptyList<String>(), usedTheNewToken())
+        assertEquals("the sign-in's token was not used", emptyList<String>(), usedTheNewToken())
+
+        // The server is back. Any answer it now gives was asked for no
+        // earlier than this, and comes no sooner than its delay.
+        val identifiedNoSoonerThan = SystemClock.elapsedRealtime() + ME_DELAY_MILLIS
+        signsInAs = PREVIOUS
+
+        composeRule.waitUntil(timeoutMillis = 30_000) { tokenStore.accessToken() == NEW_TOKEN }
+        assertEquals("new-refresh", tokenStore.refreshToken())
+        assertTrue("/me was asked again", meAsks.get() >= 2)
+        assertEquals("the code was exchanged once: no second sign-in", 1, tokenRequests.get())
+        composeRule.waitUntil(timeoutMillis = 20_000) { usedTheNewToken().contains(PAGE_CHANNEL) }
+        assertEquals(
+            "nothing used the sign-in's token before /me answered",
+            emptyList<String>(),
+            usesOfTheNewToken.filter { (_, at) -> at < identifiedNoSoonerThan }.map { it.first },
+        )
+    }
+
+    // Delete and continue after a real sign-in: the new identity's tokens
+    // are stored only once the previous identity's data is gone, so they
+    // never reach its page.
+    @Test
+    fun deleteAndContinueStoresTheNewIdentitysTokensOnlyAfterTheReset() {
+        awaitSyncing()
+        completeSignIn(NEXT)
+        awaitTag("identity-switch-dialog")
+        assertEquals(emptyList<String>(), usedTheNewToken())
+
+        val confirmedAt = SystemClock.elapsedRealtime()
+        composeRule.onNodeWithTag("identity-switch-delete").performClick()
+
+        // The tokens are the last thing the takeover stores.
+        composeRule.waitUntil(timeoutMillis = 10_000) { tokenStore.accessToken() == NEW_TOKEN }
+        assertEquals("new-refresh", tokenStore.refreshToken())
+        assertEquals(NEXT.sub, store.identity.current()?.sub)
+        assertEquals("the previous identity's changes are gone", 0, store.outbox.read.unsyncedCount())
+        awaitTag("create-page-button")
+        // The new identity's library loads with its token: sync is running.
+        composeRule.waitUntil(timeoutMillis = 10_000) { usedTheNewToken().contains("/api/pages") }
+        assertEquals(
+            "nothing used the new token before the user confirmed",
+            emptyList<String>(),
+            usesOfTheNewToken.filter { (_, at) -> at < confirmedAt }.map { it.first },
+        )
+        assertTrue("the previous identity's page never saw the new token", PAGE_CHANNEL !in usedTheNewToken())
     }
 
     // Signed in from the device, with the owed page being retried.
@@ -193,36 +235,11 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
         composeRule.waitUntil(timeoutMillis = 10_000) { pageUpgrades.get() >= 1 }
     }
 
-    // A browser sign-in as [profile] completes: the redirect AppAuth hands
-    // the activity, carrying a code for the token endpoint.
+    // A browser sign-in as [profile] completes; null and `/me` fails.
     private fun completeSignIn(profile: MeProfile?) {
         signsInAs = profile
-        val provider =
-            AuthorizationServiceConfiguration(
-                Uri.parse("https://auth.example.test/authorize"),
-                Uri.parse(server.url("/token").toString()),
-            )
-        val request =
-            AuthorizationRequest
-                .Builder(provider, "v-note-dev", ResponseTypeValues.CODE, Uri.parse("https://v-notes-dev.desync.link/auth/mobile/callback"))
-                .build()
-        val completed =
-            AuthorizationResponse
-                .Builder(request)
-                .setState(request.state)
-                .setAuthorizationCode("auth-code")
-                .build()
-                .toIntent()
-                .setAction(MainActivity.AUTH_COMPLETED_ACTION)
-        composeRule.runOnUiThread {
-            val activity = composeRule.activity
-            val launchedWith = activity.intent
-            InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(activity, completed)
-            // The activity keeps the redirect as its intent, and the test
-            // rule only follows an activity that still has the intent it was
-            // launched with: without this it never sees the activity close.
-            activity.intent = launchedWith
-        }
+        val tokenEndpoint = server.url("/token").toString()
+        composeRule.runOnUiThread { composeRule.activity.completeSignIn(tokenEndpoint) }
     }
 
     private fun usedTheNewToken(): List<String> = usesOfTheNewToken.map { it.first }
@@ -240,14 +257,21 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
                 val withTheNewToken = request.headers["Authorization"] == "Bearer $NEW_TOKEN"
                 if (withTheNewToken && path == "/api/me") {
                     meAskedAt.compareAndSet(0L, SystemClock.elapsedRealtime())
+                    meAsks.incrementAndGet()
                     return whoSignedIn()
                 }
                 if (withTheNewToken) usesOfTheNewToken += path to SystemClock.elapsedRealtime()
                 return when (path) {
-                    "/token" ->
+                    "/token" -> {
+                        tokenRequests.incrementAndGet()
                         json("""{"access_token":"$NEW_TOKEN","refresh_token":"new-refresh","expires_in":3600}""")
+                    }
                     "/api/me" -> json("""{"sub":"${PREVIOUS.sub}","email":"${PREVIOUS.email}"}""")
-                    "/api/pages" -> json(JSONObject().put("pages", JSONArray().put(pageJson())).toString())
+                    // The page is the previous identity's: another's library is empty.
+                    "/api/pages" -> {
+                        val pages = if (withTheNewToken && signsInAs != PREVIOUS) JSONArray() else JSONArray().put(pageJson())
+                        json(JSONObject().put("pages", pages).toString())
+                    }
                     "/api/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
                     PAGE_CHANNEL -> {
                         pageUpgrades.incrementAndGet()
@@ -309,6 +333,9 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
         // Longer than the page's first two backoff steps, so the device's
         // own sync retries while `/me` is out.
         const val ME_DELAY_MILLIS = 4_000L
+
+        // For a late answer to be acted on.
+        const val SETTLE_MILLIS = 1_000L
         val PREVIOUS = MeProfile(sub = "previous-user", email = "previous@example.com")
         val NEXT = MeProfile(sub = "next-user", email = "next@example.com")
         val PAGE =

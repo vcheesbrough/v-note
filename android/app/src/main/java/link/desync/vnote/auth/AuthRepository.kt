@@ -175,22 +175,24 @@ open class AuthRepository(
                 .setGrantType("refresh_token")
                 .setRefreshToken(refreshToken)
                 .build()
-        var result = refreshTokens(request)
+        var result = refreshTokens(request, refreshToken)
         // A response lost on the way back (a dropped connection, a timeout)
         // may still have been acted on. Retry once with the same refresh
         // token: the provider only replaces it in its last week (#159's
         // `refresh_token_threshold`), so the old one almost always still works.
         if (result.exceptionOrNull() is IOException) {
             AppLog.i(TAG, "token refresh response lost; retrying once with the same refresh token")
-            result = refreshTokens(request)
+            result = refreshTokens(request, refreshToken)
         }
         return result.fold(
             onSuccess = { RefreshOutcome.Refreshed },
             onFailure = { failure ->
                 if (failure is TokenRefusedException) {
                     AppLog.w(TAG, "refresh token refused; the session has ended")
-                    tokenStore.clear()
-                    RefreshOutcome.Refused
+                    // Only the session that was refused ends: one stored
+                    // since is not this refresh's to clear (#671), and is
+                    // not refused.
+                    if (tokenStore.settleRefresh(refreshToken, tokens = null)) RefreshOutcome.Refused else RefreshOutcome.Unavailable
                 } else {
                     RefreshOutcome.Unavailable
                 }
@@ -198,11 +200,18 @@ open class AuthRepository(
         )
     }
 
-    // One refresh round trip, stored when it succeeds. A provider that does
-    // not rotate the refresh token leaves the stored one in place.
-    private suspend fun refreshTokens(request: TokenRequest): Result<Unit> =
-        performTokenRequest(request, "auth.token_refresh").map { tokens ->
-            tokenStore.save(tokens.copy(refreshToken = tokens.refreshToken ?: tokenStore.refreshToken()))
+    // One refresh round trip with [refreshToken], stored when it succeeds —
+    // unless other tokens were stored while it was out (#671): they are a
+    // newer sign-in's, and this answer is the previous session's.
+    private suspend fun refreshTokens(
+        request: TokenRequest,
+        refreshToken: String,
+    ): Result<Unit> =
+        performTokenRequest(request, "auth.token_refresh").mapCatching { tokens ->
+            if (!tokenStore.settleRefresh(refreshToken, tokens)) {
+                AppLog.i(TAG, "token refresh dropped: other tokens were stored while it was out")
+                throw TokenEndpointException("Token refresh superseded by a newer sign-in")
+            }
         }
 
     // One token-endpoint round trip, as a span named [spanName] (#406),
