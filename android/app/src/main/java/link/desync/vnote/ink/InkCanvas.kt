@@ -18,8 +18,10 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.input.motionprediction.MotionEventPredictor
 import androidx.tracing.trace
 import link.desync.vnote.model.Stroke
 import link.desync.vnote.model.StrokeStyle
@@ -55,6 +57,8 @@ internal fun InkCanvas(
     // and ink from [CanvasInputs], refreshed after every composition.
     val input = remember { CanvasInputController(scope) }
     val eraserRadiusPx = with(LocalDensity.current) { 12.dp.toPx() }
+    val view = LocalView.current
+    val predictor = remember(view) { MotionEventPredictor.newInstance(view) }
     SideEffect {
         input.inputs.selectedTool = selectedTool
         input.inputs.drawingStyle = drawingStyle
@@ -62,6 +66,8 @@ internal fun InkCanvas(
         input.inputs.eraserRadiusPx = eraserRadiusPx
         input.inputs.onStrokeFinished = onStrokeFinished
         input.inputs.onStrokesErased = onStrokesErased
+        input.inputs.requestUnbufferedDispatch = view::requestUnbufferedDispatch
+        input.inputs.predictor = predictor
     }
     DisposableEffect(Unit) {
         onDispose { input.dispose() }
@@ -123,6 +129,11 @@ private fun CommittedInkLayer(
 
 // The stroke under the nib, plus the eraser cursor — everything that
 // changes between frames of a single gesture.
+//
+// The stroke is extended frame by frame, not rebuilt (#318): a frame costs the
+// same at the end of a long stroke as at its start, and draws exactly what
+// the committed layer will once the pen lifts. The predicted points ride on
+// its tail for this frame only.
 @Composable
 private fun LiveInkLayer(
     input: CanvasInputController,
@@ -130,6 +141,7 @@ private fun LiveInkLayer(
     eraserRadiusPx: Float,
 ) {
     val stylus = input.stylus
+    val liveGeometry = remember { LiveInkGeometry() }
     Canvas(modifier = Modifier.fillMaxSize()) {
         trace("v-note:ink-live") {
             val viewport = input.viewport
@@ -137,9 +149,9 @@ private fun LiveInkLayer(
                 translate(viewport.offset.x, viewport.offset.y)
                 scale(viewport.scale, viewport.scale, pivot = Offset.Zero)
             }) {
-                if (stylus.liveStroke.isNotEmpty()) {
-                    val liveStyle = stylus.liveStyle ?: drawingStyle
-                    drawInk(stylus.liveStroke, liveStyle, parseColor(liveStyle.parameters.color))
+                val liveStyle = stylus.liveStyle ?: drawingStyle
+                liveGeometry.geometry(stylus.liveStroke, liveStyle, stylus.livePrediction)?.let {
+                    drawInkGeometry(it, parseColor(liveStyle.parameters.color))
                 }
                 val eraserCursor =
                     stylus.liveEraserPath.lastOrNull() ?: input.hoverEraserPoint.takeIf { input.hoverShowsEraser }

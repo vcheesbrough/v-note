@@ -56,17 +56,13 @@ internal fun buildInkGeometry(
     // A tap/dot commits (near-)coincident points; the ribbon would collapse to a
     // zero-area sliver and vanish. If the stroke's extent is smaller than its own
     // nib, render a dot at the largest pressure width.
-    val minX = points.minOf { it.x }
-    val maxX = points.maxOf { it.x }
-    val minY = points.minOf { it.y }
-    val maxY = points.maxOf { it.y }
-    val maxWidth = points.maxOf { style.renderedWidth(it.pressure) }
-    if (maxOf(maxX - minX, maxY - minY) < maxWidth) {
-        return InkGeometry.Dot(
-            center = Offset(((minX + maxX) / 2.0).toFloat(), ((minY + maxY) / 2.0).toFloat()),
-            radius = (maxWidth / 2.0).toFloat(),
-        )
-    }
+    smallStrokeDot(
+        minX = points.minOf { it.x },
+        maxX = points.maxOf { it.x },
+        minY = points.minOf { it.y },
+        maxY = points.maxOf { it.y },
+        maxWidth = points.maxOf { style.renderedWidth(it.pressure) },
+    )?.let { return it }
     // Pressure-varying ink: one filled variable-width ribbon, drawn in a
     // single call. Per-segment stroking was O(points) draw calls per stroke,
     // re-run for every committed stroke every frame — the source of the
@@ -89,13 +85,65 @@ internal fun DrawScope.drawInkGeometry(
     }
 }
 
-/** Build and draw in one step. For ink that is not worth caching. */
-internal fun DrawScope.drawInk(
-    points: List<StrokePoint>,
+/**
+ * The dot a stroke draws as when its extent is smaller than its own nib, or
+ * null when it is long enough for a ribbon. Shared by committed and live ink
+ * (see [LiveInkGeometry]) so the two make the same call on the same points.
+ */
+internal fun smallStrokeDot(
+    minX: Double,
+    maxX: Double,
+    minY: Double,
+    maxY: Double,
+    maxWidth: Double,
+): InkGeometry.Dot? =
+    if (maxOf(maxX - minX, maxY - minY) < maxWidth) {
+        InkGeometry.Dot(
+            center = Offset(((minX + maxX) / 2.0).toFloat(), ((minY + maxY) / 2.0).toFloat()),
+            radius = (maxWidth / 2.0).toFloat(),
+        )
+    } else {
+        null
+    }
+
+/** The nib radius a point is drawn at. */
+internal fun ribbonRadius(
+    point: StrokePoint,
     style: StrokeStyle,
-    color: Color,
-) {
-    buildInkGeometry(points, style)?.let { drawInkGeometry(it, color) }
+): Float = (style.renderedWidth(point.pressure) / 2.0).toFloat()
+
+/**
+ * Where a ribbon's outline goes. A Compose [Path] in the app; a recorder in the
+ * JVM tests, which cannot allocate an `android.graphics.Path`.
+ */
+internal interface RibbonSink {
+    fun moveTo(
+        x: Float,
+        y: Float,
+    )
+
+    fun lineTo(
+        x: Float,
+        y: Float,
+    )
+
+    fun close()
+}
+
+internal class PathRibbonSink(
+    private val path: Path,
+) : RibbonSink {
+    override fun moveTo(
+        x: Float,
+        y: Float,
+    ) = path.moveTo(x, y)
+
+    override fun lineTo(
+        x: Float,
+        y: Float,
+    ) = path.lineTo(x, y)
+
+    override fun close() = path.close()
 }
 
 // One filled polygon approximating a variable-width stroke: walk the left offset
@@ -109,13 +157,32 @@ private fun buildPressureRibbon(
     val n = points.size
     val px = FloatArray(n) { points[it].x.toFloat() }
     val py = FloatArray(n) { points[it].y.toFloat() }
-    val radius = FloatArray(n) { (style.renderedWidth(points[it].pressure) / 2.0).toFloat() }
-
-    // Left-side unit normal per vertex, averaged from the incident segments so
-    // the offset edges meet smoothly at joins.
+    val radius = FloatArray(n) { ribbonRadius(points[it], style) }
     val nx = FloatArray(n)
     val ny = FloatArray(n)
-    for (i in 0 until n) {
+    ribbonNormals(px, py, n, 0, n - 1, nx, ny)
+    val path = Path()
+    ribbonContour(px, py, radius, nx, ny, 0, n - 1, PathRibbonSink(path))
+    return path
+}
+
+/**
+ * Left-side unit normal of each vertex in [from]..[to] of a polyline of [n]
+ * vertices, averaged from its incident segments so the offset edges meet
+ * smoothly at joins. A vertex's normal depends on its neighbours only: once the
+ * vertex after it exists, it is final.
+ */
+@Suppress("LongParameterList")
+internal fun ribbonNormals(
+    px: FloatArray,
+    py: FloatArray,
+    n: Int,
+    from: Int,
+    to: Int,
+    nx: FloatArray,
+    ny: FloatArray,
+) {
+    for (i in from..to) {
         var ax = 0f
         var ay = 0f
         if (i > 0) {
@@ -145,17 +212,34 @@ private fun buildPressureRibbon(
             ny[i] = 1f
         }
     }
+}
 
-    val path = Path()
-    path.moveTo(px[0] + nx[0] * radius[0], py[0] + ny[0] * radius[0])
-    for (i in 1 until n) {
-        path.lineTo(px[i] + nx[i] * radius[i], py[i] + ny[i] * radius[i])
+/**
+ * The closed outline of vertices [from]..[to]: left offsets forward, right
+ * offsets back. The whole stroke is one such contour. Consecutive ranges that
+ * share an end vertex trace that shared edge in opposite directions, so filled
+ * NonZero in **one** path their winding numbers add up to exactly the single
+ * contour's — the live stroke relies on this to match its committed rendering.
+ */
+@Suppress("LongParameterList")
+internal fun ribbonContour(
+    px: FloatArray,
+    py: FloatArray,
+    radius: FloatArray,
+    nx: FloatArray,
+    ny: FloatArray,
+    from: Int,
+    to: Int,
+    sink: RibbonSink,
+) {
+    sink.moveTo(px[from] + nx[from] * radius[from], py[from] + ny[from] * radius[from])
+    for (i in from + 1..to) {
+        sink.lineTo(px[i] + nx[i] * radius[i], py[i] + ny[i] * radius[i])
     }
-    for (i in n - 1 downTo 0) {
-        path.lineTo(px[i] - nx[i] * radius[i], py[i] - ny[i] * radius[i])
+    for (i in to downTo from) {
+        sink.lineTo(px[i] - nx[i] * radius[i], py[i] - ny[i] * radius[i])
     }
-    path.close()
-    return path
+    sink.close()
 }
 
 /** Everything needed to draw one stroke, derived once and then reused. */
@@ -168,6 +252,30 @@ internal fun renderedInk(stroke: Stroke): RenderedInk? =
     buildInkGeometry(stroke.points, stroke.style)?.let { geometry ->
         RenderedInk(geometry, parseColor(stroke.style.parameters.color))
     }
+
+/**
+ * Whether [next] draws exactly as [current] does on the committed layer: the
+ * same strokes in the same order, each with the style and point count
+ * [StrokeGeometryCache] keys its geometry on. Deliberately not deep equality —
+ * comparing every point of a dense page on every publish would cost what it
+ * saves. A stroke never changes its points under the same id and count; an
+ * optimistic stroke and its server echo are the same ink.
+ */
+internal fun drawsTheSame(
+    current: List<Stroke>,
+    next: List<Stroke>,
+): Boolean {
+    if (current === next) return true
+    if (current.size != next.size) return false
+    return current.indices.all { index -> drawsTheSame(current[index], next[index]) }
+}
+
+private fun drawsTheSame(
+    before: Stroke,
+    after: Stroke,
+): Boolean =
+    before === after ||
+        (before.id == after.id && before.style == after.style && before.points.size == after.points.size)
 
 /**
  * Per-stroke [RenderedInk], keyed by stroke id.
@@ -239,12 +347,3 @@ internal class StrokeGeometryCache(
         }
     }
 }
-
-// The live stroke is deliberately rebuilt in full on every frame rather than
-// extended in place. Appending to a retained path only helps uniform-width ink,
-// and a stylus gesture records real pressure, so it draws the ribbon — which
-// cannot be extended at all, since a new sample changes the previous vertex's
-// averaged normal. So an incremental builder would be dead code for every stroke
-// a user actually draws, while the live layer already bounds the cost at one
-// stroke per frame instead of the page's. Revisit only if a device trace shows a
-// long stroke missing frames.

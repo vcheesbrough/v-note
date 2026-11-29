@@ -745,9 +745,15 @@ class PageInkSession(
         if (!replaying) publishDue = true
     }
 
+    // Only a change the committed layer would draw differently is published
+    // (#318). The server's echo of a stroke this device already drew moves it
+    // from pending to confirmed without changing it, but the list is a new
+    // instance, and a new [strokes] makes the committed layer re-record every
+    // stroke on the page — a dense page's worth of work for nothing visible.
     private fun publishRenderableStrokes() {
         publishDue = false
-        strokes = ledger.renderable()
+        val next = ledger.renderable()
+        if (!drawsTheSame(strokes, next)) strokes = next
     }
 
     private fun refreshSyncCounts() {

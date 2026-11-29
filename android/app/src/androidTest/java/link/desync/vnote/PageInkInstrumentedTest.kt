@@ -30,6 +30,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -823,6 +824,43 @@ class PageInkInstrumentedTest {
         )
         assertEquals("never refused", null, session.status)
         assertTrue("still editing", session.canEdit)
+
+        session.disconnect()
+    }
+
+    /**
+     * #318 acceptance 5: the server's echo of a stroke this device already
+     * drew changes nothing on the page, so it must not hand the committed
+     * layer a new list — that re-records every stroke on a dense page. Ink
+     * that does change the page still publishes.
+     */
+    @Test
+    fun theEchoOfThisDevicesOwnStrokeKeepsTheSameStrokes() {
+        val live = AtomicReference<WebSocket>()
+        val commits = CopyOnWriteArrayList<JSONObject>()
+        openPage(live) { webSocket, type ->
+            if (type == "subscribe") webSocket.send("""{"type":"synced","last_seq":0}""")
+        }
+        val session = openSession()
+        assertTrue("page channel caught up", awaitUntil { session.canEdit })
+        echoCommits(commits)
+
+        val mine = Stroke(points = listOf(StrokePoint(10.0, 20.0, 0, 0.5), StrokePoint(30.0, 25.0, 16, 0.7)))
+        val drawn =
+            onMain {
+                session.commitStroke(mine)
+                session.strokes
+            }
+        assertEquals(listOf(mine), drawn)
+        assertTrue("the echo arrived", awaitUntil { commits.size == 1 })
+        assertTrue("own stroke confirmed", awaitUntil { onMain { session.pendingBatchCount == 0 } })
+        assertSame("the echo published nothing", drawn, onMain { session.strokes })
+
+        live.get().send(remoteBatch(seq = 3, id = "remote-1"))
+        assertTrue(
+            "another device's ink still publishes",
+            awaitUntil { onMain { session.strokes.map { it.id } == listOf(mine.id, "remote-1") } },
+        )
 
         session.disconnect()
     }
