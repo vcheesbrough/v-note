@@ -1998,42 +1998,10 @@ class PageInkInstrumentedTest {
     @Test
     fun aBacklogGoesOutAFewTurnsAtATimeAndAnEditMadeMeanwhileFollowsIt() {
         val store = LocalStore.inMemory(context())
-        val owed = (0 until BACKLOG_STROKES).map { offlineStroke(it).copy(id = "owed-$it") }
-        store.transaction {
-            owed.forEach { stroke ->
-                store.outbox.enqueue("page_backlog", Edit.Batch("batch_${stroke.id}", listOf(stroke)))
-            }
-        }
+        val owed = seedBacklog(store)
         val commits = CopyOnWriteArrayList<String>()
         val firstCommit = CountDownLatch(1)
-        server.enqueue(
-            MockResponse
-                .Builder()
-                .webSocketUpgrade(
-                    object : AnsweringCloses() {
-                        override fun onOpen(
-                            webSocket: WebSocket,
-                            response: okhttp3.Response,
-                        ) {
-                            webSocket.send("""{"type":"welcome","session_id":"me","last_seq":0}""")
-                        }
-
-                        override fun onMessage(
-                            webSocket: WebSocket,
-                            text: String,
-                        ) {
-                            val message = JSONObject(text)
-                            when (message.getString("type")) {
-                                "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
-                                "commit-batch" -> {
-                                    commits += message.getJSONArray("strokes").getJSONObject(0).getString("id")
-                                    firstCommit.countDown()
-                                }
-                            }
-                        }
-                    },
-                ).build(),
-        )
+        enqueueRecordingPage(commits) { _, _ -> firstCommit.countDown() }
         val session = PageInkSession(apiClient, "page_backlog", CoroutineScope(Dispatchers.Main), sync = SessionSync(store))
         onMain { session.connect() }
         assertTrue("the backlog starts going out", firstCommit.await(5, TimeUnit.SECONDS))
@@ -2058,6 +2026,129 @@ class PageInkInstrumentedTest {
         onMain { session.commitStroke(Stroke(points = listOf(StrokePoint(3.0, 4.0, 0)), id = "drawn-live")) }
         assertTrue("and an edit goes out at once", awaitUntil { commits.lastOrNull() == "drawn-live" })
         onMain { session.disconnect() }
+    }
+
+    /**
+     * #673 review: an error code part-way through the backlog falls due for
+     * its resend while the backlog is still going out. The send starts over
+     * from the beginning on the same channel — it is caught up, not a
+     * channel that never was — and the page goes live once it is out.
+     */
+    @Test
+    fun aResendThatFallsDueWhileTheBacklogGoesOutStartsItOverOnTheSameChannel() {
+        val store = LocalStore.inMemory(context())
+        val owed = seedBacklog(store)
+        val commits = CopyOnWriteArrayList<String>()
+        enqueueRecordingPage(commits) { webSocket, index ->
+            if (index == 0) {
+                webSocket.send("""{"type":"error","code":"commit_failed","message":"could not persist strokes"}""")
+            }
+        }
+        // No wait before a resend: it falls due a turn after the error,
+        // with most of the backlog still to go.
+        val session =
+            PageInkSession(
+                apiClient,
+                "page_backlog",
+                CoroutineScope(Dispatchers.Main),
+                sync = SessionSync(store, resendDelayMs = { 0L }),
+            )
+        onMain { session.connect() }
+
+        assertTrue(
+            "live once the backlog is out",
+            awaitUntil(timeoutMs = 20_000) { commits.lastOrNull() == owed.last().id && onMain { session.canEdit } },
+        )
+        val restartedAt = commits.lastIndexOf(owed.first().id)
+        assertTrue(
+            "started over before the first pass was done",
+            restartedAt in 1 until commits.indexOf(owed.last().id),
+        )
+        assertEquals("then sent whole, in order", owed.map { it.id }, commits.subList(restartedAt, commits.size).toList())
+        assertEquals("on the same channel", 1, server.requestCount)
+        onMain { session.disconnect() }
+    }
+
+    /**
+     * #673 review: a channel that drops part-way through the backlog takes
+     * the rest of the send with it — nothing more goes out on it — and the
+     * next channel sends the whole backlog, in order, and goes live.
+     */
+    @Test
+    fun aBacklogCutShortByADroppedChannelGoesOutWholeOnTheNextOne() {
+        val store = LocalStore.inMemory(context())
+        val owed = seedBacklog(store)
+        val dropped = CopyOnWriteArrayList<String>()
+        enqueueRecordingPage(dropped) { webSocket, index -> if (index == 0) webSocket.cancel() }
+        val commits = CopyOnWriteArrayList<String>()
+        enqueueRecordingPage(commits)
+        val session = PageInkSession(apiClient, "page_backlog", CoroutineScope(Dispatchers.Main), sync = SessionSync(store))
+        onMain { session.connect() }
+
+        assertTrue("the channel dropped", awaitUntil { onMain { session.status?.kind == PageStatusKind.Disconnected } })
+        val unsent =
+            onMain {
+                store.outbox.read
+                    .forPage("page_backlog")
+                    .count { it.state == OpState.Pending }
+            }
+        assertTrue("the send stopped with the channel: $unsent unsent", unsent > 0)
+
+        assertTrue(
+            "live on the next channel once the backlog is out",
+            awaitUntil(timeoutMs = 20_000) { commits.size == BACKLOG_STROKES && onMain { session.canEdit } },
+        )
+        assertEquals("the whole backlog, in order", owed.map { it.id }, commits.toList())
+        assertEquals("two channels", 2, server.requestCount)
+        onMain { session.disconnect() }
+    }
+
+    // [BACKLOG_STROKES] strokes owed to `page_backlog`, as if drawn offline.
+    private fun seedBacklog(store: LocalStore): List<Stroke> {
+        val owed = (0 until BACKLOG_STROKES).map { offlineStroke(it).copy(id = "owed-$it") }
+        store.transaction {
+            owed.forEach { stroke ->
+                store.outbox.enqueue("page_backlog", Edit.Batch("batch_${stroke.id}", listOf(stroke)))
+            }
+        }
+        return owed
+    }
+
+    // A page channel that welcomes, has nothing to replay, and records the
+    // stroke id of every commit, unanswered; [onCommit] is then told the
+    // commit's index.
+    private fun enqueueRecordingPage(
+        commits: MutableList<String>,
+        onCommit: (WebSocket, Int) -> Unit = { _, _ -> },
+    ) {
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .webSocketUpgrade(
+                    object : AnsweringCloses() {
+                        override fun onOpen(
+                            webSocket: WebSocket,
+                            response: okhttp3.Response,
+                        ) {
+                            webSocket.send("""{"type":"welcome","session_id":"me","last_seq":0}""")
+                        }
+
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            val message = JSONObject(text)
+                            when (message.getString("type")) {
+                                "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
+                                "commit-batch" -> {
+                                    commits += message.getJSONArray("strokes").getJSONObject(0).getString("id")
+                                    onCommit(webSocket, commits.size - 1)
+                                }
+                            }
+                        }
+                    },
+                ).build(),
+        )
     }
 
     /**

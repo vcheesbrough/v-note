@@ -188,7 +188,7 @@ class PageInkSession(
     // An error code on the open channel (#150, #651): everything owed is sent
     // again on the same schedule as a reconnect.
     private var resendJob: Job? = null
-    private val resendBackoff = Backoff()
+    private val resendBackoff = Backoff(sync.resendDelayMs)
 
     // Set once a 401 on the upgrade has been answered with a refresh. A 401
     // with the fresh token is a connection failure like any other, so the
@@ -612,7 +612,10 @@ class PageInkSession(
             OpKind.CommitBatch -> activeSocket.commitBatch(op.opId, op.strokes)
             OpKind.Erase -> activeSocket.commitTombstones(op.opId, op.strokeIds)
             OpKind.SetPaper -> activeSocket.setPaper(op.opId, op.paper)
-            OpKind.CreatePage -> Unit
+            // Never read for a page's channel ([PageLedger.replayable]): a
+            // create is the sync engine's to send, so it is never marked
+            // sent here either.
+            OpKind.CreatePage -> return
         }
         sync.store.outbox.markSent(op.opId)
     }
