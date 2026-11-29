@@ -29,6 +29,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -62,6 +63,14 @@ class SyncEngineInstrumentedTest {
     private val purged = ConcurrentHashMap.newKeySet<String>()
     private val upgrades = ConcurrentHashMap<String, AtomicInteger>()
     private val stored = ConcurrentHashMap<String, CopyOnWriteArrayList<String>>()
+
+    // What each page's server holds, in the order it took it: replayed to
+    // every later `subscribe`, as the real server does.
+    private val storedBatches = ConcurrentHashMap<String, CopyOnWriteArrayList<JSONObject>>()
+
+    // Batches the server answers `invalid_stroke_style` for, every time (#647).
+    private val refused = ConcurrentHashMap.newKeySet<String>()
+    private val commitsSent = ConcurrentHashMap<String, AtomicInteger>()
 
     @Before
     fun setUp() {
@@ -123,6 +132,39 @@ class SyncEngineInstrumentedTest {
         )
         assertEquals("and each is offered as a new page", gone.toSet(), onMain { status.gonePages.map { it.pageId }.toSet() })
         assertTrue("nothing was stored for them", gone.all { stored[it].isNullOrEmpty() })
+    }
+
+    /**
+     * #647: in the background too, a code that names one edit holds back that
+     * edit and nothing else. The server refuses one of a page's two batches
+     * every time. The other lands and stops being owed; the refused one stays
+     * owed and goes on being retried on the backoff (#651).
+     */
+    @Test
+    fun anEditTheServerKeepsRefusingDoesNotHoldBackTheRestOfItsPage() {
+        refused += REFUSED_BATCH
+        onMain {
+            store.library.write(listOf(page(HEALTHY)))
+            store.outbox.enqueue(HEALTHY, Edit.Batch(REFUSED_BATCH, listOf(Stroke(points = listOf(StrokePoint(1.0, 2.0, 0))))))
+            owe(HEALTHY)
+            engine.start()
+        }
+
+        assertTrue("the other batch lands", awaitUntil(10_000) { stored[HEALTHY]?.toList() == listOf("batch_$HEALTHY") })
+        assertTrue(
+            "the refused batch goes on being retried, past the backoff's first steps",
+            awaitUntil(20_000) { (commitsSent[REFUSED_BATCH]?.get() ?: 0) >= 3 },
+        )
+        assertEquals(
+            "only the refused batch is owed",
+            listOf(REFUSED_BATCH),
+            onMain {
+                store.outbox.read
+                    .forPage(HEALTHY)
+                    .map { it.opId }
+            },
+        )
+        assertEquals("the one that landed is not sent again", 1, commitsSent["batch_$HEALTHY"]?.get())
     }
 
     /**
@@ -331,14 +373,30 @@ class SyncEngineInstrumentedTest {
             ) {
                 val message = JSONObject(text)
                 when (message.getString("type")) {
-                    "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
+                    "subscribe" -> webSocket.send(replay(pageId))
                     "commit-batch" -> {
                         val id = message.getString("client_batch_id")
-                        stored.getOrPut(pageId) { CopyOnWriteArrayList() }.addIfAbsent(id)
+                        commitsSent.getOrPut(id) { AtomicInteger() }.incrementAndGet()
+                        if (id in refused) {
+                            webSocket.send(
+                                JSONObject()
+                                    .put("type", "error")
+                                    .put("code", "invalid_stroke_style")
+                                    .put("message", "strokes require a supported immutable solid_round style")
+                                    .put("client_mutation_id", id)
+                                    .toString(),
+                            )
+                            return
+                        }
+                        val batches = storedBatches.getOrPut(pageId) { CopyOnWriteArrayList() }
+                        if (stored.getOrPut(pageId) { CopyOnWriteArrayList() }.addIfAbsent(id)) {
+                            batches += JSONObject().put("client_batch_id", id).put("strokes", message.getJSONArray("strokes"))
+                        }
+                        val seq = batches.indexOfFirst { it.getString("client_batch_id") == id } + 1
                         webSocket.send(
                             JSONObject()
                                 .put("type", "stroke-batch")
-                                .put("seq", 1)
+                                .put("seq", seq)
                                 .put("client_batch_id", id)
                                 .put("strokes", message.getJSONArray("strokes"))
                                 .toString(),
@@ -355,6 +413,20 @@ class SyncEngineInstrumentedTest {
                 webSocket.close(code, reason)
             }
         }
+
+    // Everything [pageId]'s server holds, as one `page-replay` frame.
+    private fun replay(pageId: String): String {
+        val batches = storedBatches[pageId].orEmpty()
+        val frames = JSONArray()
+        batches.forEachIndexed { index, batch -> frames.put(JSONObject(batch.toString()).put("seq", index + 1)) }
+        return JSONObject()
+            .put("type", "page-replay")
+            .put("page_id", pageId)
+            .put("last_seq", batches.size)
+            .put("batches", frames)
+            .put("tombstones", JSONArray())
+            .toString()
+    }
 
     private fun <T> onMain(block: () -> T): T {
         var result: Result<T>? = null
@@ -377,6 +449,7 @@ class SyncEngineInstrumentedTest {
     private companion object {
         const val HEALTHY = "page_healthy"
         const val GONE = "page_gone"
+        const val REFUSED_BATCH = "batch_refused"
         val LOCAL_PAGES = listOf("page_local_1", "page_local_2", "page_local_3")
 
         // Well inside the 4 s between the third attempt and the fourth.

@@ -52,6 +52,19 @@ private const val OFFLINE_STROKE_POINTS = 120
 // Longer than the first resend backoff step (one second).
 private const val SLOW_CATCH_UP_MS = 2_500L
 
+// The batch the server refuses every time it is sent (#647).
+private const val REFUSED_BATCH = "batch_refused"
+
+// The server's answer to a batch whose stroke has an unsupported style: it
+// names the batch, and stores nothing.
+private fun invalidStrokeStyle(clientBatchId: String): String =
+    JSONObject()
+        .put("type", "error")
+        .put("code", "invalid_stroke_style")
+        .put("message", "strokes require a supported immutable solid_round style with in-range pressure")
+        .put("client_mutation_id", clientBatchId)
+        .toString()
+
 private val seedStrokeMessage =
     """
     {
@@ -448,6 +461,101 @@ class PageInkInstrumentedTest {
             )
             session.disconnect()
         }
+    }
+
+    /**
+     * #647: a code that names one edit holds back that edit and nothing
+     * else. The server refuses one batch with `invalid_stroke_style` every
+     * time it is sent. The batch owed behind it, and a stroke drawn after
+     * the refusal, are still sent and acknowledged; the refused one stays
+     * drawn and owed, and is sent again under its own id (#651).
+     */
+    @Test
+    fun anEditTheServerKeepsRefusingHoldsBackOnlyThatEdit() {
+        val store = LocalStore.shared(context())
+        val refused = Stroke(points = listOf(StrokePoint(1.0, 2.0, 0)), id = "refused-stroke")
+        val behind = Stroke(points = listOf(StrokePoint(3.0, 4.0, 0)), id = "behind-stroke")
+        val after = Stroke(points = listOf(StrokePoint(5.0, 6.0, 0)), id = "after-stroke")
+        store.outbox.enqueue("page_1", Edit.Batch(REFUSED_BATCH, listOf(refused)))
+        store.outbox.enqueue("page_1", Edit.Batch("batch_behind", listOf(behind)))
+        val commits = CopyOnWriteArrayList<String>()
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .webSocketUpgrade(
+                    object : AnsweringCloses() {
+                        private var seq = 0
+
+                        override fun onOpen(
+                            webSocket: WebSocket,
+                            response: okhttp3.Response,
+                        ) {
+                            webSocket.send("""{"type":"welcome","session_id":"me","last_seq":0}""")
+                        }
+
+                        override fun onMessage(
+                            webSocket: WebSocket,
+                            text: String,
+                        ) {
+                            val message = JSONObject(text)
+                            when (message.getString("type")) {
+                                "subscribe" -> webSocket.send("""{"type":"synced","last_seq":0}""")
+                                "commit-batch" -> {
+                                    val id = message.getString("client_batch_id")
+                                    commits += id
+                                    if (id == REFUSED_BATCH) {
+                                        webSocket.send(invalidStrokeStyle(id))
+                                    } else {
+                                        seq += 1
+                                        webSocket.send(
+                                            JSONObject()
+                                                .put("type", "stroke-batch")
+                                                .put("seq", seq)
+                                                .put("client_batch_id", id)
+                                                .put("strokes", message.getJSONArray("strokes"))
+                                                .toString(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ).build(),
+        )
+
+        val session = onMain { openSession() }
+
+        assertTrue(
+            "the batch behind the refused one is acknowledged",
+            awaitUntil { onMain { session.canEdit && session.pendingBatchCount == 1 } },
+        )
+        assertEquals("the refusal is retried, not a disconnect", PageStatusKind.Retrying, onMain { session.status?.kind })
+
+        onMain { session.commitStroke(after) }
+        assertTrue(
+            "a stroke drawn after the refusal is acknowledged too",
+            awaitUntil { commits.filterNot { it == REFUSED_BATCH }.toSet().size == 2 && onMain { session.pendingBatchCount == 1 } },
+        )
+        assertTrue(
+            "the refused batch is sent again under its own id",
+            awaitUntil(timeoutMs = 10_000) { commits.count { it == REFUSED_BATCH } >= 2 },
+        )
+
+        assertEquals(
+            "only the refused batch is owed",
+            listOf(REFUSED_BATCH),
+            store.outbox.read
+                .forPage("page_1")
+                .map { it.opId },
+        )
+        assertEquals(
+            "everything is still drawn",
+            setOf("refused-stroke", "behind-stroke", "after-stroke"),
+            onMain { session.strokes.map { it.id }.toSet() },
+        )
+        assertTrue("the channel stays live", onMain { session.canEdit })
+
+        onMain { session.disconnect() }
     }
 
     @Test
