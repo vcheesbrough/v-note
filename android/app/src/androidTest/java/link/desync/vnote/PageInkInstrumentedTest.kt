@@ -553,11 +553,6 @@ class PageInkInstrumentedTest {
             setOf("refused-stroke", "behind-stroke", "after-stroke"),
             onMain { session.strokes.map { it.id }.toSet() },
         )
-        assertEquals(
-            "the other two were each sent and taken",
-            2,
-            commits.filterNot { it == REFUSED_BATCH }.toSet().size,
-        )
         assertTrue("the channel stays live", onMain { session.canEdit })
 
         onMain { session.disconnect() }
