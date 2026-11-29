@@ -121,6 +121,13 @@ class PageInkInstrumentedTest {
         server.close()
     }
 
+    // The status can clear a beat before the burst's transaction marks the
+    // outbox row synced, so "nothing owed" is awaited, never read once (#674).
+    private fun awaitNothingOwed(): Boolean {
+        val store = LocalStore.shared(context())
+        return awaitUntil(timeoutMs = 10_000) { onMain { store.outbox.read.unsyncedCount() == 0 } }
+    }
+
     @Test
     fun rendersSnapshotThenCommitsStroke() {
         val committed = AtomicReference<String>()
@@ -348,7 +355,7 @@ class PageInkInstrumentedTest {
         assertEquals("confirmed stroke rendered once", 1, session.strokes.size)
         assertTrue(
             "nothing owed once stored",
-            awaitUntil(timeoutMs = 10_000) { onMain { LocalStore.shared(context()).outbox.read.unsyncedCount() == 0 } },
+            awaitNothingOwed(),
         )
         assertEquals("re-sent under the same id", 1, commits.toSet().size)
         assertEquals("sent twice", 2, commits.size)
@@ -591,7 +598,7 @@ class PageInkInstrumentedTest {
         assertTrue("and settles once stored", awaitUntil(timeoutMs = 10_000) { session.status == null })
         assertTrue(
             "nothing owed",
-            awaitUntil(timeoutMs = 10_000) { onMain { LocalStore.shared(context()).outbox.read.unsyncedCount() == 0 } },
+            awaitNothingOwed(),
         )
 
         session.disconnect()
@@ -1206,7 +1213,7 @@ class PageInkInstrumentedTest {
         assertEquals("sent once", 1, commits.size)
         assertTrue(
             "nothing owed",
-            awaitUntil(timeoutMs = 10_000) { onMain { LocalStore.shared(context()).outbox.read.unsyncedCount() == 0 } },
+            awaitNothingOwed(),
         )
         second.disconnect()
 
@@ -1900,7 +1907,7 @@ class PageInkInstrumentedTest {
         assertEquals("not drawn", emptyList<String>(), session.strokes.map { it.id })
         assertTrue(
             "nothing owed",
-            awaitUntil(timeoutMs = 10_000) { onMain { LocalStore.shared(context()).outbox.read.unsyncedCount() == 0 } },
+            awaitNothingOwed(),
         )
         session.disconnect()
     }
