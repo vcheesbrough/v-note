@@ -1,5 +1,6 @@
 package link.desync.vnote
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -160,16 +161,56 @@ class AuthRedirectInstrumentedTest {
     }
 
     // The provider refused, or the user did, at the provider: the sign-in
-    // that was out has failed, and is over.
+    // that was out has failed, and is over. The error's text is whatever
+    // the intent's sender wrote, so none of it reaches the screen or the log.
     @Test
-    fun aProvidersErrorFailsTheSignInThatWasOut() {
+    fun aProvidersErrorFailsTheSignInThatWasOutInTheAppsOwnWords() {
         val started = startAuthorization()
-        val denied = AuthorizationException.AuthorizationRequestErrors.ACCESS_DENIED
+        val theirs =
+            AuthorizationException.fromOAuthTemplate(
+                AuthorizationException.AuthorizationRequestErrors.ACCESS_DENIED,
+                "access_denied",
+                "Your account is locked. Call 555-0100.",
+                null,
+            )
 
-        val redirect = authRepository.receiveRedirect(denied.toIntent())
+        val redirect = authRepository.receiveRedirect(theirs.toIntent())
 
-        assertEquals(denied, (redirect as SignInRedirect.Failed).error)
+        val shown = (redirect as SignInRedirect.Failed).error
+        assertEquals("The sign-in was not completed", shown.message)
+        assertTrue("not the sender's exception", shown !is AuthorizationException)
+        assertNull(shown.cause)
         assertEquals(SignInRedirect.Refused, authRepository.receiveRedirect(redirectAnswering(started)))
+    }
+
+    // The browser never opened: no sign-in is out, so nothing that arrives
+    // afterwards is about one.
+    @Test
+    fun aSignInWhoseBrowserNeverOpenedIsNotRemembered() {
+        var sent: AuthorizationRequest? = null
+        val failure =
+            runCatching {
+                runBlocking {
+                    authRepository.beginLogin { request ->
+                        sent = request
+                        throw ActivityNotFoundException("no browser")
+                    }
+                }
+            }.exceptionOrNull()
+
+        assertTrue("the caller is still told", failure is ActivityNotFoundException)
+        assertNull(pendingAuthorization().current())
+        assertEquals(false, authRepository.cancelLogin())
+        assertEquals(SignInRedirect.Refused, authRepository.receiveRedirect(redirectAnswering(checkNotNull(sent))))
+    }
+
+    @Test
+    fun aSignInWhoseBrowserOpenedIsRemembered() {
+        var sent: AuthorizationRequest? = null
+
+        runBlocking { authRepository.beginLogin { request -> sent = request } }
+
+        assertEquals(sent?.state, pendingAuthorization().current()?.state)
     }
 
     @Test

@@ -82,7 +82,22 @@ open class AuthRepository(
         completedIntent: PendingIntent,
         canceledIntent: PendingIntent,
     ) {
-        authService.performAuthorizationRequest(startAuthorization(), completedIntent, canceledIntent)
+        beginLogin { request -> authService.performAuthorizationRequest(request, completedIntent, canceledIntent) }
+    }
+
+    // [launch] hands the request to the browser. If it throws, no browser
+    // took the request and no sign-in is out: a request left remembered
+    // would be one that forged cancellations and errors are believed about.
+    internal suspend fun beginLogin(launch: (AuthorizationRequest) -> Unit) {
+        val request = startAuthorization()
+        try {
+            launch(request)
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failed: Exception,
+        ) {
+            pendingAuthorization.clear()
+            throw failed
+        }
     }
 
     // The request a sign-in sends to the browser, remembered until it is
@@ -137,10 +152,14 @@ open class AuthRepository(
         }
         return when {
             // The provider's refusal, or AppAuth's own. It carries no state
-            // to check; all it can do is end the sign-in that was out.
+            // to check; all it can do is end the sign-in that was out. Its
+            // text is the sender's as much as a malformed intent's is: the
+            // user is shown, and the log is given, only this app's words
+            // and the error's numeric kind.
             error != null -> {
                 pendingAuthorization.clear()
-                SignInRedirect.Failed(error)
+                AppLog.w(TAG, "sign-in redirect carried an error: type=${error.type} code=${error.code}")
+                SignInRedirect.Failed(IllegalStateException("The sign-in was not completed"))
             }
             response == null -> SignInRedirect.Failed(IllegalStateException("Missing authorization response"))
             else -> accept(response)
