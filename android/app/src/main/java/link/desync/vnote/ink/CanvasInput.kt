@@ -1,5 +1,6 @@
 package link.desync.vnote.ink
 
+import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -295,6 +296,8 @@ internal class StylusGesture(
     private var pointerId = 0
     private var unbufferedRequested = false
     private var predicting = false
+    private var predictorOwesEnd = false
+    private var lastPredicted: PredictedSample? = null
     private val erasedThisGesture = mutableSetOf<String>()
 
     val isActive: Boolean get() = tool != null
@@ -381,19 +384,56 @@ internal class StylusGesture(
     // Predictors follow one pointer through a whole stream, from its
     // ACTION_DOWN, so only a pen that started the stream alone is predicted,
     // and only while it is alone; one that joined a resting hand simply draws
-    // without. A predictor that still rejects the stream stops predicting for
-    // the rest of the stroke — a guess is never worth a dropped stroke.
+    // without. A hand landing mid-stroke ends prediction for the stroke rather
+    // than leave the predictor a stream with a gap in it. A predictor that
+    // still rejects the stream stops predicting for the rest of the stroke —
+    // a guess is never worth a dropped stroke.
     private fun recordForPrediction(event: MotionEvent): MotionEventPredictor? {
-        val predictor = inputs.predictor?.takeIf { predicting && event.pointerCount == 1 } ?: return null
-        return try {
-            predictor.record(event)
-            predictor
-        } catch (rejected: IllegalArgumentException) {
+        val predictor = inputs.predictor?.takeIf { predicting } ?: return null
+        if (event.pointerCount != 1) {
+            endPrediction()
+            return null
+        }
+        if (!feed(predictor, event)) {
             predicting = false
-            AppLog.w(TAG, "motion prediction rejected the stylus stream; drawing without it", rejected)
-            null
+            predictorOwesEnd = false
+            return null
+        }
+        val action = event.actionMasked
+        predictorOwesEnd = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL
+        if (predictorOwesEnd) lastPredicted = PredictedSample(event)
+        return predictor
+    }
+
+    // The platform predictor (API 34+) clears its history only on ACTION_UP
+    // or ACTION_CANCEL, so a stream it saw that ended any other way — a
+    // cancel, a pen lifting beside a resting hand, a hand landing mid-stroke —
+    // is closed with a synthetic cancel. Otherwise the next stroke's first
+    // prediction is extrapolated from the end of this one.
+    private fun endPrediction() {
+        predicting = false
+        if (!predictorOwesEnd) return
+        predictorOwesEnd = false
+        val predictor = inputs.predictor ?: return
+        val cancel = lastPredicted?.cancel(pointerId) ?: return
+        try {
+            feed(predictor, cancel)
+        } finally {
+            cancel.recycle()
         }
     }
+
+    private fun feed(
+        predictor: MotionEventPredictor,
+        event: MotionEvent,
+    ): Boolean =
+        try {
+            predictor.record(event)
+            true
+        } catch (rejected: IllegalArgumentException) {
+            AppLog.w(TAG, "motion prediction rejected the stylus stream; drawing without it", rejected)
+            false
+        }
 
     fun finish(
         event: MotionEvent,
@@ -417,11 +457,12 @@ internal class StylusGesture(
     }
 
     fun clear() {
+        endPrediction()
+        lastPredicted = null
         liveStroke.clear()
         liveEraserPath.clear()
         livePrediction = emptyList()
         unbufferedRequested = false
-        predicting = false
         tool = null
         liveStyle = null
         erasedThisGesture.clear()
@@ -513,4 +554,45 @@ private suspend fun runPanMomentum(
         onPan(velocity * deltaSeconds)
         velocity = dampVelocity(velocity, deltaSeconds)
     }
+}
+
+// What a synthetic end-of-stream for the predictor needs from the last event
+// it was fed: the same device, source and stream, at the pen's last position.
+private class PredictedSample(
+    event: MotionEvent,
+) {
+    private val downTime = event.downTime
+    private val x = event.getX(0)
+    private val y = event.getY(0)
+    private val toolType = event.getToolType(0)
+    private val deviceId = event.deviceId
+    private val source = event.source
+
+    fun cancel(pointerId: Int): MotionEvent =
+        MotionEvent.obtain(
+            downTime,
+            SystemClock.uptimeMillis(),
+            MotionEvent.ACTION_CANCEL,
+            1,
+            arrayOf(
+                MotionEvent.PointerProperties().also {
+                    it.id = pointerId
+                    it.toolType = toolType
+                },
+            ),
+            arrayOf(
+                MotionEvent.PointerCoords().also {
+                    it.x = x
+                    it.y = y
+                },
+            ),
+            0,
+            0,
+            1f,
+            1f,
+            deviceId,
+            0,
+            source,
+            0,
+        )
 }

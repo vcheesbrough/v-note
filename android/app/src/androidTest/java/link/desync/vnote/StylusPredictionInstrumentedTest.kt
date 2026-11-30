@@ -60,6 +60,48 @@ class StylusPredictionInstrumentedTest {
     }
 
     @Test
+    fun aCancelledStrokeStillEndsThePredictorsStream() {
+        onMain {
+            gesture.start(stylus(MotionEvent.ACTION_DOWN, 10f), 0, hoverButtonEraserArmed = false)
+            gesture.move(stylus(MotionEvent.ACTION_MOVE, 20f), 0)
+            // What the controller does on ACTION_CANCEL (palm rejection).
+            gesture.clear()
+        }
+
+        assertEquals(
+            listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_CANCEL),
+            predictor.recorded,
+        )
+        assertEquals("the cancel is for the pen", listOf(PEN), predictor.cancelledPointers)
+
+        onMain { gesture.start(stylus(MotionEvent.ACTION_DOWN, 10f), 0, hoverButtonEraserArmed = false) }
+        assertEquals("the next stroke starts a fresh stream", MotionEvent.ACTION_DOWN, predictor.recorded.last())
+    }
+
+    @Test
+    fun aHandLandingMidStrokeEndsPredictionWithoutAGap() {
+        onMain {
+            gesture.start(stylus(MotionEvent.ACTION_DOWN, 10f), 0, hoverButtonEraserArmed = false)
+            gesture.move(stylus(MotionEvent.ACTION_MOVE, 20f), 0)
+            gesture.move(penThenFinger(MotionEvent.ACTION_MOVE, 30f), 0)
+        }
+        assertTrue("no prediction once a hand is down", gesture.livePrediction.isEmpty())
+
+        onMain {
+            // The hand lifts, the pen draws on alone, then lifts beside it.
+            gesture.move(stylus(MotionEvent.ACTION_MOVE, 40f), 0)
+            gesture.finish(penThenFinger(MotionEvent.ACTION_POINTER_UP, 50f), 0)
+        }
+
+        assertEquals(
+            "the stream ends when the hand lands, and nothing after the gap reaches the predictor",
+            listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_CANCEL),
+            predictor.recorded,
+        )
+        assertEquals(listOf(10.0, 20.0, 30.0, 40.0, 50.0), finished.single().points.map { it.x })
+    }
+
+    @Test
     fun theStreamAsksForUnbufferedDispatchOnce() {
         onMain {
             gesture.start(stylus(MotionEvent.ACTION_DOWN, 10f), 0, hoverButtonEraserArmed = false)
@@ -135,6 +177,28 @@ class StylusPredictionInstrumentedTest {
             0,
         )
 
+    // The pen started the stream (pointer 0); a finger joined as pointer 1.
+    private fun penThenFinger(
+        action: Int,
+        x: Float,
+    ): MotionEvent =
+        MotionEvent.obtain(
+            downTime,
+            SystemClock.uptimeMillis(),
+            action,
+            2,
+            arrayOf(pointer(PEN, MotionEvent.TOOL_TYPE_STYLUS), pointer(FINGER, MotionEvent.TOOL_TYPE_FINGER)),
+            arrayOf(coords(x, 50f), coords(300f, 300f)),
+            0,
+            0,
+            1f,
+            1f,
+            0,
+            0,
+            android.view.InputDevice.SOURCE_TOUCHSCREEN or android.view.InputDevice.SOURCE_STYLUS,
+            0,
+        )
+
     // A finger (pointer 0) already resting, the pen as pointer 1.
     private fun withFinger(
         action: Int,
@@ -181,6 +245,7 @@ class StylusPredictionInstrumentedTest {
     /** Predicts the pen at x=400 every time. */
     private inner class FakePredictor : MotionEventPredictor {
         val recorded = mutableListOf<Int>()
+        val cancelledPointers = mutableListOf<Int>()
         var rejects = false
         var attempts = 0
 
@@ -188,6 +253,7 @@ class StylusPredictionInstrumentedTest {
             attempts += 1
             if (rejects) throw IllegalArgumentException("inconsistent stream")
             recorded += event.actionMasked
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) cancelledPointers += event.getPointerId(0)
         }
 
         override fun predict(): MotionEvent = stylus(MotionEvent.ACTION_MOVE, 400f)
