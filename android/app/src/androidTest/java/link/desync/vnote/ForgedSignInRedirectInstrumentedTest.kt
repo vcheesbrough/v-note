@@ -16,6 +16,7 @@ import link.desync.vnote.SignInEnvironment.Companion.OLD_TOKEN
 import link.desync.vnote.SignInEnvironment.Companion.PREVIOUS
 import link.desync.vnote.SignInEnvironment.Held
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -107,6 +108,25 @@ class ForgedSignInRedirectInstrumentedTest {
         assertEquals("the code was exchanged once", 1, environment.tokenRequests.get())
         assertEquals("/me was asked once", 1, environment.meAskedAt.size)
         composeRule.onNodeWithTag(LIBRARY).assertIsDisplayed()
+    }
+
+    // The mark a launch redirect is spent with (#188) is the sender's word on
+    // a delivered one, so the activity takes no notice of it: a redirect
+    // that answers the sign-in out is the sign-in, marked or not, and it is
+    // not kept as the activity's intent (#676).
+    @Test
+    fun aRedirectMarkedSpentBySomeoneElseIsStillTheSignIn() {
+        awaitText(SIGNED_OUT)
+
+        deliver(signInRedirect(environment.tokenEndpoint).putExtra(MainActivity.EXTRA_SIGN_IN_SPENT, true))
+
+        composeRule.waitUntil(timeoutMillis = AWAIT_MILLIS) {
+            tokenStore.accessToken() == NEW_TOKEN && store.identity.current()?.sub == NEXT.sub
+        }
+        assertEquals("the code was exchanged once", 1, environment.tokenRequests.get())
+        var held: String? = null
+        composeRule.runOnUiThread { held = composeRule.activity.intent?.action }
+        assertNotEquals("a redirect is not kept as the activity's intent", MainActivity.AUTH_COMPLETED_ACTION, held)
     }
 
     @Test
