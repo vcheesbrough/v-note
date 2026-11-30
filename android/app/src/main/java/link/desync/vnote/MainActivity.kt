@@ -208,8 +208,12 @@ class MainActivity : ComponentActivity() {
     // The redirect that started the activity, handled once and then spent
     // (#188). A recreated instance (a rotation) is handed the activity's
     // intent as it last stood, so a redirect left there would be handed to
-    // it with a code that has already been exchanged. True when this instance
-    // took the redirect, so what comes of the sign-in is [awaitRedeemed]'s.
+    // it with a code that has already been exchanged. That holds within the
+    // process only: one restored after the process died is handed the
+    // original intent again, and only the `savedInstanceState` check (#676)
+    // and the repository's refusal (#678) keep it from being handled. True
+    // when this instance took the redirect, so what comes of the sign-in is
+    // [awaitRedeemed]'s.
     private fun tookLaunchRedirect(): Boolean {
         val redirect = handleAuthorizationIntent(intent)
         if (redirect != Redirect.NotOne) intent = Intent(this, MainActivity::class.java)

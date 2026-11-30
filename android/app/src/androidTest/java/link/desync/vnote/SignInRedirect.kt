@@ -2,12 +2,14 @@ package link.desync.vnote
 
 import android.content.Intent
 import android.net.Uri
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import link.desync.vnote.auth.PendingAuthorization
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationServiceConfiguration
 import net.openid.appauth.ResponseTypeValues
+import org.junit.Assert.assertNotEquals
 
 /**
  * A browser sign-in completes (#671): hands the activity the redirect AppAuth
@@ -42,6 +44,27 @@ internal fun signInRedirect(tokenEndpoint: String): Intent {
  * the app started.
  */
 internal fun forgedSignInRedirect(tokenEndpoint: String): Intent = redirectAnswering(authorizationRequest(tokenEndpoint))
+
+/**
+ * The user backs out of the browser (#188): with a sign-in started first, as
+ * [signInRedirect] does, AppAuth's canceled intent, addressed to the activity.
+ */
+internal fun signInCancellation(tokenEndpoint: String): Intent {
+    pendingAuthorization().start(authorizationRequest(tokenEndpoint))
+    return Intent(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
+        .setAction(MainActivity.AUTH_CANCELED_ACTION)
+}
+
+/**
+ * Fails when the activity still holds a sign-in intent (#188): one it has
+ * handled is spent, and a recreated instance is handed what it holds.
+ */
+internal fun ActivityScenario<MainActivity>.assertHoldsNoSignInIntent() {
+    var action: String? = null
+    onActivity { action = it.intent?.action }
+    assertNotEquals("the activity no longer holds the redirect", MainActivity.AUTH_COMPLETED_ACTION, action)
+    assertNotEquals("the activity no longer holds the cancellation", MainActivity.AUTH_CANCELED_ACTION, action)
+}
 
 /** A completed-sign-in intent whose extras are not what AppAuth writes. */
 internal fun malformedSignInRedirect(): Intent =

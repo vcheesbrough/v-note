@@ -11,7 +11,7 @@ import link.desync.vnote.SignInEnvironment.Companion.NEW_TOKEN
 import link.desync.vnote.SignInEnvironment.Companion.NEXT
 import link.desync.vnote.SignInEnvironment.Held
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
  * is running, and as the intent that starts it (the activity was gone while
  * the browser was up). In the second, the redirect is spent once handled:
  * it is no longer the activity's intent, which is what a recreated instance
- * is handed.
+ * is handed. So is a cancellation that starts it.
  */
 @RunWith(AndroidJUnit4::class)
 class SignInThenRotateInstrumentedTest {
@@ -59,6 +59,25 @@ class SignInThenRotateInstrumentedTest {
         }
     }
 
+    // The user backed out of the browser, and the cancellation is what
+    // starts the activity. It is spent like a redirect: the rotated
+    // instance is signed out, and cancels nothing again.
+    @Test
+    fun aCancellationThatStartedTheActivityThenRotatedIsSpent() {
+        ActivityScenario.launch<MainActivity>(signInCancellation(environment.tokenEndpoint)).use { scenario ->
+            await("the cancellation to be reported") { hasText("Sign in was canceled") }
+            assertNull("the sign-in that was out is over", pendingAuthorization().current())
+            scenario.assertHoldsNoSignInIntent()
+
+            scenario.recreate()
+
+            await("the signed-out screen") { hasText("Sign in to continue") }
+            assertEquals("no code was exchanged", 0, environment.tokenRequests.get())
+            assertNull(tokenStore.accessToken())
+            scenario.assertHoldsNoSignInIntent()
+        }
+    }
+
     private fun rotateOnceSignedIn(scenario: ActivityScenario<MainActivity>) {
         await("the library, signed in") { hasTag("create-page-button") }
         // The identity is saved just after the tokens, on the main thread.
@@ -68,7 +87,7 @@ class SignInThenRotateInstrumentedTest {
         // Settled before the rotation, so what is counted after it is the
         // recreated instance's own.
         await("the library to load from the server") { libraryLoads() >= 1 }
-        assertNoRedirectHeld(scenario)
+        scenario.assertHoldsNoSignInIntent()
         val profileChecks = environment.meAskedAt.size
         val libraryLoads = libraryLoads()
 
@@ -90,17 +109,11 @@ class SignInThenRotateInstrumentedTest {
         assertEquals("still signed in", true, hasTag("create-page-button"))
         assertEquals(NEW_TOKEN, tokenStore.accessToken())
         assertEquals(NEXT.sub, store.identity.current()?.sub)
-        assertNoRedirectHeld(scenario)
+        scenario.assertHoldsNoSignInIntent()
     }
 
     // Library fetches that carried the sign-in's token.
     private fun libraryLoads(): Int = environment.usedTheNewToken().count { it == "/api/pages" }
-
-    private fun assertNoRedirectHeld(scenario: ActivityScenario<MainActivity>) {
-        var action: String? = null
-        scenario.onActivity { action = it.intent?.action }
-        assertNotEquals("the activity no longer holds the redirect", MainActivity.AUTH_COMPLETED_ACTION, action)
-    }
 
     private fun await(
         what: String,

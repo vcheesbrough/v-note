@@ -20,7 +20,8 @@ import org.junit.runner.RunWith
  * #678: another app *starts* `MainActivity` with a "completed sign-in" that
  * answers nothing this app sent to the browser — well formed, or with extras
  * AppAuth never wrote. The app starts as it would from the launcher: no code
- * is exchanged, nothing is stored, and it does not crash.
+ * is exchanged, nothing is stored, and it does not crash. The intent is then
+ * spent (#188), so rotating the activity changes none of that.
  */
 @RunWith(AndroidJUnit4::class)
 class ForgedSignInRedirectLaunchInstrumentedTest {
@@ -40,16 +41,28 @@ class ForgedSignInRedirectLaunchInstrumentedTest {
         startsSignedOut(malformedSignInRedirect())
     }
 
+    // A refused intent is spent like a taken one (#188): neither this
+    // instance nor a recreated one holds it.
     private fun startsSignedOut(intent: Intent) {
         ActivityScenario.launch<MainActivity>(intent).use { scenario ->
-            composeRule.waitUntil(timeoutMillis = AWAIT_MILLIS) {
-                composeRule.onAllNodesWithText("Sign in to continue").fetchSemanticsNodes().isNotEmpty()
-            }
+            awaitSignedOut()
+            scenario.assertHoldsNoSignInIntent()
+
+            scenario.recreate()
+
+            awaitSignedOut()
             SystemClock.sleep(SETTLE_MILLIS)
             assertEquals(Lifecycle.State.RESUMED, scenario.state)
             assertEquals("no code was exchanged", 0, environment.tokenRequests.get())
             assertNull(environment.tokenStore.accessToken())
             assertNull(environment.store.identity.current())
+            scenario.assertHoldsNoSignInIntent()
+        }
+    }
+
+    private fun awaitSignedOut() {
+        composeRule.waitUntil(timeoutMillis = AWAIT_MILLIS) {
+            composeRule.onAllNodesWithText("Sign in to continue").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
