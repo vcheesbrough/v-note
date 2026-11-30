@@ -16,6 +16,7 @@ import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationService
 import net.openid.appauth.AuthorizationServiceConfiguration
+import net.openid.appauth.GrantTypeValues
 import net.openid.appauth.ResponseTypeValues
 import net.openid.appauth.TokenRequest
 import okhttp3.FormBody
@@ -30,6 +31,7 @@ open class AuthRepository(
     private val config: AuthConfig,
     private val tokenStore: TokenStore,
     private val serviceConfigurationOverride: AuthorizationServiceConfiguration? = null,
+    private val pendingAuthorization: PendingAuthorization = PendingAuthorization(context),
 ) {
     // Both through [HttpClients] (#464), so the instrumentation runner's
     // network guard covers the token endpoint and AppAuth's discovery fetch.
@@ -80,6 +82,13 @@ open class AuthRepository(
         completedIntent: PendingIntent,
         canceledIntent: PendingIntent,
     ) {
+        authService.performAuthorizationRequest(startAuthorization(), completedIntent, canceledIntent)
+    }
+
+    // The request a sign-in sends to the browser, remembered until it is
+    // answered (#678): its `state` is what a redirect has to carry, and its
+    // provider, from this app's own discovery, is where the code goes.
+    internal suspend fun startAuthorization(): AuthorizationRequest {
         val serviceConfig = discoverConfiguration()
         val request =
             AuthorizationRequest
@@ -90,7 +99,69 @@ open class AuthRepository(
                     Uri.parse(config.redirectUri),
                 ).setScopes(config.scopes.split(' ').filter { it.isNotBlank() })
                 .build()
-        authService.performAuthorizationRequest(request, completedIntent, canceledIntent)
+        pendingAuthorization.start(request)
+        return request
+    }
+
+    // The browser was closed on the sign-in. False when no sign-in was out:
+    // the cancellation is not about anything this app started.
+    fun cancelLogin(): Boolean = pendingAuthorization.clear()
+
+    // What a completed-sign-in intent is (#678). The activity it reaches is
+    // exported, so anything on the device can send one: it is a sign-in only
+    // if it carries the `state` of the request [startAuthorization]
+    // remembered. Nothing else in it is believed. The request it claims to
+    // answer is ignored, and the code is exchanged with the remembered
+    // request's verifier at the remembered request's token endpoint.
+    //
+    // An answer, a code or the provider's error, spends the request, so the
+    // same intent delivered again is refused. One that cannot be read is
+    // reported as a failed sign-in and spends nothing. Makes no network
+    // request.
+    fun receiveRedirect(data: Intent?): SignInRedirect {
+        if (pendingAuthorization.current() == null) return SignInRedirect.Refused
+        val intent = data ?: return SignInRedirect.Refused
+        val response: AuthorizationResponse?
+        val error: AuthorizationException?
+        try {
+            response = AuthorizationResponse.fromIntent(intent)
+            error = AuthorizationException.fromIntent(intent)
+        } catch (
+            // Extras that are not what AppAuth wrote: bad JSON, or a parcel
+            // this app cannot read. It answers nothing, so the request stands.
+            @Suppress("TooGenericExceptionCaught") malformed: Exception,
+        ) {
+            // Its text is the sender's: only what kind of failure it was is logged.
+            AppLog.w(TAG, "malformed sign-in redirect: ${malformed.javaClass.simpleName}")
+            return SignInRedirect.Failed(IllegalStateException("Malformed authorization response"))
+        }
+        return when {
+            // The provider's refusal, or AppAuth's own. It carries no state
+            // to check; all it can do is end the sign-in that was out.
+            error != null -> {
+                pendingAuthorization.clear()
+                SignInRedirect.Failed(error)
+            }
+            response == null -> SignInRedirect.Failed(IllegalStateException("Missing authorization response"))
+            else -> accept(response)
+        }
+    }
+
+    private fun accept(response: AuthorizationResponse): SignInRedirect {
+        val request = pendingAuthorization.answeredBy(response.state) ?: return SignInRedirect.Refused
+        val code =
+            response.authorizationCode
+                ?: return SignInRedirect.Failed(IllegalStateException("Missing authorization code"))
+        return SignInRedirect.Accepted(
+            TokenRequest
+                .Builder(request.configuration, request.clientId)
+                .setGrantType(GrantTypeValues.AUTHORIZATION_CODE)
+                .setRedirectUri(request.redirectUri)
+                .setCodeVerifier(request.codeVerifier)
+                .setAuthorizationCode(code)
+                .setNonce(request.nonce)
+                .build(),
+        )
     }
 
     // Completes a sign-in: the tokens the provider gave for the authorization
@@ -99,23 +170,8 @@ open class AuthRepository(
     // store: a token stored here would be used at once for the data of
     // whichever identity the device holds. The caller stores them once it has
     // decided what the sign-in does to this install.
-    suspend fun handleAuthorizationResponse(data: Intent?): Result<TokenStore.Tokens> {
-        val intent =
-            data ?: return Result.failure(IllegalStateException("Missing authorization intent"))
-        val response = AuthorizationResponse.fromIntent(intent)
-        val error = AuthorizationException.fromIntent(intent)
-        if (error != null) {
-            return Result.failure(error)
-        }
-        if (response == null) {
-            return Result.failure(IllegalStateException("Missing authorization response"))
-        }
-
-        return exchangeAuthorizationCode(response)
-    }
-
-    private suspend fun exchangeAuthorizationCode(response: AuthorizationResponse): Result<TokenStore.Tokens> =
-        performTokenRequest(response.createTokenExchangeRequest(), "auth.sign_in")
+    suspend fun redeem(redirect: SignInRedirect.Accepted): Result<TokenStore.Tokens> =
+        performTokenRequest(redirect.exchange, "auth.sign_in")
 
     // True when a usable access token is now stored. Refreshes only when the
     // token has expired (or is about to) or [force] says the server refused
@@ -296,6 +352,24 @@ open class AuthRepository(
         const val TAG = "VNoteAuth"
         const val INVALID_GRANT = "invalid_grant"
     }
+}
+
+// What a completed-sign-in intent turned out to be (#678).
+sealed interface SignInRedirect {
+    // It answers no sign-in this app has out: forged, stale, or delivered
+    // again. Nothing is to change because of it.
+    data object Refused : SignInRedirect
+
+    // The sign-in that was out did not complete.
+    class Failed(
+        val error: Throwable,
+    ) : SignInRedirect
+
+    // It answers the sign-in that was out. [exchange] is built from the
+    // request this app remembered, never from the intent.
+    class Accepted internal constructor(
+        internal val exchange: TokenRequest,
+    ) : SignInRedirect
 }
 
 // What a refresh came to (#159). Only [Refused] means "sign in again".
