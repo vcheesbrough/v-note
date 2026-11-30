@@ -496,6 +496,67 @@ against the dev stack:
   "select position, page_id, kind, state from outbox"` lists what is owed (`sqlite3` is on
   emulator images; on a device, `adb exec-out run-as … cat databases/vnote-local.db > local.db`).
 
+### Ink latency on a dense page (#312, #318)
+
+Drawing cost is measured on the real tablet, by hand: `adb shell input` cannot inject a stylus
+tool type on these API levels, so a person draws with the S Pen.
+
+1. **Seed the page** with the `DensePageSeeder` measurement fixture (its KDoc has the command;
+   `strokes=1200` is the page the #312/#318 numbers use). It reads the real signed-in session,
+   so sign in first. The library is ordered recent-first: find the page by its title, not by
+   tile position, since drawing on it moves it to the front.
+2. **Frame times.** Open the page, then `adb shell dumpsys gfxinfo link.desync.vnote.dev reset`,
+   draw continuously for about 20 s, and read `adb shell dumpsys gfxinfo link.desync.vnote.dev`:
+   the 50th/95th percentiles, *Janky frames*, *Number High input latency* and the GPU percentiles.
+   Take before and after in the same device session, the same way for panning (finger) and
+   drawing (pen). The bar is drawing p95 ≤ 16.6 ms on the Tab S8 Ultra.
+3. **Slices.** The draw layers emit `v-note:ink-committed` and `v-note:ink-live` sections
+   (`androidx.tracing`, i.e. `android.os.Trace` under the app tag), so a Perfetto capture shows
+   which layer a frame was spent in. Record with a config file rather than `-a` flags:
+
+   ```bash
+   cat > ink.pbtx <<'EOF'
+   buffers { size_kb: 131072 fill_policy: RING_BUFFER }
+   data_sources {
+     config {
+       name: "linux.ftrace"
+       ftrace_config {
+         atrace_apps: "link.desync.vnote.dev"
+         atrace_categories: "gfx"
+         atrace_categories: "view"
+         atrace_categories: "input"
+         ftrace_events: "sched/sched_switch"
+         # The default per-CPU kernel buffer overruns at 120 Hz on an 8-core
+         # tablet and silently drops most userspace slices.
+         buffer_size_kb: 16384
+         drain_period_ms: 250
+       }
+     }
+   }
+   data_sources { config { name: "android.surfaceflinger.frametimeline" } }
+   duration_ms: 15000
+   EOF
+   adb push ink.pbtx /data/misc/perfetto-configs/ink.pbtx
+   adb shell perfetto --txt -c /data/misc/perfetto-configs/ink.pbtx -o /data/misc/perfetto-traces/ink.pftrace
+   adb pull /data/misc/perfetto-traces/ink.pftrace
+   ```
+
+   Check the capture before reading it: in `trace_processor`,
+   `select name, idx, value from stats where value > 0 and (name like 'ftrace_cpu_overrun%' or name like 'traced_buf_%discarded%')`
+   must be empty, and `select count(*) from slice where name like 'v-note:%'` should be about
+   two per frame drawn. A capture with overruns is not evidence.
+
+   On API 29 (Note9) the plain `atrace_apps` config captured both sections (279 slices in 8 s).
+   On the Tab S8 Ultra (API 36) the same config captured almost nothing — 71 `Choreographer`
+   slices across 491 frames — which looks like the per-CPU ftrace buffer overrunning rather than
+   app sections being filtered, since the framework's own slices were lost too. The
+   `buffer_size_kb`/`drain_period_ms` lines above are the fix for that; **#318 could not verify
+   it on the tablet** (no device in that run). Whoever next measures on API 36: confirm the
+   stats query is clean and the slice count is right, then delete this paragraph's caveat. If
+   slices are still missing with no overruns, try `atrace_apps: "*"` and check the app is
+   debuggable (`dev` debug builds are) — profiling a release build needs
+   `<profileable android:shell="true"/>`.
+
 ### Emulator (WSL2 / Hyper-V)
 
 On **Windows + WSL2**, do **not** install the **Android Emulator hypervisor driver (AEHD)**. It conflicts with Hyper-V/WSL2 and often fails with:
