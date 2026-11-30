@@ -197,13 +197,23 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // A redirect that started the activity is still its intent when it
-        // is recreated, and its code is spent (#676): only the instance it
-        // started handles it. One that follows picks up what came of it.
-        // One that was refused (#678) starts the activity like any launch.
-        if (savedInstanceState == null && handleAuthorizationIntent(intent) == Redirect.Taken) return
+        // Only the instance a redirect started handles it (#676). One that
+        // follows picks up what came of it. One that was refused (#678)
+        // starts the activity like any launch.
+        if (savedInstanceState == null && tookLaunchRedirect()) return
         reloadSession()
         pending.redeeming?.let(::awaitRedeemed)
+    }
+
+    // The redirect that started the activity, handled once and then spent
+    // (#188). A recreated instance (a rotation) is handed the activity's
+    // intent as it last stood, so a redirect left there would be handed to
+    // it with a code that has already been exchanged. True when this instance
+    // took the redirect, so what comes of the sign-in is [awaitRedeemed]'s.
+    private fun tookLaunchRedirect(): Boolean {
+        val redirect = handleAuthorizationIntent(intent)
+        if (redirect != Redirect.NotOne) intent = Intent(this, MainActivity::class.java)
+        return redirect == Redirect.Taken
     }
 
     // Which screen fills the surface: an open page, the bin (#631), or the

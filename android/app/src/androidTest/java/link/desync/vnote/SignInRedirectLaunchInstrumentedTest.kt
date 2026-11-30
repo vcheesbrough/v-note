@@ -16,9 +16,10 @@ import org.junit.runner.RunWith
 
 /**
  * #676: the redirect that completes a sign-in *starts* the activity (it was
- * gone while the browser was up), so the redirect is the activity's intent
- * and every recreated instance is handed it again. Its code is exchanged by
- * the instance it started and by no other.
+ * gone while the browser was up), so the redirect is the activity's intent.
+ * Its code is exchanged by the instance it started and by no other, and the
+ * redirect is then spent (#188): a recreated instance is handed a plain
+ * launch, not the redirect.
  *
  * No Compose rule: this test launches the activity itself, with the
  * redirect, and reads what came of it from the device and the server.
@@ -48,9 +49,8 @@ class SignInRedirectLaunchInstrumentedTest {
         }
     }
 
-    // Recreated before `/me` has answered: the new instance is handed the
-    // same redirect, leaves its code alone, and asks `/me` with the tokens
-    // the first exchange gave.
+    // Recreated before `/me` has answered: the new instance exchanges no
+    // code, and asks `/me` with the tokens the first exchange gave.
     @Test
     fun aRedirectThatStartedTheActivityIsNotExchangedAgainWhileTheProfileCheckIsOut() {
         environment.meDelayMillis = ME_DELAY_MILLIS
