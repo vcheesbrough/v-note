@@ -79,6 +79,10 @@ class MainActivity : ComponentActivity() {
         // Internal so a test can deliver these as AppAuth does.
         internal const val AUTH_COMPLETED_ACTION = "link.desync.vnote.AUTH_COMPLETED"
         internal const val AUTH_CANCELED_ACTION = "link.desync.vnote.AUTH_CANCELED"
+
+        // Marks a sign-in intent the activity has handled (#188). Shows it,
+        // and nothing more: the app never reads it.
+        internal const val EXTRA_SIGN_IN_SPENT = "link.desync.vnote.SIGN_IN_SPENT"
         private const val AUTH_COMPLETED_REQUEST_CODE = 100
         private const val AUTH_CANCELED_REQUEST_CODE = 101
         private const val TAG = "VNoteSession"
@@ -197,13 +201,39 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // A redirect that started the activity is still its intent when it
-        // is recreated, and its code is spent (#676): only the instance it
-        // started handles it. One that follows picks up what came of it.
-        // One that was refused (#678) starts the activity like any launch.
-        if (savedInstanceState == null && handleAuthorizationIntent(intent) == Redirect.Taken) return
+        // Only the instance a redirect started handles it (#676). One that
+        // follows picks up what came of it. One that was refused (#678)
+        // starts the activity like any launch.
+        if (savedInstanceState == null && tookLaunchRedirect()) return
         reloadSession()
         pending.redeeming?.let(::awaitRedeemed)
+    }
+
+    // The redirect that started the activity, handled once and then spent
+    // (#188). A recreated instance (a rotation) is handed the activity's
+    // intent as it last stood, so a redirect left there would be handed to
+    // it with a code that has already been exchanged. That holds within the
+    // process only: one restored after the process died is handed the
+    // original intent again, and only the `savedInstanceState` check (#676)
+    // and the repository's refusal (#678) keep it from being handled. True
+    // when this instance took the redirect, so what comes of the sign-in is
+    // [awaitRedeemed]'s.
+    private fun tookLaunchRedirect(): Boolean {
+        val redirect = handleAuthorizationIntent(intent)
+        if (redirect != Redirect.NotOne) spend(intent)
+        return redirect == Redirect.Taken
+    }
+
+    // Spent in place, not replaced. Its action, data and address are what
+    // identify it, to the system and to anything that matches the activity
+    // against the intent that started it (ActivityScenario does), so they
+    // stay. What AppAuth put in its extras, the response and its code, goes.
+    // The mark left only shows it was spent here. Nothing acts on it: the
+    // only instance handed a spent intent is a recreated one, which skips it
+    // in [onCreate], and on [onNewIntent] the mark would be the sender's word.
+    // Replacing the extras reads none of the sender's.
+    private fun spend(intent: Intent) {
+        intent.replaceExtras(Bundle().apply { putBoolean(EXTRA_SIGN_IN_SPENT, true) })
     }
 
     // Which screen fills the surface: an open page, the bin (#631), or the

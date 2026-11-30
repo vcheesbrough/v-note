@@ -2,12 +2,15 @@ package link.desync.vnote
 
 import android.content.Intent
 import android.net.Uri
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import link.desync.vnote.auth.PendingAuthorization
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationServiceConfiguration
 import net.openid.appauth.ResponseTypeValues
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 
 /**
  * A browser sign-in completes (#671): hands the activity the redirect AppAuth
@@ -42,6 +45,31 @@ internal fun signInRedirect(tokenEndpoint: String): Intent {
  * the app started.
  */
 internal fun forgedSignInRedirect(tokenEndpoint: String): Intent = redirectAnswering(authorizationRequest(tokenEndpoint))
+
+/**
+ * The user backs out of the browser (#188): with a sign-in started first, as
+ * [signInRedirect] does, AppAuth's canceled intent, addressed to the activity.
+ */
+internal fun signInCancellation(tokenEndpoint: String): Intent {
+    pendingAuthorization().start(authorizationRequest(tokenEndpoint))
+    return Intent(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
+        .setAction(MainActivity.AUTH_CANCELED_ACTION)
+}
+
+/**
+ * Fails when the activity holds a sign-in intent it has not spent (#188). A
+ * recreated instance is handed what it holds. A spent one keeps its action,
+ * since that is part of what identifies it, but is marked and carries none
+ * of what AppAuth wrote.
+ */
+internal fun ActivityScenario<MainActivity>.assertHoldsNoLiveSignIn() {
+    var held: Intent? = null
+    onActivity { held = Intent(it.intent) }
+    val intent = held ?: return
+    if (intent.action != MainActivity.AUTH_COMPLETED_ACTION && intent.action != MainActivity.AUTH_CANCELED_ACTION) return
+    assertTrue("the sign-in intent it holds is spent", intent.getBooleanExtra(MainActivity.EXTRA_SIGN_IN_SPENT, false))
+    assertFalse("the response is gone from it", intent.hasExtra(AuthorizationResponse.EXTRA_RESPONSE))
+}
 
 /** A completed-sign-in intent whose extras are not what AppAuth writes. */
 internal fun malformedSignInRedirect(): Intent =
