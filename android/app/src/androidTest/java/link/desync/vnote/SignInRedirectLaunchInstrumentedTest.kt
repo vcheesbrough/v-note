@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
  * gone while the browser was up), so the redirect is the activity's intent.
  * Its code is exchanged by the instance it started and by no other, and the
  * redirect is then spent (#188): an instance recreated in the same process
- * is handed a plain launch, not the redirect.
+ * is handed it spent, without its response.
  *
  * No Compose rule: this test launches the activity itself, with the
  * redirect, and reads what came of it from the device and the server.

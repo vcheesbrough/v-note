@@ -46,7 +46,7 @@ class ForgedSignInRedirectLaunchInstrumentedTest {
     private fun startsSignedOut(intent: Intent) {
         ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             awaitSignedOut()
-            scenario.assertHoldsNoSignInIntent()
+            scenario.assertHoldsNoLiveSignIn()
 
             scenario.recreate()
 
@@ -56,7 +56,7 @@ class ForgedSignInRedirectLaunchInstrumentedTest {
             assertEquals("no code was exchanged", 0, environment.tokenRequests.get())
             assertNull(environment.tokenStore.accessToken())
             assertNull(environment.store.identity.current())
-            scenario.assertHoldsNoSignInIntent()
+            scenario.assertHoldsNoLiveSignIn()
         }
     }
 

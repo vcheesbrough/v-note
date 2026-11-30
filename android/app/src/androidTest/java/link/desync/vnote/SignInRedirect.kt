@@ -9,7 +9,8 @@ import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationServiceConfiguration
 import net.openid.appauth.ResponseTypeValues
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 
 /**
  * A browser sign-in completes (#671): hands the activity the redirect AppAuth
@@ -56,14 +57,18 @@ internal fun signInCancellation(tokenEndpoint: String): Intent {
 }
 
 /**
- * Fails when the activity still holds a sign-in intent (#188): one it has
- * handled is spent, and a recreated instance is handed what it holds.
+ * Fails when the activity holds a sign-in intent it has not spent (#188). A
+ * recreated instance is handed what it holds. A spent one keeps its action,
+ * since that is part of what identifies it, but is marked and carries none
+ * of what AppAuth wrote.
  */
-internal fun ActivityScenario<MainActivity>.assertHoldsNoSignInIntent() {
-    var action: String? = null
-    onActivity { action = it.intent?.action }
-    assertNotEquals("the activity no longer holds the redirect", MainActivity.AUTH_COMPLETED_ACTION, action)
-    assertNotEquals("the activity no longer holds the cancellation", MainActivity.AUTH_CANCELED_ACTION, action)
+internal fun ActivityScenario<MainActivity>.assertHoldsNoLiveSignIn() {
+    var held: Intent? = null
+    onActivity { held = Intent(it.intent) }
+    val intent = held ?: return
+    if (intent.action != MainActivity.AUTH_COMPLETED_ACTION && intent.action != MainActivity.AUTH_CANCELED_ACTION) return
+    assertTrue("the sign-in intent it holds is spent", intent.getBooleanExtra(MainActivity.EXTRA_SIGN_IN_SPENT, false))
+    assertFalse("the response is gone from it", intent.hasExtra(AuthorizationResponse.EXTRA_RESPONSE))
 }
 
 /** A completed-sign-in intent whose extras are not what AppAuth writes. */

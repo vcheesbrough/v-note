@@ -79,6 +79,9 @@ class MainActivity : ComponentActivity() {
         // Internal so a test can deliver these as AppAuth does.
         internal const val AUTH_COMPLETED_ACTION = "link.desync.vnote.AUTH_COMPLETED"
         internal const val AUTH_CANCELED_ACTION = "link.desync.vnote.AUTH_CANCELED"
+
+        // Marks a sign-in intent the activity has handled (#188).
+        internal const val EXTRA_SIGN_IN_SPENT = "link.desync.vnote.SIGN_IN_SPENT"
         private const val AUTH_COMPLETED_REQUEST_CODE = 100
         private const val AUTH_CANCELED_REQUEST_CODE = 101
         private const val TAG = "VNoteSession"
@@ -216,9 +219,22 @@ class MainActivity : ComponentActivity() {
     // [awaitRedeemed]'s.
     private fun tookLaunchRedirect(): Boolean {
         val redirect = handleAuthorizationIntent(intent)
-        if (redirect != Redirect.NotOne) intent = Intent(this, MainActivity::class.java)
+        if (redirect != Redirect.NotOne) spend(intent)
         return redirect == Redirect.Taken
     }
+
+    // Spent in place, not replaced. Its action, data and address are what
+    // identify it, to the system and to anything that matches the activity
+    // against the intent that started it (ActivityScenario does), so they
+    // stay. What AppAuth put in its extras, the response and its code, goes,
+    // and the mark left makes it no sign-in to [handleAuthorizationIntent].
+    private fun spend(intent: Intent) {
+        intent.replaceExtras(Bundle().apply { putBoolean(EXTRA_SIGN_IN_SPENT, true) })
+    }
+
+    // Reading an extra unparcels them all, and the sender's may name a class
+    // this app cannot load (#678): such an intent was not spent here.
+    private fun Intent.isSpent(): Boolean = runCatching { getBooleanExtra(EXTRA_SIGN_IN_SPENT, false) }.getOrDefault(false)
 
     // Which screen fills the surface: an open page, the bin (#631), or the
     // library (which is also the signed-out screen).
@@ -352,7 +368,8 @@ class MainActivity : ComponentActivity() {
     // on, and a refused one leaves the session, and the screen, as they were.
     private fun handleAuthorizationIntent(intent: Intent?): Redirect {
         val action = intent?.action
-        if (action != AUTH_COMPLETED_ACTION && action != AUTH_CANCELED_ACTION) {
+        // A spent one ([spend]) is about no sign-in any more.
+        if ((action != AUTH_COMPLETED_ACTION && action != AUTH_CANCELED_ACTION) || intent?.isSpent() == true) {
             return Redirect.NotOne
         }
         if (action == AUTH_CANCELED_ACTION) {

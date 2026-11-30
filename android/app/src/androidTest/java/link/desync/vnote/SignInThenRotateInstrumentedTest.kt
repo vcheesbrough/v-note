@@ -27,9 +27,9 @@ import org.junit.runner.RunWith
  *
  * Both ways a sign-in reaches the activity: delivered to the activity that
  * is running, and as the intent that starts it (the activity was gone while
- * the browser was up). In the second, the redirect is spent once handled:
- * it is no longer the activity's intent, which is what a recreated instance
- * is handed. So is a cancellation that starts it.
+ * the browser was up). In the second, the redirect is spent once handled,
+ * in the activity's intent, which is what a recreated instance is handed.
+ * So is a cancellation that starts it.
  */
 @RunWith(AndroidJUnit4::class)
 class SignInThenRotateInstrumentedTest {
@@ -67,14 +67,14 @@ class SignInThenRotateInstrumentedTest {
         ActivityScenario.launch<MainActivity>(signInCancellation(environment.tokenEndpoint)).use { scenario ->
             await("the cancellation to be reported") { hasText("Sign in was canceled") }
             assertNull("the sign-in that was out is over", pendingAuthorization().current())
-            scenario.assertHoldsNoSignInIntent()
+            scenario.assertHoldsNoLiveSignIn()
 
             scenario.recreate()
 
             await("the signed-out screen") { hasText("Sign in to continue") }
             assertEquals("no code was exchanged", 0, environment.tokenRequests.get())
             assertNull(tokenStore.accessToken())
-            scenario.assertHoldsNoSignInIntent()
+            scenario.assertHoldsNoLiveSignIn()
         }
     }
 
@@ -87,7 +87,7 @@ class SignInThenRotateInstrumentedTest {
         // Settled before the rotation, so what is counted after it is the
         // recreated instance's own.
         await("the library to load from the server") { libraryLoads() >= 1 }
-        scenario.assertHoldsNoSignInIntent()
+        scenario.assertHoldsNoLiveSignIn()
         val profileChecks = environment.meAskedAt.size
         val libraryLoads = libraryLoads()
 
@@ -109,7 +109,7 @@ class SignInThenRotateInstrumentedTest {
         assertEquals("still signed in", true, hasTag("create-page-button"))
         assertEquals(NEW_TOKEN, tokenStore.accessToken())
         assertEquals(NEXT.sub, store.identity.current()?.sub)
-        scenario.assertHoldsNoSignInIntent()
+        scenario.assertHoldsNoLiveSignIn()
     }
 
     // Library fetches that carried the sign-in's token.
