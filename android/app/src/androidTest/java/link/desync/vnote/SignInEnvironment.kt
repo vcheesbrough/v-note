@@ -104,6 +104,8 @@ internal class SignInEnvironment(
                 val serverUrl = server.url("/").toString().removeSuffix("/")
                 tokenStore = TokenStore(context)
                 tokenStore.clear()
+                // No sign-in is out with the browser until a test starts one.
+                pendingAuthorization().clear()
                 seed(holds(description.methodName))
                 MainActivity.apiClientFactory = { tokens, authRepository ->
                     // The identity provider cannot be reached from a test.
@@ -117,6 +119,7 @@ internal class SignInEnvironment(
                     MainActivity.apiClientFactory = null
                     apiClient?.shutdown()
                     tokenStore.clear()
+                    pendingAuthorization().clear()
                     server.close()
                 }
             }

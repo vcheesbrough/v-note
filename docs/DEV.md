@@ -424,6 +424,8 @@ Canvas input tests (`PageCanvasInputInstrumentedTest`) send `MotionEvent`s strai
 - **A test that swaps telemetry** (`Telemetry.install(recording)`) no longer leaves the replaced runtime's export loop running: `install` stops the runtime it replaces, and swapping back restarts it.
 - There is no test-only network security config: changing the build type would ripple through the CI lanes and lane keys, and the guard already covers AppAuth's `HttpURLConnection` through its `ConnectionBuilder`.
 
+**A sign-in is only what the app itself started (#678).** `MainActivity` is exported, so the completed and cancelled intents AppAuth delivers to it can be sent by any app on the device. `AuthRepository` remembers the authorization request it sends to the browser (`auth.PendingAuthorization`, encrypted preferences, so it survives the process dying while the browser is up) and acts on an intent only when it carries that request's `state`. Nothing else in the intent is believed: the code is exchanged with the remembered request's PKCE verifier at the remembered request's token endpoint, which came from the app's own discovery. A request is answered once, so the same intent delivered again is refused, as is anything that arrives with no sign-in out. A test that delivers a sign-in (`signInRedirect`, `completeSignIn` in `SignInRedirect.kt`) therefore starts one first, by storing a request whose provider is its mock server; `forgedSignInRedirect` is the same intent without that (`AuthRedirectInstrumentedTest`, `ForgedSignInRedirectInstrumentedTest`).
+
 ### Offline, captive portal and session expiry (#159, #651)
 
 The app is local-first: the library, every page's ink and an outbox of unsynced edits live in

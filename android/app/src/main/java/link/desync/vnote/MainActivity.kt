@@ -45,6 +45,7 @@ import link.desync.vnote.api.SessionExpiredException
 import link.desync.vnote.api.hostOf
 import link.desync.vnote.auth.AuthConfig
 import link.desync.vnote.auth.AuthRepository
+import link.desync.vnote.auth.SignInRedirect
 import link.desync.vnote.auth.TokenStore
 import link.desync.vnote.ink.LocalPageSync
 import link.desync.vnote.ink.PageCanvasScreen
@@ -75,9 +76,9 @@ import link.desync.vnote.ui.theme.VNoteTheme
 
 class MainActivity : ComponentActivity() {
     companion object {
-        // Internal so a test can deliver a completed sign-in as AppAuth does.
+        // Internal so a test can deliver these as AppAuth does.
         internal const val AUTH_COMPLETED_ACTION = "link.desync.vnote.AUTH_COMPLETED"
-        private const val AUTH_CANCELED_ACTION = "link.desync.vnote.AUTH_CANCELED"
+        internal const val AUTH_CANCELED_ACTION = "link.desync.vnote.AUTH_CANCELED"
         private const val AUTH_COMPLETED_REQUEST_CODE = 100
         private const val AUTH_CANCELED_REQUEST_CODE = 101
         private const val TAG = "VNoteSession"
@@ -199,7 +200,8 @@ class MainActivity : ComponentActivity() {
         // A redirect that started the activity is still its intent when it
         // is recreated, and its code is spent (#676): only the instance it
         // started handles it. One that follows picks up what came of it.
-        if (savedInstanceState == null && handleAuthorizationIntent(intent)) return
+        // One that was refused (#678) starts the activity like any launch.
+        if (savedInstanceState == null && handleAuthorizationIntent(intent) == Redirect.Taken) return
         reloadSession()
         pending.redeeming?.let(::awaitRedeemed)
     }
@@ -256,8 +258,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // A redirect is not kept as the activity's intent (#676): it is
-        // handled here, once.
-        if (!handleAuthorizationIntent(intent)) setIntent(intent)
+        // handled here, once, or refused (#678).
+        if (handleAuthorizationIntent(intent) == Redirect.NotOne) setIntent(intent)
     }
 
     override fun onDestroy() {
@@ -318,23 +320,49 @@ class MainActivity : ComponentActivity() {
         return PendingIntent.FLAG_UPDATE_CURRENT or mutabilityFlag
     }
 
-    private fun handleAuthorizationIntent(intent: Intent?): Boolean {
+    // What an intent delivered to the activity was, as far as a sign-in goes.
+    private enum class Redirect {
+        // Not about a sign-in at all.
+        NotOne,
+
+        // About a sign-in this app does not have out (#678): nothing changed.
+        Refused,
+
+        // The answer to the sign-in that was out.
+        Taken,
+    }
+
+    // The activity is exported, so these intents come from AppAuth or from
+    // anything else on the device (#678). [AuthRepository] says which: only
+    // an answer to the request the app itself sent to the browser is acted
+    // on, and a refused one leaves the session, and the screen, as they were.
+    private fun handleAuthorizationIntent(intent: Intent?): Redirect {
         val action = intent?.action
         if (action != AUTH_COMPLETED_ACTION && action != AUTH_CANCELED_ACTION) {
-            return false
+            return Redirect.NotOne
         }
         if (action == AUTH_CANCELED_ACTION) {
+            if (!authRepository.cancelLogin()) return refused("cancellation")
             AppLog.i(TAG, "sign in canceled")
             if (sessionState.value !is SessionState.SignedIn) sessionState.value = SessionState.Error("Sign in was canceled")
-            return true
+            return Redirect.Taken
         }
 
         // Exchanged on [pending]'s scope, not this instance's (#676): the
         // code can be spent once, so the exchange has to finish whatever
         // happens to the activity, and the instance then alive takes it.
         val repository = authRepository
-        awaitRedeemed(pending.redeem { repository.handleAuthorizationResponse(intent) })
-        return true
+        when (val redirect = repository.receiveRedirect(intent)) {
+            SignInRedirect.Refused -> return refused("redirect")
+            is SignInRedirect.Failed -> awaitRedeemed(pending.redeem { Result.failure(redirect.error) })
+            is SignInRedirect.Accepted -> awaitRedeemed(pending.redeem { repository.redeem(redirect) })
+        }
+        return Redirect.Taken
+    }
+
+    private fun refused(what: String): Redirect {
+        AppLog.w(TAG, "ignored a sign-in $what that answers no sign-in this app started")
+        return Redirect.Refused
     }
 
     // The tokens a redirect's code was exchanged for, when they arrive.
