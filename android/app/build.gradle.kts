@@ -194,6 +194,10 @@ dependencies {
     // Named trace sections around the ink draw layers, so a Perfetto capture on
     // a real tablet shows which layer a frame was spent in. See card #312.
     implementation("androidx.tracing:tracing-ktx:2.0.2")
+    // Draws the live stroke a little ahead of the last real stylus sample
+    // (#318). Uses the platform's MotionPredictor on API 34+, a Kalman filter
+    // below; the predicted points are never part of a stroke.
+    implementation("androidx.input:input-motionprediction:1.0.1")
 
     testImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     testImplementation("org.json:json:20260814")

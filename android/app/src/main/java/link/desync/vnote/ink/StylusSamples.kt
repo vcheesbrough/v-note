@@ -62,3 +62,21 @@ internal fun MotionEvent.capturedHistoricalPressure(
     capturesPressure: Boolean,
     pointerIndex: Int = 0,
 ): Double? = normalizePressure(getHistoricalPressure(pointerIndex, index), capturesPressure)
+
+// The stylus's predicted positions in a predictor's output, oldest first, in
+// world space. Empty when the prediction does not carry the stylus pointer: the
+// predictor may be following a finger that went down first.
+internal fun MotionEvent.predictedWorldPoints(
+    stylusPointerId: Int,
+    viewport: ViewportTransform,
+    startTime: Long,
+    capturesPressure: Boolean,
+): List<StrokePoint> {
+    val index = findPointerIndex(stylusPointerId)
+    if (index < 0) return emptyList()
+    val history =
+        (0 until historySize).map { h ->
+            historicalWorldPoint(h, viewport, startTime, capturedHistoricalPressure(h, capturesPressure, index), index)
+        }
+    return history + toWorldPoint(viewport, startTime, capturedPressure(capturesPressure, index), index)
+}

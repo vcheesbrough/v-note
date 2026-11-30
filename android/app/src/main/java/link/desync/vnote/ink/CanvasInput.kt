@@ -1,5 +1,6 @@
 package link.desync.vnote.ink
 
+import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -7,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
+import androidx.input.motionprediction.MotionEventPredictor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -14,6 +16,7 @@ import kotlinx.coroutines.launch
 import link.desync.vnote.model.Stroke
 import link.desync.vnote.model.StrokePoint
 import link.desync.vnote.model.StrokeStyle
+import link.desync.vnote.telemetry.AppLog
 
 // The canvas's touch handling: one MotionEvent stream, split per pointer into
 // stylus ink/erasing and finger pan/zoom with momentum.
@@ -25,6 +28,7 @@ import link.desync.vnote.model.StrokeStyle
 // (#390). Owning the whole stream here lets each pointer be routed on its own.
 
 private const val NANOS_PER_SECOND = 1_000_000_000f
+private const val TAG = "CanvasInput"
 
 internal enum class PointerRole { Stylus, Finger, Ignored }
 
@@ -92,6 +96,15 @@ internal class CanvasInputs {
     var eraserRadiusPx: Float = 0f
     var onStrokeFinished: (Stroke) -> Unit = {}
     var onStrokesErased: (Collection<String>) -> Unit = {}
+
+    // Ask the view to deliver this stylus stream unbatched (#318): Android
+    // otherwise coalesces a frame's samples and hands them over just before
+    // the frame, a frame later than they were drawn with the pen.
+    var requestUnbufferedDispatch: (MotionEvent) -> Unit = {}
+
+    // Predicts where the nib is going, so the live layer can draw a little
+    // ahead of the last real sample. Null where there is no view (tests).
+    var predictor: MotionEventPredictor? = null
 }
 
 internal class CanvasInputController(
@@ -267,6 +280,12 @@ internal class StylusGesture(
     val liveStroke = mutableStateListOf<StrokePoint>()
     val liveEraserPath = mutableStateListOf<StrokePoint>()
 
+    // Where the predictor expects the nib next (#318): drawn after the live
+    // stroke on the live layer only. Never part of [liveStroke], never
+    // committed — a guess, replaced by the real samples when they arrive.
+    var livePrediction by mutableStateOf<List<StrokePoint>>(emptyList())
+        private set
+
     // The style captured at touch-down, so a palette change mid-stroke cannot
     // restyle it. Null while erasing or idle.
     var liveStyle by mutableStateOf<StrokeStyle?>(null)
@@ -274,6 +293,11 @@ internal class StylusGesture(
 
     private var tool: CanvasTool? = null
     private var startTime = 0L
+    private var pointerId = 0
+    private var unbufferedRequested = false
+    private var predicting = false
+    private var predictorOwesEnd = false
+    private var lastPredicted: PredictedSample? = null
     private val erasedThisGesture = mutableSetOf<String>()
 
     val isActive: Boolean get() = tool != null
@@ -285,6 +309,8 @@ internal class StylusGesture(
     ) {
         clear()
         startTime = event.eventTime
+        pointerId = event.getPointerId(index)
+        predicting = event.actionMasked == MotionEvent.ACTION_DOWN
         val active =
             effectiveCanvasTool(
                 inputs.selectedTool,
@@ -295,7 +321,12 @@ internal class StylusGesture(
         tool = active
         liveStyle = inputs.drawingStyle.takeIf { active == CanvasTool.Drawing }
         val point = sample(event, index)
-        if (active == CanvasTool.Drawing) liveStroke.add(point) else erase(point)
+        if (active == CanvasTool.Drawing) {
+            liveStroke.add(point)
+            afterDrawingSample(event)
+        } else {
+            erase(point)
+        }
     }
 
     fun move(
@@ -319,11 +350,90 @@ internal class StylusGesture(
                     )
                 }
                 liveStroke.add(sample(event, index))
+                afterDrawingSample(event)
             }
             CanvasTool.Eraser -> erase(sample(event, index))
             null -> Unit
         }
     }
+
+    // Only ink is unbuffered and predicted: the eraser hit-tests the page on
+    // every sample (#250), so more samples would only cost it more.
+    private fun afterDrawingSample(event: MotionEvent) {
+        // The view honours a request only on ACTION_DOWN or ACTION_MOVE, so a
+        // pen that landed beside a resting finger (ACTION_POINTER_DOWN) asks on
+        // its first move. It lapses by itself when the stream ends.
+        val action = event.actionMasked
+        if (!unbufferedRequested && (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE)) {
+            unbufferedRequested = true
+            inputs.requestUnbufferedDispatch(event)
+        }
+        val predicted = recordForPrediction(event)?.predict()
+        livePrediction =
+            if (predicted == null) {
+                emptyList()
+            } else {
+                try {
+                    predicted.predictedWorldPoints(pointerId, viewport(), startTime, liveStyle != null)
+                } finally {
+                    predicted.recycle()
+                }
+            }
+    }
+
+    // Predictors follow one pointer through a whole stream, from its
+    // ACTION_DOWN, so only a pen that started the stream alone is predicted,
+    // and only while it is alone; one that joined a resting hand simply draws
+    // without. A hand landing mid-stroke ends prediction for the stroke rather
+    // than leave the predictor a stream with a gap in it. A predictor that
+    // still rejects the stream stops predicting for the rest of the stroke —
+    // a guess is never worth a dropped stroke.
+    private fun recordForPrediction(event: MotionEvent): MotionEventPredictor? {
+        val predictor = inputs.predictor?.takeIf { predicting } ?: return null
+        if (event.pointerCount != 1) {
+            endPrediction()
+            return null
+        }
+        if (!feed(predictor, event)) {
+            predicting = false
+            predictorOwesEnd = false
+            return null
+        }
+        val action = event.actionMasked
+        predictorOwesEnd = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL
+        if (predictorOwesEnd) lastPredicted = PredictedSample(event)
+        return predictor
+    }
+
+    // The platform predictor (API 34+) clears its history only on ACTION_UP
+    // or ACTION_CANCEL, so a stream it saw that ended any other way — a
+    // cancel, a pen lifting beside a resting hand, a hand landing mid-stroke —
+    // is closed with a synthetic cancel. Otherwise the next stroke's first
+    // prediction is extrapolated from the end of this one.
+    private fun endPrediction() {
+        predicting = false
+        if (!predictorOwesEnd) return
+        predictorOwesEnd = false
+        val predictor = inputs.predictor ?: return
+        val cancel = lastPredicted?.cancel(pointerId) ?: return
+        try {
+            feed(predictor, cancel)
+        } finally {
+            cancel.recycle()
+        }
+    }
+
+    private fun feed(
+        predictor: MotionEventPredictor,
+        event: MotionEvent,
+    ): Boolean =
+        try {
+            predictor.record(event)
+            true
+        } catch (rejected: IllegalArgumentException) {
+            AppLog.w(TAG, "motion prediction rejected the stylus stream; drawing without it", rejected)
+            false
+        }
 
     fun finish(
         event: MotionEvent,
@@ -334,6 +444,8 @@ internal class StylusGesture(
         when (tool) {
             CanvasTool.Drawing -> {
                 liveStroke.add(point)
+                // The predictor resets on the stream's end.
+                recordForPrediction(event)
                 if (style != null) {
                     inputs.onStrokeFinished(Stroke(points = liveStroke.toList(), style = style))
                 }
@@ -345,8 +457,12 @@ internal class StylusGesture(
     }
 
     fun clear() {
+        endPrediction()
+        lastPredicted = null
         liveStroke.clear()
         liveEraserPath.clear()
+        livePrediction = emptyList()
+        unbufferedRequested = false
         tool = null
         liveStyle = null
         erasedThisGesture.clear()
@@ -438,4 +554,45 @@ private suspend fun runPanMomentum(
         onPan(velocity * deltaSeconds)
         velocity = dampVelocity(velocity, deltaSeconds)
     }
+}
+
+// What a synthetic end-of-stream for the predictor needs from the last event
+// it was fed: the same device, source and stream, at the pen's last position.
+private class PredictedSample(
+    event: MotionEvent,
+) {
+    private val downTime = event.downTime
+    private val x = event.getX(0)
+    private val y = event.getY(0)
+    private val toolType = event.getToolType(0)
+    private val deviceId = event.deviceId
+    private val source = event.source
+
+    fun cancel(pointerId: Int): MotionEvent =
+        MotionEvent.obtain(
+            downTime,
+            SystemClock.uptimeMillis(),
+            MotionEvent.ACTION_CANCEL,
+            1,
+            arrayOf(
+                MotionEvent.PointerProperties().also {
+                    it.id = pointerId
+                    it.toolType = toolType
+                },
+            ),
+            arrayOf(
+                MotionEvent.PointerCoords().also {
+                    it.x = x
+                    it.y = y
+                },
+            ),
+            0,
+            0,
+            1f,
+            1f,
+            deviceId,
+            0,
+            source,
+            0,
+        )
 }
