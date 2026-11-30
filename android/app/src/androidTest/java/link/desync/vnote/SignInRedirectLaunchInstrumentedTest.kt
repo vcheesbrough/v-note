@@ -60,8 +60,9 @@ class SignInRedirectLaunchInstrumentedTest {
             scenario.recreate()
 
             await("the sign-in to be stored") { tokenStore.accessToken() == NEW_TOKEN }
+            // The identity is saved just after the tokens, on the main thread.
+            await("the identity to be saved") { store.identity.current()?.sub == NEXT.sub }
             assertEquals("the code was exchanged once", 1, environment.tokenRequests.get())
-            assertEquals(NEXT.sub, store.identity.current()?.sub)
             assertEquals(
                 "nothing used the sign-in's token before the new instance's /me answered",
                 emptyList<String>(),

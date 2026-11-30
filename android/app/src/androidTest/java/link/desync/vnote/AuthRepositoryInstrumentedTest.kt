@@ -7,14 +7,12 @@ import kotlinx.coroutines.runBlocking
 import link.desync.vnote.auth.AuthConfig
 import link.desync.vnote.auth.AuthRepository
 import link.desync.vnote.auth.RefreshOutcome
+import link.desync.vnote.auth.SignInRedirect
 import link.desync.vnote.auth.TokenStore
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.SocketEffect
-import net.openid.appauth.AuthorizationRequest
-import net.openid.appauth.AuthorizationResponse
 import net.openid.appauth.AuthorizationServiceConfiguration
-import net.openid.appauth.ResponseTypeValues
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -64,6 +62,7 @@ class AuthRepositoryInstrumentedTest {
     fun tearDown() {
         authRepository.shutdown()
         tokenStore.clear()
+        pendingAuthorization().clear()
         server.close()
     }
 
@@ -85,7 +84,7 @@ class AuthRepositoryInstrumentedTest {
 
         val result =
             runBlocking {
-                authRepository.handleAuthorizationResponse(authorizationResponseIntent("auth-code"))
+                signIn("auth-code")
             }
 
         val tokens = result.getOrThrow()
@@ -115,7 +114,7 @@ class AuthRepositoryInstrumentedTest {
 
         val tokens =
             runBlocking {
-                authRepository.handleAuthorizationResponse(authorizationResponseIntent("auth-code"))
+                signIn("auth-code")
             }.getOrThrow()
 
         assertEquals("signed-in-access", tokens.accessToken)
@@ -425,22 +424,12 @@ class AuthRepositoryInstrumentedTest {
             serviceConfigurationOverride = serviceConfigurationOverride,
         )
 
-    private fun authorizationResponseIntent(code: String): android.content.Intent {
-        val request =
-            AuthorizationRequest
-                .Builder(
-                    serviceConfiguration,
-                    "v-note-dev",
-                    ResponseTypeValues.CODE,
-                    Uri.parse("https://v-notes-dev.desync.link/auth/mobile/callback"),
-                ).setScopes("openid", "profile", "email", "offline_access", "v-note:dev:access")
-                .build()
-        return AuthorizationResponse
-            .Builder(request)
-            .setState(request.state)
-            .setAuthorizationCode(code)
-            .build()
-            .toIntent()
+    // A sign-in from the request the app sends to the browser to the
+    // tokens its code is exchanged for: everything but the browser.
+    private suspend fun signIn(code: String): Result<TokenStore.Tokens> {
+        val request = authRepository.startAuthorization()
+        val redirect = authRepository.receiveRedirect(redirectAnswering(request, code))
+        return authRepository.redeem(redirect as SignInRedirect.Accepted)
     }
 
     private fun html(code: Int): MockResponse =
