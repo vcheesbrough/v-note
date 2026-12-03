@@ -254,6 +254,92 @@ class LibraryStateHolderTest {
     }
 
     /**
+     * #638: back from a page while the channel is down, the refetch loads the
+     * list but leaves the banner. Clearing it would claim a live library, and
+     * the next failed reconnect would only put it back: a flicker.
+     */
+    @Test
+    fun backToTheLibraryWhileTheChannelIsDownKeepsTheBanner() {
+        val api = ChannelControlledApiClient()
+        val holder = holderWith(api)
+        holder.start()
+        api.openChannel()
+        api.completeListPages(Result.success(listOf(page("a"))))
+        api.failChannel("Realtime disconnected")
+        assertEquals("reconnecting, not open yet", 2, api.socketsOpened)
+        holder.openPage(page("a"))
+
+        holder.closePage()
+        assertEquals("closing the page refetches", 2, api.listPagesCalls)
+        api.completeListPages(Result.success(listOf(page("b"), page("a"))))
+
+        assertEquals(listOf("b", "a"), holder.pages.map { it.id })
+        assertEquals("Realtime disconnected", holder.error)
+    }
+
+    /**
+     * What counts is whether the channel is down when the refetch lands, not
+     * when it started: here the channel fails while the list is on its way,
+     * and the refetch lands during the reconnect's wait.
+     */
+    @Test
+    fun aChannelThatFailsWhileTheRefetchIsInFlightKeepsTheBanner() {
+        val api = ChannelControlledApiClient()
+        val holder = holderWith(api, Backoff { LONG_WAIT_MILLIS })
+        holder.start()
+        api.openChannel()
+        api.completeListPages(Result.success(listOf(page("a"))))
+        holder.openPage(page("a"))
+
+        holder.closePage()
+        api.failChannel("Realtime disconnected")
+        assertEquals("waiting out the backoff, no new channel yet", 1, api.socketsOpened)
+        api.completeListPages(Result.success(listOf(page("b"), page("a"))))
+
+        assertEquals(listOf("b", "a"), holder.pages.map { it.id })
+        assertEquals("Realtime disconnected", holder.error)
+    }
+
+    /** The same refetch with the channel open does clear a stale banner. */
+    @Test
+    fun backToTheLibraryWithTheChannelOpenClearsTheBanner() {
+        val api = ChannelControlledApiClient()
+        val holder = holderWith(api)
+        holder.start()
+        api.openChannel()
+        api.completeListPages(Result.failure(RuntimeException("offline")))
+        assertEquals("offline", holder.error)
+        holder.openPage(page("a"))
+
+        holder.closePage()
+        api.completeListPages(Result.success(listOf(page("a"))))
+
+        assertEquals(listOf("a"), holder.pages.map { it.id })
+        assertNull(holder.error)
+    }
+
+    /**
+     * Once the channel that replaced a failed one opens, the library is live
+     * again, and the refetch on the way back from a page clears the banner.
+     */
+    @Test
+    fun backToTheLibraryAfterTheChannelReopensClearsTheBanner() {
+        val api = ChannelControlledApiClient()
+        val holder = holderWith(api)
+        holder.start()
+        api.failChannel("Realtime connection failed: HTTP 503")
+        api.completeListPages(Result.success(listOf(page("a"))))
+        api.openChannel()
+        api.completeListPages(Result.failure(RuntimeException("offline")))
+        assertEquals("offline", holder.error)
+
+        holder.closePage()
+        api.completeListPages(Result.success(listOf(page("a"))))
+
+        assertNull(holder.error)
+    }
+
+    /**
      * A refused channel's snapshot that lands after sign-out is dropped, and
      * the channel it was taken for does not reconnect: no stray socket.
      */

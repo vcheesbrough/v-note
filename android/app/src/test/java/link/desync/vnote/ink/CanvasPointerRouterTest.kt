@@ -40,6 +40,29 @@ class CanvasPointerRouterTest {
         assertEquals(PointerRole.Stylus, router.down(pointerId = 2, isStylus = true))
     }
 
+    // #687: a rotation interrupts the stream. A hand that joins it then must
+    // not pan the page, under a pen or as a third finger of a pinch.
+    @Test
+    fun anAbandonedStreamTakesNoNewFingerButStillTakesAPen() {
+        val router = CanvasPointerRouter()
+        router.down(pointerId = 0, isStylus = true)
+        router.abandon()
+        assertNull("the pen down is forgotten", router.stylusPointerId)
+        assertEquals("so is its pointer", PointerRole.Ignored, router.roleOf(0))
+        assertEquals("a hand that lands is a resting hand", PointerRole.Ignored, router.down(pointerId = 1, isStylus = false))
+        assertEquals("a pen that lands draws", PointerRole.Stylus, router.down(pointerId = 2, isStylus = true))
+
+        val pinch = CanvasPointerRouter()
+        pinch.down(pointerId = 0, isStylus = false)
+        pinch.down(pointerId = 1, isStylus = false)
+        pinch.abandon()
+        assertEquals("the pinch's fingers no longer pan", PointerRole.Ignored, pinch.roleOf(1))
+        assertEquals("nor does a third finger", PointerRole.Ignored, pinch.down(pointerId = 2, isStylus = false))
+
+        pinch.reset()
+        assertEquals("the next stream pans again", PointerRole.Finger, pinch.down(pointerId = 0, isStylus = false))
+    }
+
     @Test
     fun aSecondStylusContactWhileOneDrawsIsIgnored() {
         val router = CanvasPointerRouter()

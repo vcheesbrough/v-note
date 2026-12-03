@@ -18,8 +18,13 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:networkSecurityConfig="@xml/network_security_config"
         tools:targetApi="31">
+        <!-- A rotation, split-screen or window resize is handled in place (#687):
+             recreating the activity rebuilt the library holder and dropped the
+             open page, the bin screen, zoom, pan and the selected tool. Compose
+             lays out again at the new size; the canvas stays anchored top-left. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
