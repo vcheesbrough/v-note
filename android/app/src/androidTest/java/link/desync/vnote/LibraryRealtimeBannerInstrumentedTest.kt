@@ -86,6 +86,22 @@ class LibraryRealtimeBannerInstrumentedTest {
         assertEquals(SyncIndicator.Offline, status.indicator)
     }
 
+    /**
+     * A channel refused before it ever opens (#635) takes a list of its own
+     * before it waits to reconnect. That list loads, but the problem stays:
+     * clearing it flickered Offline and Synced on every reconnect.
+     */
+    @Test
+    fun aChannelThatNeverOpensKeepsTheStatusProblemAfterItsFallbackList() {
+        val holder = startedHolder()
+
+        onMain { checkNotNull(listener).onError("Realtime connection failed: HTTP 503") }
+
+        assertEquals("the fallback list loads", listOf("a"), holder.pages.map { it.id })
+        assertNotNull("the channel never opened", status.problem)
+        assertEquals(SyncIndicator.Offline, status.indicator)
+    }
+
     @Test
     fun backToTheLibraryWithTheChannelOpenClearsAStaleProblem() {
         val holder = startedHolder()
