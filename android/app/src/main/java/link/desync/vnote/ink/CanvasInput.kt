@@ -85,6 +85,16 @@ internal class CanvasPointerRouter {
         fingerIds.clear()
         stylusTouchedThisStream = false
     }
+
+    // The stream was interrupted (#687): its pointers are forgotten, and a
+    // finger that joins it is a resting hand, as if a stylus had touched,
+    // until every pointer is up and the next ACTION_DOWN resets. A pen may
+    // still land and draw.
+    fun abandon() {
+        stylusPointerId = null
+        fingerIds.clear()
+        stylusTouchedThisStream = true
+    }
 }
 
 // What the canvas's current composition says. Written after every composition,
@@ -150,14 +160,18 @@ internal class CanvasInputController(
     // A pointer still down now reports in a different frame, so whatever it
     // was doing is dropped whole, as a cancel would: the stroke or erase in
     // progress, the eraser cursor, and a pinch or fling, which would
-    // otherwise carry on moving the page. The rest of that stream is
-    // ignored; the next touch starts afresh.
+    // otherwise carry on moving the page. The pointers already down are
+    // ignored, and a finger joining them is a resting hand; a pen that lands
+    // draws. The side-button eraser is disarmed too: its pen's lift, which
+    // would have disarmed it, now goes unseen. A button still held arms it
+    // again on the next hover or press.
     fun cancelGesture() {
         stylus.clear()
-        router.reset()
+        router.abandon()
         pan.stop()
         hoverShowsEraser = false
         hoverEraserPoint = null
+        hoverButtonEraserArmed = false
     }
 
     private fun onHover(
