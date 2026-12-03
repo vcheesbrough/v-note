@@ -146,6 +146,20 @@ internal class CanvasInputController(
         pan.stop()
     }
 
+    // The device turned, or the window was resized, under the canvas (#687).
+    // A pointer still down now reports in a different frame, so whatever it
+    // was doing is dropped whole, as a cancel would: the stroke or erase in
+    // progress, the eraser cursor, and a pinch or fling, which would
+    // otherwise carry on moving the page. The rest of that stream is
+    // ignored; the next touch starts afresh.
+    fun cancelGesture() {
+        stylus.clear()
+        router.reset()
+        pan.stop()
+        hoverShowsEraser = false
+        hoverEraserPoint = null
+    }
+
     private fun onHover(
         event: MotionEvent,
         action: Int,
