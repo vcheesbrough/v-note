@@ -117,10 +117,9 @@ internal class LibraryStateHolder(
         // own snapshot once its channel opens. Events that arrive on the live
         // channel meanwhile are replayed on top, so this refetch cannot roll
         // one back either. While the channel is down the list it loads does not
-        // hide the banner (#638): the next failed reconnect would only put it
-        // back a moment later, and until then it would claim a live library.
+        // hide the banner (#638; see [loadSnapshot]).
         val generation = connectionGeneration
-        reconnectScope.launch { loadSnapshot(generation, clearsError = !realtimeDown) }
+        reconnectScope.launch { loadSnapshot(generation) }
     }
 
     // A new page, made on the device with an id minted here (#159), so it
@@ -261,7 +260,12 @@ internal class LibraryStateHolder(
     // snapshot is stale by then, and must neither repopulate a signed-out
     // library nor let a superseded channel reconnect. [clearsError] is false
     // when the channel is down, so a list that loaded does not hide the banner
-    // saying realtime is not live.
+    // saying realtime is not live. Any refetch that lands while the channel is
+    // down keeps it too (#638), whichever banner the app shows: the holder's
+    // error, or the sync status's problem. Clearing it would claim a live
+    // library, and the next failed reconnect would only put it back a moment
+    // later. Read when the fetch lands, not when it starts: the channel may
+    // have failed in between.
     private suspend fun loadSnapshot(
         generation: Int,
         clearsError: Boolean = true,
@@ -288,10 +292,11 @@ internal class LibraryStateHolder(
                 pages = current + pages.filter { it.id in localOnly && current.none { listed -> listed.id == it.id } }
                 // The server's rows carry the server's times.
                 localTimes.listedByServer(current)
+                val live = clearsError && !realtimeDown
                 if (local.status == null) {
-                    if (clearsError) error = null
+                    if (live) error = null
                 } else {
-                    local.onSnapshot()
+                    local.onSnapshot(reachable = live)
                 }
             },
             // The library is the device's copy whatever the server says; why

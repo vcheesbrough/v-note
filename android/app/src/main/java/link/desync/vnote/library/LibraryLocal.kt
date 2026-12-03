@@ -29,8 +29,11 @@ internal class LibraryLocal(
         retryNow()
     }
 
-    fun onSnapshot() {
-        status?.reportReachable()
+    // A fresh list from the server. [reachable] is false while the library
+    // channel is down (#638): the list synced, but the problem the channel
+    // reported stands until a channel opens.
+    fun onSnapshot(reachable: Boolean = true) {
+        if (reachable) status?.reportReachable()
         status?.markSynced()
     }
 

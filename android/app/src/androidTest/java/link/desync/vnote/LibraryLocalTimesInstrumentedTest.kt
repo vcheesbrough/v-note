@@ -3,6 +3,7 @@ package link.desync.vnote
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -37,7 +38,10 @@ class LibraryLocalTimesInstrumentedTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val store = LocalStore.shared(context)
     private val tokenStore = TokenStore(context)
-    private val scope = CoroutineScope(Job())
+
+    // Main-dispatched, as the activity's lifecycle scope is: the holder's
+    // state, and the refetch closing the page starts, are UI-thread only.
+    private val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
 
     // Only the refetch on close is ever asked for, and it never answers.
     private val apiClient: ApiClient =
