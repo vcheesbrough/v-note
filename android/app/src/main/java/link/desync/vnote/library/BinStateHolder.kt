@@ -33,6 +33,10 @@ internal class BinStateHolder(
     // the UI thread.
     private val fetchRecorders = mutableListOf<EventRecorder>()
 
+    // Readable so tests can see each fetch drop its recorder once it lands,
+    // rather than leaving one that grows with every later event.
+    internal val fetchesInFlight: Int get() = fetchRecorders.size
+
     var showing by mutableStateOf(false)
         private set
 

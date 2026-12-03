@@ -122,7 +122,7 @@ class BinStateHolderTest {
         assertEquals(listOf("second", "first"), holder.pages.map { it.id })
     }
 
-    /** A failed fetch keeps the events already applied to the list. */
+    /** A failed fetch keeps the events already applied to the list, and stops recording. */
     @Test
     fun aFailedFetchKeepsTheEventsApplied() {
         holder.open()
@@ -132,13 +132,16 @@ class BinStateHolderTest {
 
         assertEquals(listOf("live"), holder.pages.map { it.id })
         assertEquals(listOf<String?>("offline"), errors)
+        assertEquals(0, holder.fetchesInFlight)
     }
 
-    /** Once the fetch has landed, later events apply once, not again on a stale recording. */
+    /** Once the fetch has landed it stops recording, and a later event applies straight to the listed pages. */
     @Test
     fun eventsAfterTheFetchLandsApplyDirectly() {
         holder.open()
+        assertEquals(1, holder.fetchesInFlight)
         api.completeListBin(Result.success(listOf(binned("a", "2026-12-01T00:00:00Z"))))
+        assertEquals(0, holder.fetchesInFlight)
 
         holder.apply(LibraryEvent.PageRestored(page("a")))
 
