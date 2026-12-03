@@ -1,5 +1,8 @@
 package link.desync.vnote.ink
 
+import android.content.res.Configuration
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -21,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.util.Consumer
 import androidx.input.motionprediction.MotionEventPredictor
 import androidx.tracing.trace
 import link.desync.vnote.model.Stroke
@@ -71,6 +75,16 @@ internal fun InkCanvas(
     }
     DisposableEffect(Unit) {
         onDispose { input.dispose() }
+    }
+    // The activity handles rotation and resizing in place (#687), and those
+    // are the only configuration changes it is told of: any other recreates
+    // it. Heard straight from the activity, not on the next composition: a
+    // touch event can be handled before that runs.
+    val activity = LocalActivity.current as? ComponentActivity
+    DisposableEffect(activity) {
+        val onFrameChanged = Consumer<Configuration> { input.cancelGesture() }
+        activity?.addOnConfigurationChangedListener(onFrameChanged)
+        onDispose { activity?.removeOnConfigurationChangedListener(onFrameChanged) }
     }
 
     Box(
