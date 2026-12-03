@@ -69,6 +69,11 @@ internal class LibraryStateHolder(
 
     private var librarySocket: WebSocket? = null
 
+    // The newest channel ended and its replacement has not opened yet (#638):
+    // the banner says realtime is not live, and only a channel that opens may
+    // take it down. UI thread only.
+    private var realtimeDown = false
+
     // The wait before the next reconnect, while there is one: what
     // [retryNow] cuts short. Set on OkHttp's thread, read on the UI thread.
     @Volatile
@@ -111,9 +116,11 @@ internal class LibraryStateHolder(
         // because each of those either clears the list deliberately or takes its
         // own snapshot once its channel opens. Events that arrive on the live
         // channel meanwhile are replayed on top, so this refetch cannot roll
-        // one back either.
+        // one back either. While the channel is down the list it loads does not
+        // hide the banner (#638): the next failed reconnect would only put it
+        // back a moment later, and until then it would claim a live library.
         val generation = connectionGeneration
-        CoroutineScope(Dispatchers.Main).launch { loadSnapshot(generation) }
+        reconnectScope.launch { loadSnapshot(generation, clearsError = !realtimeDown) }
     }
 
     // A new page, made on the device with an id minted here (#159), so it
@@ -190,6 +197,7 @@ internal class LibraryStateHolder(
         librarySocket?.close(1000, "closed")
         librarySocket = null
         connectionGeneration += 1
+        realtimeDown = false
         pageState = emptyList()
         localTimes.clear()
         selectedPage = null
@@ -308,6 +316,7 @@ internal class LibraryStateHolder(
         val reconnectAfter = { failure: ConnectionFailure ->
             if (channelMayReconnect(generation, connectionGeneration, isSignedIn())) {
                 runOnUiThread {
+                    if (generation == connectionGeneration) realtimeDown = true
                     val status = local.status
                     if (status ==
                         null
@@ -338,6 +347,7 @@ internal class LibraryStateHolder(
                     override fun onOpen() {
                         opened.set(true)
                         reconnectScope.launch {
+                            if (generation == connectionGeneration) realtimeDown = false
                             // Any success starts the backoff over.
                             reconnectBackoff.reset()
                             loadSnapshot(generation)
