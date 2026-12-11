@@ -36,11 +36,18 @@ pub(crate) async fn assert_paper_check_matches_paper_all(
 
     for paper in Paper::ALL {
         let wire = paper.wire_value();
-        if let Err(error) = try_insert(pool, insert, wire).await {
-            failures.push(format!(
-                "{table} rejects paper {wire:?}, which Paper::ALL has \
-                 (add a migration widening its paper CHECK): {error}"
-            ));
+        match try_insert(pool, insert, wire).await {
+            Ok(()) => {}
+            Err(sqlx::Error::Database(error)) if error.is_check_violation() => {
+                failures.push(format!(
+                    "{table} rejects paper {wire:?}, which Paper::ALL has \
+                     (add a migration widening its paper CHECK): {error}"
+                ))
+            }
+            Err(error) => failures.push(format!(
+                "{table}: the fixture insert for paper {wire:?} failed, not on a CHECK \
+                 (fix the test's INSERT): {error}"
+            )),
         }
     }
 
