@@ -94,13 +94,21 @@ open class AuthRepository(
         launchAuthorization(request) { authService.performAuthorizationRequest(it, completedIntent, canceledIntent) }
     }
 
-    // [launch] hands the request to the browser. If it throws, no browser
-    // took the request and no sign-in is out: a request left remembered
-    // would be one that forged cancellations and errors are believed about.
+    // [launch] hands the request to the browser. The request is remembered
+    // until it is answered (#678): its `state` is what a redirect has to
+    // carry, and its provider, from this app's own discovery, is where the
+    // code goes. Remembered here and not at discovery (#679): a request no
+    // instance launches, because the user signed out or the activity
+    // finished while discovery was out, is never remembered.
+    //
+    // If [launch] throws, no browser took the request and no sign-in is out:
+    // a request left remembered would be one that forged cancellations and
+    // errors are believed about.
     internal fun launchAuthorization(
         request: AuthorizationRequest,
         launch: (AuthorizationRequest) -> Unit,
     ) {
+        pendingAuthorization.start(request)
         try {
             launch(request)
         } catch (
@@ -111,12 +119,10 @@ open class AuthRepository(
         }
     }
 
-    // The request a sign-in sends to the browser, remembered until it is
-    // answered (#678): its `state` is what a redirect has to carry, and its
-    // provider, from this app's own discovery, is where the code goes.
-    //
-    // Needs nothing of the activity (#679), so it can outlive the instance
-    // that asked for it: only [launchAuthorization] does.
+    // The request a sign-in sends to the browser, built on this app's own
+    // discovery. Needs nothing of the activity (#679), so it can outlive the
+    // instance that asked for it, and remembers nothing:
+    // [launchAuthorization] does both of those.
     internal suspend fun startAuthorization(): AuthorizationRequest {
         val serviceConfig = discoverConfiguration()
         val request =
@@ -128,7 +134,6 @@ open class AuthRepository(
                     Uri.parse(config.redirectUri),
                 ).setScopes(config.scopes.split(' ').filter { it.isNotBlank() })
                 .build()
-        pendingAuthorization.start(request)
         return request
     }
 
@@ -138,7 +143,7 @@ open class AuthRepository(
 
     // What a completed-sign-in intent is (#678). The activity it reaches is
     // exported, so anything on the device can send one: it is a sign-in only
-    // if it carries the `state` of the request [startAuthorization]
+    // if it carries the `state` of the request [launchAuthorization]
     // remembered. Nothing else in it is believed. The request it claims to
     // answer is ignored, and the code is exchanged with the remembered
     // request's verifier at the remembered request's token endpoint.

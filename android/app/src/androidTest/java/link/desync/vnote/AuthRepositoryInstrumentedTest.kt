@@ -451,6 +451,8 @@ class AuthRepositoryInstrumentedTest {
             } finally {
                 release.countDown()
                 repository.shutdown()
+                // Unblocks an accept() still waiting, if discovery never connected.
+                silent.close()
                 provider.join()
             }
         }
@@ -477,7 +479,7 @@ class AuthRepositoryInstrumentedTest {
     // A sign-in from the request the app sends to the browser to the
     // tokens its code is exchanged for: everything but the browser.
     private suspend fun signIn(code: String): Result<TokenStore.Tokens> {
-        val request = authRepository.startAuthorization()
+        val request = authRepository.startAuthorization().also { authRepository.launchAuthorization(it) {} }
         val redirect = authRepository.receiveRedirect(redirectAnswering(request, code))
         return authRepository.redeem(redirect as SignInRedirect.Accepted)
     }

@@ -194,7 +194,11 @@ class SignInStartSurvivesRecreateInstrumentedTest {
                 canceledIntent: PendingIntent,
             ) {
                 launches += this to request
-                check(!disposed) { "Service has been disposed and rendered inoperable" }
+                // Through the repository's own launch, which remembers the
+                // request, with a browser that takes it.
+                launchAuthorization(request) {
+                    check(!disposed) { "Service has been disposed and rendered inoperable" }
+                }
             }
 
             override fun shutdown() {
