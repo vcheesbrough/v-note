@@ -97,8 +97,16 @@ e2e:
     export OCI_IMAGE_VERSION=local OCI_IMAGE_REVISION="$(git rev-parse HEAD)" OCI_IMAGE_CREATED="$(git log -1 --format=%cI)" && \
     TEST_IMAGE=v-note:local docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml up --build --force-recreate --abort-on-container-exit --exit-code-from playwright
 
+# The golden fixtures and JSON Schemas against the wire types, then the OpenAPI
+# documents (#165): pinned copies current, well-formed, and true to the router.
 contract-validation:
     cargo test -p protocol
+    cargo test -p server --lib openapi
+
+# Rewrite contracts/openapi/ from the route tables. Review the diff: a change to
+# a served version's document is a change to that version's contract.
+openapi-update:
+    UPDATE_OPENAPI=1 cargo test -p server --lib openapi
 
 # CI-parity Rust gates, exactly as the `lint` / `rust-test` steps run them (needs GITHUB_TOKEN
 # for the private sovereign-config dep). `just rust-ci lint` or `just rust-ci test`; `test`

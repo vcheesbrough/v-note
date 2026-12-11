@@ -132,6 +132,17 @@ impl IntoResponse for ApiError {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/pages",
+    tag = "pages",
+    summary = "List the caller's pages",
+    description = "The caller's live pages, most recently updated first. Binned pages are not in the library; the bin lists them.",
+    responses(
+        (status = 200, description = "The library.", body = ListPagesResponse),
+        (status = 500, description = "The database operation failed."),
+    )
+)]
 #[tracing::instrument(skip_all, fields(owner_id = %claims.sub))]
 pub async fn list_pages(
     State(state): State<AppState>,
@@ -170,6 +181,24 @@ pub async fn list_pages(
 ///   stranger, so it never reveals the page exists;
 /// - the caller's permanently deleted page is the `410` the other routes give,
 ///   and a malformed id is a `400`.
+#[utoipa::path(
+    post,
+    path = "/pages",
+    tag = "pages",
+    summary = "Create a page",
+    description = "The server picks the id unless the client minted one. A client that creates pages offline mints the id and may replay the create: a repeat by the same owner answers `200` with the page as it stands, so the replay is idempotent.",
+    request_body = CreatePageRequest,
+    responses(
+        (status = 201, description = "The page was created.", body = PageResponse),
+        (status = 200, description = "A replayed create: the caller already owns a page with this id. The page as it stands, binned or not, whatever the replayed title and paper say.", body = PageResponse),
+        (status = 400, description = "The body is not valid JSON, or the client-minted id is not `page_` and 32 lowercase hex digits."),
+        (status = 403, description = "The client-minted id belongs to another owner's page."),
+        (status = 410, description = "The client-minted id is a page the caller permanently deleted; an id is never reused."),
+        (status = 415, description = "The request is not `Content-Type: application/json`."),
+        (status = 422, description = "The JSON does not have the request's shape."),
+        (status = 500, description = "The database operation failed."),
+    )
+)]
 #[tracing::instrument(skip_all, fields(owner_id = %claims.sub, page_id, client_minted))]
 pub async fn create_page(
     State(state): State<AppState>,
@@ -315,6 +344,20 @@ async fn insert_page(
     Ok(row)
 }
 
+#[utoipa::path(
+    get,
+    path = "/pages/{page_id}",
+    tag = "pages",
+    summary = "Read a page",
+    description = "A binned page is still readable, with `binned_at` set.",
+    params(("page_id" = String, Path, description = "The page's id: `page_` and 32 lowercase hex digits.")),
+    responses(
+        (status = 200, description = "The page.", body = PageResponse),
+        (status = 403, description = "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists."),
+        (status = 410, description = "The page was permanently deleted."),
+        (status = 500, description = "The database operation failed."),
+    )
+)]
 #[tracing::instrument(skip_all, fields(page_id = %page_id, owner_id = %claims.sub))]
 pub async fn get_page(
     State(state): State<AppState>,
@@ -346,6 +389,24 @@ pub async fn get_page(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/pages/{page_id}/thumbnails/{source_seq}",
+    tag = "pages",
+    summary = "Fetch a page thumbnail",
+    description = "One revision of a page's thumbnail, addressed by the `url` of a `ThumbnailMetadata` whose status is `available`. A revision never changes, so the response is cacheable forever.",
+    params(
+        ("page_id" = String, Path, description = "The page's id: `page_` and 32 lowercase hex digits."),
+        ("source_seq" = u64, Path, description = "The page sequence number the thumbnail was rendered from."),
+    ),
+    responses(
+        (status = 200, description = "The thumbnail, as a PNG.", content_type = "image/png"),
+        (status = 400, description = "`source_seq` is not an unsigned integer."),
+        (status = 403, description = "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists."),
+        (status = 410, description = "This revision is no longer available: a newer one replaced it, or it is still being generated."),
+        (status = 500, description = "The database operation failed."),
+    )
+)]
 #[tracing::instrument(
     skip_all,
     fields(page_id = %page_id, source_seq = source_seq, owner_id = %claims.sub)
@@ -475,6 +536,20 @@ async fn owned_page(
 /// destroyed: ink, tombstones and thumbnails stay, the page simply leaves the
 /// library (and search, once #151 lands) on every client. Idempotent: binning
 /// a binned page is a `204` that changes and announces nothing.
+#[utoipa::path(
+    delete,
+    path = "/pages/{page_id}",
+    tag = "pages",
+    summary = "Move a page to the bin",
+    description = "Nothing is destroyed: the page leaves the library with its ink intact and can be restored. Idempotent: binning a binned page changes and announces nothing.",
+    params(("page_id" = String, Path, description = "The page's id: `page_` and 32 lowercase hex digits.")),
+    responses(
+        (status = 204, description = "The page is in the bin."),
+        (status = 403, description = "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists."),
+        (status = 410, description = "The page was permanently deleted."),
+        (status = 500, description = "The database operation failed."),
+    )
+)]
 #[tracing::instrument(skip_all, fields(page_id = %page_id, owner_id = %claims.sub))]
 pub async fn delete_page(
     State(state): State<AppState>,
@@ -537,6 +612,20 @@ pub async fn delete_page(
 /// `POST /api/pages/{id}/restore` — brings a page back from the bin with all
 /// its ink, thumbnails and (once #151 lands) search results, at its old place
 /// in the library. Idempotent: restoring a live page returns it unchanged.
+#[utoipa::path(
+    post,
+    path = "/pages/{page_id}/restore",
+    tag = "bin",
+    summary = "Restore a page from the bin",
+    description = "Brings the page back with all its ink, at its old place in the library. Idempotent: restoring a live page returns it unchanged.",
+    params(("page_id" = String, Path, description = "The page's id: `page_` and 32 lowercase hex digits.")),
+    responses(
+        (status = 200, description = "The page, live again.", body = PageResponse),
+        (status = 403, description = "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists."),
+        (status = 410, description = "The page was permanently deleted."),
+        (status = 500, description = "The database operation failed."),
+    )
+)]
 #[tracing::instrument(skip_all, fields(page_id = %page_id, owner_id = %claims.sub))]
 pub async fn restore_page(
     State(state): State<AppState>,
@@ -601,6 +690,17 @@ pub async fn restore_page(
 
 /// `GET /api/bin` — the caller's binned pages, most recently binned first,
 /// each with its thumbnail and `binned_at`.
+#[utoipa::path(
+    get,
+    path = "/bin",
+    tag = "bin",
+    summary = "List the caller's binned pages",
+    description = "Most recently binned first, each with its thumbnail and `binned_at`.",
+    responses(
+        (status = 200, description = "The bin.", body = ListPagesResponse),
+        (status = 500, description = "The database operation failed."),
+    )
+)]
 #[tracing::instrument(skip_all, fields(owner_id = %claims.sub))]
 pub async fn list_bin(
     State(state): State<AppState>,
@@ -680,6 +780,20 @@ fn announce_purged(state: &AppState, owner_id: &str, page_id: String) {
 /// `DELETE /api/bin/{id}` — permanently deletes one page, the only destructive
 /// step there is (#631), and only from the bin: a live page is a `409`.
 /// Idempotent: a page already permanently deleted is a `204`.
+#[utoipa::path(
+    delete,
+    path = "/bin/{page_id}",
+    tag = "bin",
+    summary = "Permanently delete a binned page",
+    description = "The only destructive operation, and only from the bin. Idempotent: a page already permanently deleted is a `204`.",
+    params(("page_id" = String, Path, description = "The page's id: `page_` and 32 lowercase hex digits.")),
+    responses(
+        (status = 204, description = "The page, its ink and everything derived from it are gone."),
+        (status = 403, description = "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists."),
+        (status = 409, description = "The page is live, not in the bin."),
+        (status = 500, description = "The database operation failed."),
+    )
+)]
 #[tracing::instrument(skip_all, fields(page_id = %page_id, owner_id = %claims.sub))]
 pub async fn purge_page(
     State(state): State<AppState>,
@@ -718,6 +832,21 @@ pub async fn purge_page(
 /// answers with the ids it deleted. A page binned elsewhere after that is not
 /// in the list, so it survives to be restored; a named page restored meanwhile
 /// is live, so it survives too and is not in the answer.
+#[utoipa::path(
+    delete,
+    path = "/bin",
+    tag = "bin",
+    summary = "Empty the bin",
+    description = "Permanently deletes the binned pages the body names, which are the ones the user was shown and confirmed. A page binned after that is not named, so it survives; a named page restored meanwhile is live, so it survives too.",
+    request_body = PageIds,
+    responses(
+        (status = 200, description = "The ids that were permanently deleted.", body = PageIds),
+        (status = 400, description = "The body is not valid JSON."),
+        (status = 415, description = "The request is not `Content-Type: application/json`."),
+        (status = 422, description = "The JSON does not have the request's shape."),
+        (status = 500, description = "The database operation failed."),
+    )
+)]
 #[tracing::instrument(skip_all, fields(owner_id = %claims.sub, requested = request.page_ids.len(), purged))]
 pub async fn empty_bin(
     State(state): State<AppState>,

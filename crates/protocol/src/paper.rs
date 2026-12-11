@@ -141,6 +141,7 @@ const PREVIEW_CULL_HEADROOM: f64 = 1.25;
 ///
 /// Re-exported from the crate root by **name** — never glob-export the
 /// variants, or `Paper::None` shadows `Option::None` at call sites.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Paper {

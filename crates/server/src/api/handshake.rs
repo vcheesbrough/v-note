@@ -12,6 +12,8 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Request, State};
 use protocol::versioning::{VersionsRequest, VersionsResponse, is_version_name};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use super::Served;
 
@@ -23,10 +25,24 @@ const MAX_CLIENT_VERSIONS: usize = 16;
 const UNSERVED_LABEL: &str = "unserved";
 const NONE_LABEL: &str = "none";
 
+/// The handshake's route, [`protocol::versioning::HANDSHAKE_PATH`].
+pub(crate) fn routes() -> OpenApiRouter<Arc<Served>> {
+    OpenApiRouter::new().routes(routes!(handshake))
+}
+
 /// Reports every version served, most preferred first. **Never rejects**: the
 /// answer is the same whatever the client lists — or fails to — because the
 /// list is only a usage record. The body is therefore read by hand rather than
 /// through an extractor, which would turn a bad one into a `4xx`.
+#[utoipa::path(
+    post,
+    path = "/api/versions",
+    tag = "versions",
+    summary = "Negotiate a protocol version",
+    description = "The handshake: the first call a client makes, and the only `/api` operation that belongs to no version. Answers every protocol version this server serves, most preferred first, whatever the client lists. It never rejects a request: the client's list is only a usage record, and a missing or malformed body is treated as an empty one. Its shape is frozen. Needs no credentials.",
+    request_body(content = VersionsRequest, description = "Every version the client can speak, most preferred first."),
+    responses((status = 200, description = "The versions this server serves, most preferred first. A version's routes are under `/api/<version>/`, and its OpenAPI document is `/api/openapi/<version>.json`.", body = VersionsResponse))
+)]
 pub(crate) async fn handshake(
     State(served): State<Arc<Served>>,
     request: Request,

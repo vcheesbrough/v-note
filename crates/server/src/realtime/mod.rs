@@ -14,4 +14,7 @@ mod store;
 pub(crate) use dispatch::page_deleted_error;
 pub use hub::RealtimeHub;
 pub use socket::{page_socket, realtime_socket, realtime_ticket};
+// What `#[utoipa::path]` generates beside each handler, and `routes!` looks
+// for next to the handler's name (#165).
+pub(crate) use socket::{__path_page_socket, __path_realtime_socket, __path_realtime_ticket};
 pub(crate) use store::page_was_purged;

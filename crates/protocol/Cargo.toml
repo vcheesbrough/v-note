@@ -8,9 +8,16 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Derives `utoipa::ToSchema` on the REST wire types, for the server's OpenAPI
+# documents (#165). Off by default: the SPA shares this crate and has no use
+# for schema generation in its WASM build.
+openapi = ["dep:utoipa"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+utoipa = { version = "6", optional = true }
 
 [dev-dependencies]
 jsonschema = { version = "0.56.0", default-features = false }

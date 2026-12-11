@@ -1379,8 +1379,12 @@ fn generate_request_id() -> String {
 fn normalized_route(path: &str) -> String {
     let path = protocol::versioning::unversioned_path(path);
     let path = path.as_ref();
-    if path == protocol::versioning::HANDSHAKE_PATH {
+    if path == protocol::versioning::HANDSHAKE_PATH || path == "/api/openapi.json" {
         return path.to_string();
+    }
+    // One label for every version's document: the name is the caller's.
+    if path.starts_with("/api/openapi/") {
+        return "/api/openapi/{document}".to_string();
     }
     if path == "/metrics" {
         return "/metrics".to_string();

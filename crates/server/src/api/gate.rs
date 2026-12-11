@@ -14,7 +14,10 @@ use protocol::versioning::{
 use super::Served;
 
 /// What a request that names no version is counted as: v9 at its pre-handshake
-/// address ([`super::Mount::PRE_HANDSHAKE`]).
+/// address ([`super::Mount::PRE_HANDSHAKE`]). The handshake and the OpenAPI
+/// documents (#165) sit under `/api` too and are not counted: they are no
+/// version's operations, and a fetch of one must not look like an old client
+/// still in the field — this label going flat is what retires the address.
 const PRE_HANDSHAKE_LABEL: &str = "pre-handshake";
 const UNSERVED_LABEL: &str = "unserved";
 
@@ -55,13 +58,42 @@ pub(crate) async fn version_gate(
 
 fn is_pre_handshake_route(path: &str) -> bool {
     path != HANDSHAKE_PATH
+        && !super::openapi::is_document_route(path)
         && path
             .strip_prefix(API_ROOT)
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-fn version_not_served(requested: &str) -> Response {
+pub(super) fn version_not_served(requested: &str) -> Response {
     let status = StatusCode::from_u16(VERSION_NOT_SERVED_STATUS)
         .expect("the version-not-served status is a valid HTTP status");
     (status, Json(VersionNotServed::new(requested))).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_pre_handshake_route;
+
+    #[test]
+    fn only_an_unprefixed_operation_is_a_pre_handshake_route() {
+        for path in ["/api/pages", "/api/meta", "/api/pages/page_1/realtime"] {
+            assert!(is_pre_handshake_route(path), "{path}");
+        }
+    }
+
+    /// The pre-handshake label going flat is what retires the address, so
+    /// reading the contract must not keep it alive.
+    #[test]
+    fn the_unversioned_api_routes_are_not_pre_handshake_routes() {
+        for path in [
+            "/api/versions",
+            "/api/openapi.json",
+            "/api/openapi/v9.json",
+            "/api/openapi/v8.json",
+            "/health",
+            "/apiary",
+        ] {
+            assert!(!is_pre_handshake_route(path), "{path}");
+        }
+    }
 }

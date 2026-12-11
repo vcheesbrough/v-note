@@ -1,0 +1,346 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "v-note API: outside the protocol versions",
+    "description": "What a client can call before it has negotiated a protocol version, and what never belongs to one: the version handshake, the liveness probe, the browser's sign-in redirects, Android's asset links, and these OpenAPI documents. None of it needs credentials, and none of it changes shape.\n\nEverything else is an operation of a protocol version. `POST /api/versions` lists the versions this server serves; a version `vN` owns the routes under `/api/vN/` and is described by its own document, `/api/openapi/vN.json`.\n\nA request on a route of a version this server does not serve, retired or never served, is answered `426` with a `VersionNotServed` body before anything else is looked at. The request was not executed: handshake again and repeat it on a served version.\n\nAn error response's body is a short `text/plain` message for a person reading a log. It is not part of the contract: clients act on the status alone.",
+    "version": "unversioned"
+  },
+  "paths": {
+    "/.well-known/assetlinks.json": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Android Digital Asset Links",
+        "description": "The statement that lets Android verify the app's link to this host. Its shape is Android's, not this API's.",
+        "operationId": "assetlinks",
+        "responses": {
+          "200": {
+            "description": "The asset links statement.",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "404": {
+            "description": "Asset links are not configured in this environment."
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "tags": [
+          "openapi"
+        ],
+        "summary": "The OpenAPI document for what is outside the protocol versions",
+        "description": "This document. Needs no credentials.",
+        "operationId": "unversioned_document",
+        "responses": {
+          "200": {
+            "description": "An OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/openapi/{document}": {
+      "get": {
+        "tags": [
+          "openapi"
+        ],
+        "summary": "The OpenAPI document of one protocol version",
+        "description": "One document per version this server serves, named as `POST /api/versions` lists it: `/api/openapi/v9.json`. Needs no credentials.",
+        "operationId": "version_document",
+        "parameters": [
+          {
+            "name": "document",
+            "in": "path",
+            "description": "A served version's name and `.json`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "v9.json"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "404": {
+            "description": "Not a version's document."
+          },
+          "426": {
+            "description": "The version is not served by this server: retired, or never served.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionNotServed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/versions": {
+      "post": {
+        "tags": [
+          "versions"
+        ],
+        "summary": "Negotiate a protocol version",
+        "description": "The handshake: the first call a client makes, and the only `/api` operation that belongs to no version. Answers every protocol version this server serves, most preferred first, whatever the client lists. It never rejects a request: the client's list is only a usage record, and a missing or malformed body is treated as an empty one. Its shape is frozen. Needs no credentials.",
+        "operationId": "handshake",
+        "requestBody": {
+          "description": "Every version the client can speak, most preferred first.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The versions this server serves, most preferred first. A version's routes are under `/api/<version>/`, and its OpenAPI document is `/api/openapi/<version>.json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/callback": {
+      "get": {
+        "tags": [
+          "browser sign-in"
+        ],
+        "summary": "Finish the browser sign-in",
+        "description": "Where the identity provider sends the browser back. Exchanges the code, sets the `auth` session cookie and redirects to the app. Not a JSON API.",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "The flow's state, as `/auth/login` sent it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "description": "The authorization code.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "Set by the identity provider when it refused the sign-in.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error_description",
+            "in": "query",
+            "description": "The identity provider's reason.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Signed in: to `/`, with the session cookie set."
+          },
+          "400": {
+            "description": "The flow is broken: a missing or mismatched state, PKCE verifier or code."
+          },
+          "403": {
+            "description": "The identity provider refused the sign-in, or the token it issued failed validation."
+          },
+          "502": {
+            "description": "The token exchange with the identity provider failed."
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "get": {
+        "tags": [
+          "browser sign-in"
+        ],
+        "summary": "Start the browser sign-in",
+        "description": "A browser navigation, not a JSON API: redirects to the identity provider's authorization endpoint (authorization code with PKCE) and sets the flow's short-lived cookies.",
+        "operationId": "login",
+        "responses": {
+          "303": {
+            "description": "To the identity provider."
+          },
+          "500": {
+            "description": "The identity provider's authorization URL is unusable."
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "get": {
+        "tags": [
+          "browser sign-in"
+        ],
+        "summary": "Sign the browser out",
+        "description": "Clears the session cookie and redirects to the identity provider's end-session endpoint when one is configured, else to `/`. Not a JSON API.",
+        "operationId": "logout",
+        "responses": {
+          "303": {
+            "description": "Signed out."
+          }
+        }
+      }
+    },
+    "/auth/mobile/callback": {
+      "get": {
+        "tags": [
+          "browser sign-in"
+        ],
+        "summary": "Hand an Android sign-in back to the app",
+        "description": "Where the identity provider sends the Android app's browser tab back. Answers a small HTML page that reopens the app with the same query string. Not a JSON API.",
+        "operationId": "mobile_callback",
+        "responses": {
+          "200": {
+            "description": "The hand-off page.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Liveness probe",
+        "description": "Answers as soon as the server is accepting requests. Needs no credentials.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "The server is up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HealthResponse": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ServedVersion": {
+        "type": "object",
+        "description": "One protocol version a server serves.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "deprecated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "RFC 3339, UTC. The server does not expect to retire the version before\nthis date; it is intent, not a guarantee, and absent for a version with\nno retirement planned."
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "VersionNotServed": {
+        "type": "object",
+        "description": "Body of the version-not-served error ([`VERSION_NOT_SERVED_STATUS`]): the\nrequest named a version this server does not serve — retired, or never\nserved. The request was not executed.",
+        "required": [
+          "error",
+          "version"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "[`VERSION_NOT_SERVED_ERROR`]."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version the request asked for."
+          }
+        }
+      },
+      "VersionsRequest": {
+        "type": "object",
+        "description": "What a client sends: every version it can speak, most preferred first.\nThe server keeps it for its usage records and for nothing else — the answer\nis the same whatever is listed.",
+        "required": [
+          "versions"
+        ],
+        "properties": {
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "VersionsResponse": {
+        "type": "object",
+        "description": "Every version the server serves, most preferred first.",
+        "required": [
+          "versions"
+        ],
+        "properties": {
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServedVersion"
+            }
+          }
+        }
+      }
+    }
+  }
+}

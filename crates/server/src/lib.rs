@@ -14,14 +14,15 @@ use std::sync::Arc;
 
 use axum::http::header::CONTENT_SECURITY_POLICY;
 use axum::middleware;
-use axum::routing::{get, post};
 use axum::{Json, Router};
 use protocol::HealthResponse;
-use protocol::versioning::{API_ROOT, HANDSHAKE_PATH, version_root};
+use protocol::versioning::{API_ROOT, version_root};
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use crate::auth::{AuthConfig, JwksCache};
 use crate::config::{
@@ -29,7 +30,6 @@ use crate::config::{
 };
 use crate::observability::request_observability_middleware;
 use crate::realtime::RealtimeHub;
-use crate::routes::auth::{assetlinks, callback, login, logout, mobile_callback};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -267,30 +267,15 @@ fn router_serving(
     versions: Vec<api::Version>,
 ) -> Router {
     let served = Arc::new(api::Served::new(versions));
+    let documents = Arc::new(api::openapi::Documents::new(
+        &served,
+        outside_versions_document(),
+    ));
 
-    // Outside every protocol version, and so frozen in shape like the
-    // handshake: the liveness probe, the browser's OIDC redirects (their URLs
-    // are registered with the identity provider) and the platform's asset
-    // links. `docs/PLAN.md` → Client–server version alignment.
-    let mut router = Router::new()
-        .route("/health", get(health))
-        .route(
-            "/.well-known/assetlinks.json",
-            get(assetlinks).with_state(state.clone()),
-        )
-        .nest(
-            "/auth",
-            Router::new()
-                .route("/login", get(login))
-                .route("/callback", get(callback))
-                .route("/logout", get(logout))
-                .route("/mobile/callback", get(mobile_callback))
-                .with_state(state.clone()),
-        )
-        .route(
-            HANDSHAKE_PATH,
-            post(api::handshake).with_state(served.clone()),
-        )
+    let mut router = Router::from(health_routes())
+        .merge(Router::from(sign_in_routes()).with_state(state.clone()))
+        .merge(Router::from(api::handshake_routes()).with_state(served.clone()))
+        .merge(Router::from(api::openapi::routes()).with_state(documents))
         .nest(
             API_ROOT,
             api::v9::operations(&state, api::Mount::PRE_HANDSHAKE),
@@ -350,6 +335,47 @@ fn spa_content_security_policy(
     csp::spa_policy_header(&script_hashes, &connect_origins)
 }
 
+/// The liveness probe. With [`sign_in_routes`], the handshake and the OpenAPI
+/// documents it is what lives outside every protocol version, and so is
+/// frozen in shape: `docs/PLAN.md` → Client–server version alignment.
+fn health_routes() -> OpenApiRouter {
+    OpenApiRouter::new().routes(routes!(health))
+}
+
+/// The browser's OIDC redirects (their URLs are registered with the identity
+/// provider) and the platform's asset links.
+fn sign_in_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(routes::auth::assetlinks))
+        .nest(
+            "/auth",
+            OpenApiRouter::new()
+                .routes(routes!(routes::auth::login))
+                .routes(routes!(routes::auth::callback))
+                .routes(routes!(routes::auth::logout))
+                .routes(routes!(routes::auth::mobile_callback)),
+        )
+}
+
+/// What the unversioned routes say about themselves (#165): the same tables
+/// [`router_serving`] routes, so the document cannot list a route the server
+/// does not answer.
+fn outside_versions_document() -> utoipa::openapi::OpenApi {
+    let mut document = health_routes().into_openapi();
+    document.merge(sign_in_routes().into_openapi());
+    document.merge(api::handshake_routes().into_openapi());
+    document.merge(api::openapi::routes().into_openapi());
+    document
+}
+
+#[utoipa::path(
+    get,
+    path = "/health",
+    tag = "platform",
+    summary = "Liveness probe",
+    description = "Answers as soon as the server is accepting requests. Needs no credentials.",
+    responses((status = 200, description = "The server is up.", body = HealthResponse))
+)]
 #[tracing::instrument(skip_all)]
 async fn health() -> Json<HealthResponse> {
     Json(HealthResponse {
