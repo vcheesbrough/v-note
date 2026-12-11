@@ -2,6 +2,8 @@ pub mod auth;
 pub mod config;
 pub mod csp;
 pub mod observability;
+#[cfg(all(test, feature = "postgres-tests"))]
+mod paper_check_tests;
 mod realtime;
 mod routes;
 mod thumbnails;
