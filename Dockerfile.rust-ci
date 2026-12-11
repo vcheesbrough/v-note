@@ -90,13 +90,12 @@ ARG DATABASE_URL=
 # added below (a second, uninstrumented build of the libraries, which is why it
 # is not here already). scripts/test-coverage-wiring.sh allows exactly that form.
 #
-# The
-# report is the per-file table in this step's log, ending in a TOTAL row; there
-# is no threshold, it is a measurement and never a gate. Files that hold only
-# tests (`tests.rs`, `*_tests.rs`) are excluded, so the figure is about the code
-# the tests exercise. cargo-llvm-cov's defaults already leave them out, with
-# the `tests/` directories; the regex states it here so the figure does not
-# move if a release changes those defaults.
+# The report is the per-file table in this step's log, ending in a TOTAL row;
+# there is no threshold, it is a measurement and never a gate. Files that hold
+# only tests (`tests.rs`, `*_tests.rs`) are excluded, so the figure is about the
+# code the tests exercise. cargo-llvm-cov's defaults already leave them out,
+# with the `tests/` directories; the regex states it here so the figure does
+# not move if a release changes those defaults.
 #
 # The target cache is its own id, not the `v-note-cargo-target-test` this stage
 # used before: instrumented artifacts live in a different directory, and the old

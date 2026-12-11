@@ -42,8 +42,9 @@ check() {
     rule "$RUST_CI: a bare cargo test runs beside the instrumented one"
   echo "$rust" | grep -qF 'cargo llvm-cov report --summary-only' ||
     rule "$RUST_CI: the coverage table is not printed"
-  # Files that hold only tests are close to fully covered by definition and
-  # would inflate the figure: `tests.rs` and `*_tests.rs` are both in use.
+  # Files that hold only tests (`tests.rs`, `*_tests.rs`) stay out of the
+  # figure. cargo-llvm-cov's defaults already leave them out; the explicit
+  # regex is what keeps the figure from moving if a release changes those.
   echo "$rust" | grep -qF -- "--ignore-filename-regex '(^|/)(tests|[a-z0-9_]+_tests)\.rs\$'" ||
     rule "$RUST_CI: test-only files are counted in the coverage figure"
   echo "$rust" | grep -q -e '--fail-under' -e '--fail-uncovered' &&
