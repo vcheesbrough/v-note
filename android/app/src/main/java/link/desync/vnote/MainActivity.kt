@@ -763,6 +763,7 @@ private fun AppRoot(content: @Composable () -> Unit) {
     }
 }
 
-// Behind the navigation bar's buttons on Android 8.0 (API 26), which can only
-// draw them light: AndroidX's own default dark scrim.
+// The dark scrim a light style needs for API 23–25, which cannot draw dark
+// navigation buttons. Below this app's minSdk (26), so it is never applied;
+// AndroidX's own default, as the argument has no "none".
 private val NAVIGATION_BAR_DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
