@@ -169,7 +169,9 @@ async fn handshake(parent: Parent) -> Result<Transport, ConnectError> {
     };
     let status = response.status();
     let span = span.attr("http.response.status_code", status);
-    if status == 404 {
+    // A server from before the handshake has no such route: its static
+    // fallback answers only GET (405), or there is none (404).
+    if status == 404 || status == 405 {
         span.fail("the server has no version handshake");
         return Err(incompatible(ctx, &version::no_handshake()));
     }

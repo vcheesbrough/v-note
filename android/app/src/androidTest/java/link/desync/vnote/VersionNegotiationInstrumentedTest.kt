@@ -207,6 +207,17 @@ class VersionNegotiationInstrumentedTest {
         assertEquals(listOf("GET /api/v9/realtime", "POST /api/versions", "GET /api/v9/realtime"), received.toList())
     }
 
+    /** Refused, renegotiated and refused again: the socket says what a REST call says, not "HTTP 426". */
+    @Test
+    fun aSocketRefusedAgainFailsAsIncompatibleWithoutAThirdDial() {
+        runBlocking { apiClient.fetchMe().getOrThrow() }
+        served = emptySet()
+        received.clear()
+
+        assertEquals(ErrorClass.INCOMPATIBLE_VERSION, librarySocketFailure()?.errorClass)
+        assertEquals(listOf("GET /api/v9/realtime", "POST /api/versions", "GET /api/v9/realtime"), received.toList())
+    }
+
     @Test
     fun withNoVersionInCommonNothingReachesTheApi() {
         listed = listOf("v9000")
@@ -220,6 +231,19 @@ class VersionNegotiationInstrumentedTest {
         assertEquals(listOf("v9000"), failure.server)
 
         // The sockets say the same, as a connection failure the diagnostics can name.
+        assertEquals(ErrorClass.INCOMPATIBLE_VERSION, librarySocketFailure()?.errorClass)
+
+        assertEquals(listOf("POST /api/versions", "POST /api/versions"), received.toList())
+    }
+
+    // A path refused with the version-not-served error the next time it is asked, once.
+    private var refuseOnce: String? = null
+
+    @Synchronized
+    private fun refusesOnce(path: String): Boolean = (refuseOnce == path).also { refused -> if (refused) refuseOnce = null }
+
+    // Opens the library channel and returns the failure it reports.
+    private fun librarySocketFailure(): ConnectionFailure? {
         val socketFailure = AtomicReference<ConnectionFailure?>()
         val failed = CountDownLatch(1)
         apiClient.openLibrarySocket(
@@ -237,16 +261,8 @@ class VersionNegotiationInstrumentedTest {
             },
         )
         assertTrue("the socket fails", failed.await(5, TimeUnit.SECONDS))
-        assertEquals(ErrorClass.INCOMPATIBLE_VERSION, socketFailure.get()?.errorClass)
-
-        assertEquals(listOf("POST /api/versions", "POST /api/versions"), received.toList())
+        return socketFailure.get()
     }
-
-    // A path refused with the version-not-served error the next time it is asked, once.
-    private var refuseOnce: String? = null
-
-    @Synchronized
-    private fun refusesOnce(path: String): Boolean = (refuseOnce == path).also { refused -> if (refused) refuseOnce = null }
 
     private fun openAndCloseLibrarySocket() {
         val opened = CountDownLatch(1)

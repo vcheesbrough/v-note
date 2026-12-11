@@ -193,7 +193,7 @@ class NegotiatedWebSocketTest {
         open(connection)
 
         val seen = generateSequence { events.poll(5, TimeUnit.SECONDS) }.first { it.startsWith("failure") }
-        assertEquals("failure:426:ProtocolException", seen)
+        assertEquals("the incompatible-version error, not the 426 it arrived as", "failure:null:IncompatibleVersionException", seen)
         assertEquals("no third dial", listOf("/api/v9/realtime", "/api/versions", "/api/v9/realtime"), paths)
         assertEquals("the next call starts from a handshake", null, connection.negotiatedOrNull())
     }

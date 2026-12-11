@@ -15,6 +15,7 @@ import link.desync.vnote.api.version.ApiConnection
 import link.desync.vnote.api.version.ApiRoute
 import link.desync.vnote.api.version.IncompatibleVersionException
 import link.desync.vnote.api.version.NegotiatedWebSocket
+import link.desync.vnote.api.version.VERSION_NOT_SERVED_STATUS
 import link.desync.vnote.api.version.VersionedTransport
 import link.desync.vnote.api.version.isVersionNotServed
 import link.desync.vnote.api.version.thumbnailParts
@@ -447,8 +448,10 @@ class OkHttpApiClient(
     }
 
     // The version-not-served error (#404): this version's routes are gone.
+    // The status is looked at first, so no other response's body is read here.
     private fun refusesVersion(response: Response): Boolean =
-        isVersionNotServed(response.code, response.peekBody(ERROR_BODY_PEEK_BYTES).string())
+        response.code == VERSION_NOT_SERVED_STATUS &&
+            isVersionNotServed(response.code, response.peekBody(ERROR_BODY_PEEK_BYTES).string())
 
     // The token to repeat a refused call with, or null when a sign-in is the
     // only way to get one.

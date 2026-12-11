@@ -34,10 +34,13 @@ data class Negotiated(
 class IncompatibleVersionException(
     val client: List<String>,
     val server: List<String>,
+    // What the server did, when "serves [server]" would not say it: it lists
+    // a version and then refuses it.
+    serverDid: String = "the server serves ${server.listed()}",
 ) : IllegalStateException(
         // Shown as it is where a failed call is shown, so it says what to do.
         "This app and the server have no protocol version in common — update the app. " +
-            "The app speaks ${client.listed()}; the server serves ${server.listed()}.",
+            "The app speaks ${client.listed()}; $serverDid.",
     )
 
 private fun List<String>.listed(): String = if (isEmpty()) "none" else joinToString(", ")

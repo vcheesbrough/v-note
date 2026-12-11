@@ -151,10 +151,9 @@ internal class NegotiatedWebSocket(
             val versionNotServed = response != null && isVersionNotServed(response.code, null)
             when {
                 versionNotServed && mayRenegotiate -> negotiateAndDial(refused = transport)
-                versionNotServed -> {
-                    connection.refusedAgain(transport)
-                    listener.onFailure(this@NegotiatedWebSocket, t, response)
-                }
+                // Refused again: the incompatible-version error, as a REST
+                // call reports it, and not the 426 it arrived as.
+                versionNotServed -> listener.onFailure(this@NegotiatedWebSocket, connection.refusedAgain(transport), null)
                 else -> listener.onFailure(this@NegotiatedWebSocket, t, response)
             }
         }

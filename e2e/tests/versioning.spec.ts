@@ -139,6 +139,22 @@ test.describe('SPA on a negotiated version', () => {
     await expect(page.getByTestId('version-banner')).toHaveCount(0);
   });
 
+  // A server from before the handshake has no such route. Where it serves the
+  // SPA its static fallback answers only GET, so the handshake's POST is a
+  // 405 (a 404 where it serves no SPA). Either way it speaks only the
+  // unversioned protocol, which this page does not.
+  for (const status of [405, 404]) {
+    test(`a server with no handshake (${status}) is an incompatible server`, async ({ page }) => {
+      await page.route(`**${HANDSHAKE}`, (route) => route.fulfill({ status, body: '' }));
+      const calls = recordApiCalls(page);
+
+      await page.goto('/', { waitUntil: 'load' });
+
+      await expect(page.getByTestId('version-banner')).toBeVisible();
+      expect(calls.filter((call) => call !== `POST ${HANDSHAKE}`), 'API calls without a version').toEqual([]);
+    });
+  }
+
   test('a version retired mid-session is negotiated again, once, and the call repeated', async ({
     page,
   }) => {

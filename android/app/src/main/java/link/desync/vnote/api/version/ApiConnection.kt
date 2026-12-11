@@ -10,6 +10,7 @@ import org.json.JSONException
 import java.io.IOException
 
 private const val HTTP_NOT_FOUND = 404
+private const val HTTP_METHOD_NOT_ALLOWED = 405
 private val JSON = "application/json".toMediaType()
 
 // What negotiation says where whoever runs the app will see it.
@@ -71,7 +72,11 @@ class ApiConnection(
     fun refusedAgain(refused: VersionedTransport): IncompatibleVersionException {
         if (negotiated === refused) negotiated = null
         log.warn("the server lists protocol ${refused.version.wireName} but does not serve it")
-        return IncompatibleVersionException(ApiVersion.wireNames, emptyList())
+        return IncompatibleVersionException(
+            ApiVersion.wireNames,
+            emptyList(),
+            "the server lists ${refused.version.wireName} but does not serve it",
+        )
     }
 
     private fun handshake(): VersionedTransport {
@@ -87,8 +92,11 @@ class ApiConnection(
     private fun selected(response: Response): ApiVersion {
         val failure =
             when {
-                // A server from before the handshake existed.
-                response.code == HTTP_NOT_FOUND -> noHandshake().also { log.warn(it.message.orEmpty()) }
+                // A server from before the handshake existed. It has no such
+                // route: 405 where it serves the SPA (its static fallback
+                // answers only GET), 404 where it does not.
+                response.code == HTTP_NOT_FOUND || response.code == HTTP_METHOD_NOT_ALLOWED ->
+                    noHandshake().also { log.warn(it.message.orEmpty()) }
                 !response.isSuccessful ->
                     HttpStatusException(response.code, "Version handshake failed: HTTP ${response.code}", response.header("X-Request-Id"))
                 else -> null

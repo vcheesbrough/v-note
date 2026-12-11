@@ -107,16 +107,25 @@ class ApiConnectionTest {
         assertEquals(2, server.requestCount)
     }
 
-    /** A server from before versions has no handshake: it serves exactly the unversioned protocol, which this build does not speak. */
+    /**
+     * A server from before versions has no handshake: it serves exactly the
+     * unversioned protocol, which this build does not speak. Such a server
+     * answers the handshake's POST with 405 — the path falls to its static
+     * SPA fallback, which answers only GET — or with 404 when it runs without
+     * one.
+     */
     @Test
     fun aServerWithNoHandshakeIsIncompatible() {
-        server.enqueue(MockResponse(code = 404))
+        for (status in listOf(405, 404)) {
+            server.enqueue(MockResponse(code = status))
 
-        try {
-            connection().transport()
-            fail("an unversioned server is not one this build speaks to")
-        } catch (incompatible: IncompatibleVersionException) {
-            assertEquals(emptyList<String>(), incompatible.server)
+            try {
+                connection().transport()
+                fail("an unversioned server (HTTP $status) is not one this build speaks to")
+            } catch (incompatible: IncompatibleVersionException) {
+                assertEquals(emptyList<String>(), incompatible.server)
+                assertEquals(ApiVersion.wireNames, incompatible.client)
+            }
         }
     }
 
@@ -225,6 +234,8 @@ class ApiConnectionTest {
         val abort = connection.refusedAgain(fresh)
 
         assertEquals(listOf("v9"), abort.client)
+        // Not "the server serves none": it listed the version.
+        assertTrue(abort.message, abort.message.orEmpty().endsWith("The app speaks v9; the server lists v9 but does not serve it."))
         assertNull("the next call starts from a handshake", connection.negotiatedOrNull())
         assertTrue(warnings.last(), warnings.last().contains("lists protocol v9 but does not serve it"))
     }
