@@ -456,3 +456,15 @@ async fn every_mutation_from_another_owner_is_not_owner_and_stores_nothing(pool:
     assert_eq!(ink_revision(&pool).await, revision);
     assert_eq!(thumbnail_jobs(&pool).await, jobs);
 }
+
+/// #280: `pages_paper_known` admits exactly `Paper::ALL`, whichever migration
+/// last defined it.
+#[sqlx::test(migrations = "./migrations")]
+async fn the_pages_paper_check_admits_exactly_paper_all(pool: PgPool) {
+    crate::paper_check_tests::assert_paper_check_matches_paper_all(
+        &pool,
+        "pages",
+        "INSERT INTO pages (id, owner_id, title, paper) VALUES ('page_paper_check', 'owner', '', $1)",
+    )
+    .await;
+}
