@@ -15,9 +15,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.DpRect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import link.desync.vnote.api.ApiClient
@@ -421,13 +419,13 @@ class RotateOpenPageInstrumentedTest {
         composeRule.waitUntil(timeoutMillis = TURN_MILLIS) { !rotation.windowsTurning() }
     }
 
-    private fun rootBounds(): DpRect = composeRule.onRoot().getUnclippedBoundsInRoot()
-
+    // The window less the system bars (#395): in landscape the navigation
+    // bar takes a side, and no screen reaches under it.
     private fun assertCanvasFillsTheWindow() {
-        val root = rootBounds()
+        val screen = composeRule.onNodeWithTag("app-content").getUnclippedBoundsInRoot()
         val canvas = composeRule.onNodeWithTag("ink-canvas").getUnclippedBoundsInRoot()
-        assertEquals("the canvas spans the window", root.right.value - root.left.value, canvas.right.value - canvas.left.value, 1f)
-        assertEquals("and reaches its bottom", root.bottom.value, canvas.bottom.value, 1f)
+        assertEquals("the canvas spans the window", screen.right.value - screen.left.value, canvas.right.value - canvas.left.value, 1f)
+        assertEquals("and reaches its bottom", screen.bottom.value, canvas.bottom.value, 1f)
     }
 
     private fun openPage() {
