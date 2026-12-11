@@ -12,7 +12,9 @@
 #   app-down         → /health never answers 2xx         → fails, emulator never boots
 #   stale-apk        → /dl/apk names another release     → fails, emulator never boots
 #   no-disposition   → /dl/apk has no Content-Disposition → fails, emulator never boots
+#   slow-apk-router  → /dl/apk lacks the header at first  → retries, passes
 #   no-avd           → the image holds no AVD            → fails, emulator never boots
+#   emulator-exits / never-boots → the device never boots → fails with the emulator's output
 #   healthy          → installs, starts, taps the menu, reads "Server healthy" → passes
 #   slow-health      → the verdict arrives after "Checking…" → passes
 #   install-fails / wrong-version / start-fails / crash / dead / wrong-screen /
@@ -44,6 +46,9 @@ mkdir -p "$WORK/bin" "$WORK/state"
 cat > "$WORK/bin/emulator" <<'STUB'
 #!/usr/bin/env bash
 echo "emulator $*" >> "$STUB_LOG"
+echo "emulator: stub emulator output"
+# A real emulator stays up; the stub does when a case needs it to.
+[ -z "${STUB_EMULATOR_STAYS_SEC:-}" ] || exec sleep "$STUB_EMULATOR_STAYS_SEC"
 STUB
 cat > "$WORK/bin/avdmanager" <<'STUB'
 #!/usr/bin/env bash
@@ -80,8 +85,8 @@ screen() {
   printf '</hierarchy>'
 }
 case "$*" in
-  "wait-for-device" | "emu kill" | "logcat -c") ;;
-  "shell getprop sys.boot_completed") echo 1 ;;
+  "emu kill" | "logcat -c" | "devices -l") ;;
+  "shell getprop sys.boot_completed") [ -n "${STUB_NEVER_BOOTS:-}" ] || printf '1\r\n' ;;
   "shell input keyevent 82") ;;
   "shell input tap "*)
     echo "adb $*" >> "$STUB_LOG"
@@ -102,6 +107,11 @@ case "$*" in
   "logcat -d -b crash")
     if [ -n "${STUB_CRASH:-}" ]; then
       printf 'E AndroidRuntime: FATAL EXCEPTION: main\nE AndroidRuntime: Process: %s, PID: 4242\n' "$STUB_CRASH"
+      # A deep trace after the matching line: more than one pipe buffer, so a
+      # reader that stops at the first match leaves this writer with SIGPIPE.
+      for i in $(seq 1 "${STUB_CRASH_FRAMES:-0}"); do
+        echo "E AndroidRuntime:     at link.desync.vnote.Frame.call$i(Frame.kt:$i)"
+      done
     fi
     ;;
   "logcat -d -t 200") echo "stub logcat line" ;;
@@ -110,6 +120,8 @@ case "$*" in
   "exec-out cat "*) screen ;;
   "shell dumpsys activity activities")
     printf '  topResumedActivity=ActivityRecord{1a2b3c u0 %s t12}\r\n' "${STUB_RESUMED-link.desync.vnote.dev/link.desync.vnote.MainActivity}"
+    # As above: plenty after the match.
+    for i in $(seq 1 20000); do printf '    * Hist #%s: ActivityRecord{…}\r\n' "$i"; done
     ;;
   *)
     echo "unexpected adb call: $*" >> "$STUB_LOG"
@@ -121,8 +133,11 @@ chmod +x "$WORK/bin/emulator" "$WORK/bin/avdmanager" "$WORK/bin/pkill" "$WORK/bi
 
 # The deployed host: /health, and /dl/apk with whatever Content-Disposition the
 # file named by argv[2] holds (none when the file is empty). Requests are logged
-# to argv[3] so the test can see which URL was asked for.
-python3 - "$PORT" "$WORK/disposition" "$WORK/requests" <<'PY' &
+# to argv[3] so the test can see which URL was asked for. While the file named
+# by argv[4] exists, /dl/apk answers as the app's catch-all would while the APK
+# router is not back — no header — and the file is removed: one miss per touch.
+python3 - "$PORT" "$WORK/disposition" "$WORK/requests" "$WORK/apk-router-down" <<'PY' &
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -137,6 +152,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.split("?")[0] == "/dl/apk":
             self.send_response(200)
             disposition = open(sys.argv[2]).read().strip()
+            if os.path.exists(sys.argv[4]):
+                os.remove(sys.argv[4])
+                disposition = ""
             if disposition:
                 self.send_header("Content-Disposition", disposition)
             self.send_header("Content-Type", "application/vnd.android.package-archive")
@@ -249,11 +267,31 @@ run near-miss-disposition
 fails near-miss-disposition "is not release $RELEASE"
 serve_release "$RELEASE"
 
+echo "==> an APK router that is not back yet is waited for"
+touch "$WORK/apk-router-down"
+run slow-apk-router
+check "$status" "slow-apk-router: passes once /dl/apk serves the release"
+[ "$(grep -c '^/dl/apk' "$WORK/requests")" = 2 ]
+check $? "slow-apk-router: asked /dl/apk again after the answer without the header"
+
 echo "==> an image without the AVD fails before the emulator boots"
 run no-avd STUB_NO_AVD=1
 fails no-avd "AVD vnote-ci-api-36 is not in this image"
 ! booted
 check $? "no-avd: the emulator never boots"
+
+echo "==> an emulator that never boots fails, with its own output"
+run emulator-exits STUB_NEVER_BOOTS=1
+fails emulator-exits "the emulator exited before the device booted"
+says "emulator: stub emulator output"
+check $? "emulator-exits: prints the emulator's output"
+! installed
+check $? "emulator-exits: nothing is installed"
+
+run never-boots STUB_NEVER_BOOTS=1 STUB_EMULATOR_STAYS_SEC=5 BOOT_TIMEOUT_SEC=1 SMOKE_BOOT_POLL_DELAY=1
+fails never-boots "emulator boot timed out after 1s"
+says "emulator: stub emulator output"
+check $? "never-boots: prints the emulator's output"
 
 echo "==> a healthy deployment passes"
 run healthy
@@ -292,6 +330,10 @@ run crash STUB_CRASH="$PACKAGE"
 fails crash "$PACKAGE crashed after launch"
 says "FATAL EXCEPTION"
 check $? "crash: prints the crash buffer"
+
+# The trace runs on long after the line that names the package.
+run deep-crash STUB_CRASH="$PACKAGE" STUB_CRASH_FRAMES=20000
+fails deep-crash "$PACKAGE crashed after launch"
 
 # Another app's crash on the same device is not this smoke's failure.
 run other-crash STUB_CRASH="com.android.systemui"

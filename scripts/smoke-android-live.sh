@@ -51,6 +51,7 @@ export ADB_INSTALL_TIMEOUT=120
 ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-36}"
 AVD_NAME="${AVD_NAME:-vnote-ci-api-${ANDROID_API_LEVEL}}"
 BOOT_TIMEOUT_SEC="${BOOT_TIMEOUT_SEC:-900}"
+BOOT_POLL_DELAY="${SMOKE_BOOT_POLL_DELAY:-5}"
 # The dev flavour: applicationId link.desync.vnote + ".dev", activity classes in
 # the unsuffixed namespace (android/app/build.gradle.kts).
 PACKAGE="${V_NOTE_ANDROID_PACKAGE:-link.desync.vnote.dev}"
@@ -70,10 +71,11 @@ BASE_URL="$SCHEME://$HOST"
 EXPECTED_DISPOSITION="attachment; filename=\"v-note-${RELEASE}-dev-debug.apk\""
 
 WORK=$(mktemp -d)
-EMULATOR_STARTED=""
+EMULATOR_PID=""
 cleanup() {
-  if [ -n "$EMULATOR_STARTED" ]; then
+  if [ -n "$EMULATOR_PID" ]; then
     adb emu kill >/dev/null 2>&1 || true
+    kill "$EMULATOR_PID" >/dev/null 2>&1 || true
     pkill -f "emulator.*${AVD_NAME}" >/dev/null 2>&1 || true
   fi
   rm -rf "$WORK"
@@ -95,16 +97,33 @@ for attempt in $(seq 1 "$ATTEMPTS"); do
 done
 [ -n "$ready" ] || fail "$BASE_URL/health never answered 2xx"
 
-APK="$WORK/app.apk"
-APK_URL="$BASE_URL/dl/apk?release=$RELEASE"
-curl -fsS --max-time 300 -D "$WORK/headers" -o "$APK" "$APK_URL" \
-  || fail "could not download $APK_URL"
-disposition=$(tr -d '\r' <"$WORK/headers" | grep -i '^content-disposition:' | tail -n 1 \
-  | sed -E 's/^[^:]*:[[:space:]]*//' || true)
+# /dl/apk is not the app: it is the APK container (nginx) behind its own Traefik
+# router, which deploy-dev recreates but does not health-gate. Until that router
+# is back the request falls through to the app, which answers without the
+# header — so the download gets the same budget as /health, and only the last
+# answer is judged.
+#
 # Checked before the emulator boots: the wrong APK is the cheapest failure to
 # find and the most misleading one to let through.
-[ "$disposition" = "$EXPECTED_DISPOSITION" ] \
-  || fail "$APK_URL is not release $RELEASE: Content-Disposition is '${disposition:-<absent>}', expected '$EXPECTED_DISPOSITION'"
+APK="$WORK/app.apk"
+APK_URL="$BASE_URL/dl/apk?release=$RELEASE"
+problem=""
+for attempt in $(seq 1 "$ATTEMPTS"); do
+  if curl -fsS --max-time 300 -D "$WORK/headers" -o "$APK" "$APK_URL"; then
+    disposition=$(tr -d '\r' <"$WORK/headers" | grep -i '^content-disposition:' | tail -n 1 \
+      | sed -E 's/^[^:]*:[[:space:]]*//' || true)
+    if [ "$disposition" = "$EXPECTED_DISPOSITION" ]; then
+      problem=""
+      break
+    fi
+    problem="$APK_URL is not release $RELEASE: Content-Disposition is '${disposition:-<absent>}', expected '$EXPECTED_DISPOSITION'"
+  else
+    problem="could not download $APK_URL"
+  fi
+  echo "waiting for $APK_URL to serve release $RELEASE (attempt $attempt/$ATTEMPTS)"
+  sleep "$DELAY"
+done
+[ -z "$problem" ] || fail "$problem"
 echo "ok — $APK_URL serves release $RELEASE ($(wc -c <"$APK" | tr -d ' ') bytes)"
 
 # --- 2. a booted emulator, with the APK installed -----------------------------
@@ -128,21 +147,42 @@ fail_on_device() {
   exit 1
 }
 
+# The emulator's own output is the only thing that says why it did not boot
+# (no KVM permission, a bad AVD, a missing library), so a boot failure prints it.
+fail_to_boot() {
+  echo "FAIL — $1" >&2
+  {
+    echo "--- adb devices ---"
+    adb devices -l 2>&1 || true
+    echo "--- emulator output ---"
+    cat "$WORK/emulator.log" 2>/dev/null || true
+  } >&2
+  exit 1
+}
+
+# One budget for the whole boot, from process start to sys.boot_completed. There
+# is no `adb wait-for-device`: it has no timeout, so an emulator that died at
+# start would hang the step until the pipeline's own limit.
 wait_for_emulator() {
-  adb wait-for-device
-  local elapsed=0
-  until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do
-    sleep 5
-    elapsed=$((elapsed + 5))
-    if [ "$elapsed" -ge "$BOOT_TIMEOUT_SEC" ]; then
-      adb devices -l >&2 || true
-      fail "emulator boot timed out after ${BOOT_TIMEOUT_SEC}s"
-    fi
+  local elapsed=0 booted
+  while :; do
+    booted=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+    [ "$booted" != 1 ] || break
+    kill -0 "$EMULATOR_PID" 2>/dev/null \
+      || fail_to_boot "the emulator exited before the device booted"
+    [ "$elapsed" -lt "$BOOT_TIMEOUT_SEC" ] \
+      || fail_to_boot "emulator boot timed out after ${BOOT_TIMEOUT_SEC}s"
+    sleep "$BOOT_POLL_DELAY"
+    elapsed=$((elapsed + BOOT_POLL_DELAY))
   done
   adb shell input keyevent 82 >/dev/null 2>&1 || true
 }
 
-avdmanager list avd 2>/dev/null | grep -q "Name: ${AVD_NAME}" \
+# Output is captured and then matched throughout this script, never piped into
+# `grep -q`: grep exits at the first match, the writer is killed by SIGPIPE if
+# it has more to say, and under `pipefail` that turns a match into a failure.
+avds=$(avdmanager list avd 2>/dev/null || true)
+grep -q "Name: ${AVD_NAME}" <<<"$avds" \
   || fail "AVD ${AVD_NAME} is not in this image — run inside \`Dockerfile.android --target emulator\` built for API ${ANDROID_API_LEVEL}"
 
 # The same emulator the instrumented lanes boot
@@ -164,8 +204,8 @@ else
 fi
 
 BOOT_START=$(date +%s)
-EMULATOR_STARTED=1
 emulator "${EMULATOR_ARGS[@]}" >"$WORK/emulator.log" 2>&1 &
+EMULATOR_PID=$!
 wait_for_emulator
 echo "timing: emulator boot took $(($(date +%s) - BOOT_START))s"
 
@@ -198,7 +238,9 @@ screen_texts() {
 # buffer, or the process gone. Checked on every poll, so a crash a few seconds
 # after a good first frame still fails.
 assert_alive() {
-  if adb logcat -d -b crash 2>/dev/null | grep -qF "Process: $PACKAGE,"; then
+  local crashes
+  crashes=$(adb logcat -d -b crash 2>/dev/null || true)
+  if grep -qF "Process: $PACKAGE," <<<"$crashes"; then
     fail_on_device "$PACKAGE crashed after launch"
   fi
   [ -n "$(adb shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r')" ] \
@@ -226,12 +268,13 @@ wait_for_screen() {
 adb logcat -c >/dev/null 2>&1 || true
 # `am start` exits 0 even when it could not start the activity.
 started=$(adb shell am start -W -n "$PACKAGE/$ACTIVITY" 2>&1 | tr -d '\r') || true
-printf '%s\n' "$started" | grep -q '^Status: ok' \
+grep -q '^Status: ok' <<<"$started" \
   || fail_on_device "could not start $PACKAGE/$ACTIVITY: $started"
 
 # A fresh install holds no session, so this is the screen it must settle on.
 wait_for_screen "the signed-out screen ('Sign in to continue')" 'text="Sign in to continue"' >/dev/null
-adb shell dumpsys activity activities | tr -d '\r' | grep 'ResumedActivity' | grep -qF "$PACKAGE/$ACTIVITY" \
+resumed=$(adb shell dumpsys activity activities | tr -d '\r' | grep 'ResumedActivity' || true)
+grep -qF "$PACKAGE/$ACTIVITY" <<<"$resumed" \
   || fail_on_device "$PACKAGE/$ACTIVITY is not the resumed activity"
 echo "ok — $PACKAGE started and shows the signed-out screen"
 
