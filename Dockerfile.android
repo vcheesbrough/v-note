@@ -36,6 +36,8 @@ COPY . .
 # ktlint, detekt and Android Lint run here as gates (#337): they are the Kotlin
 # counterpart of the `lint` step's clippy/rustfmt run. Reproduce locally with
 # `just android-lint-docker`.
+# `devDebugUnitTestCoverageSummary` prints the unit tests' JaCoCo coverage as a
+# table in this step's log (#338): a measurement, never a gate.
 RUN --mount=type=cache,id=v-note-gradle-user,target=/root/.gradle,sharing=locked \
     --mount=type=cache,id=v-note-gradle-project,target=/workspace/android/.gradle,sharing=locked \
     ./scripts/sync-version.sh \
@@ -46,6 +48,7 @@ RUN --mount=type=cache,id=v-note-gradle-user,target=/root/.gradle,sharing=locked
         :app:assembleDevDebug \
         :app:assembleDevDebugAndroidTest \
         :app:testDevDebugUnitTest :app:testDevLocalDebugUnitTest \
+        :app:devDebugUnitTestCoverageSummary \
         :buildSrc:test
 
 FROM ${BUILD_BOX_IMAGE_NAME}@${BUILD_BOX_IMAGE_DIGEST} AS instrumented

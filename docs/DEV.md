@@ -636,7 +636,7 @@ credentials directly.)
 export GITHUB_TOKEN=<token with read on vcheesbrough/sovereign-config>
 
 just rust-ci lint                                 # CI `lint`: clippy -D warnings, then fmt --check
-just rust-ci test                                 # CI `rust-test`: every crate + `postgres-tests`, on a throwaway Postgres
+just rust-ci test                                 # CI `rust-test`: every crate + `postgres-tests`, on a throwaway Postgres; ends with the coverage table
 DATABASE_URL=postgres://v_note:<password>@127.0.0.1:5432/v_note \
   cargo test -p server --features postgres-tests  # host run of the database tests against your own Postgres
 docker build -f Dockerfile.web -t v-note:local --secret id=github_token,env=GITHUB_TOKEN .  # add --build-arg OCI_IMAGE_* for a labelled image (see DEPLOY.md)
@@ -651,6 +651,7 @@ V_NOTE_HOST=v-notes-dev.desync.link \
 ./scripts/test-smoke-web-live.sh                 # CI `oidc-login-smoke-validation`: the authenticated live smoke's driver (#179), with stub npm/npx
                                                   # the live spec itself (e2e/live/) runs post-deploy; see DEPLOY.md → Post-deploy smoke to run it by hand
 ./scripts/check-android-build-box-image.sh        # CI `android-build-box-pin`
+./scripts/test-coverage-wiring.sh                 # CI `coverage-wiring-validation`: both coverage tables printed, no threshold, APK not instrumented
 TEST_IMAGE=v-note:local docker compose -f e2e/docker-compose.test.yml \
   -f e2e/docker-compose.android-apk.test.yml up \
   --build --force-recreate --abort-on-container-exit --exit-code-from playwright
@@ -660,7 +661,7 @@ TEST_IMAGE=v-note:local docker compose -f e2e/docker-compose.test.yml \
 `Dockerfile.rust-ci` (`--output type=cacheonly`, so no image is left behind). They
 share one crate cache with `Dockerfile.web` — the whole `CARGO_HOME`, cache id
 `v-note-cargo-home` — and each keep a compiled target dir (`v-note-cargo-target-lint`,
-`v-note-cargo-target-test`, next to the release `v-note-cargo-target`), so a warm run
+`v-note-cargo-target-coverage`, next to the release `v-note-cargo-target`), so a warm run
 recompiles only the workspace crates. The shared cache is the `CARGO_HOME` *root* on
 purpose: cargo's download lock lives there, so the three concurrent builds take turns
 on it instead of colliding on the same git checkout. They are BuildKit cache mounts,
@@ -688,6 +689,44 @@ The `v-note-cargo-registry` / `v-note-cargo-git` ids that iteration 31 retired
 by id. If a cargo target cache ever grows large enough to crowd the host, prune that
 one record: `docker buildx prune --filter id=<ID>`, with the ID from `docker buildx du
 --verbose`.
+
+**Coverage is a report in the step logs (#338).** Two tables, both printed by the
+step that runs the tests, so they cost no second build and no second test run:
+
+| Tests | Step | Tool | Table |
+| --- | --- | --- | --- |
+| Rust unit and integration tests (`protocol`, `frontend`, `server` incl. `postgres-tests`) | `rust-test` | [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), pinned by checksum in `Dockerfile.rust-ci` | per file, then `TOTAL`: regions, functions, lines |
+| Android JVM unit tests (`devDebug`) | `build-android` | JaCoCo, through AGP's `enableUnitTestCoverage` | per package, then `TOTAL`: lines, branches |
+
+Find either by searching the step's log for `coverage:`. Three things to know:
+
+- **It is a measurement, never a gate.** There is no threshold, and
+  `coverage-wiring-validation` fails if one is added. A failing test still fails
+  the step.
+- **The table is printed when the tests run.** Both steps are `docker build`s, so a
+  push that changes nothing a step reads reuses the cached layer and prints neither
+  the tests nor the table; look at the last pipeline that touched that code.
+- **`rust-test` runs the tests instrumented.** `cargo llvm-cov` *is* the test run
+  (one compile), so the Rust tests no longer run on an uninstrumented build. The
+  release build is still what `e2e-web` exercises.
+
+For the line-by-line HTML reports, on the host:
+
+```bash
+cargo install cargo-llvm-cov --locked && rustup component add llvm-tools
+DATABASE_URL=postgres://v_note:<password>@127.0.0.1:5432/v_note \
+  cargo llvm-cov -p protocol -p frontend -p server --features server/postgres-tests \
+  --ignore-filename-regex '(^|/)tests\.rs$' --html      # → target/llvm-cov/html/index.html
+source scripts/android-env.sh && cd android && ./gradlew :app:devDebugUnitTestCoverageSummary
+                                                        # → app/build/reports/coverage/test/dev/debug/index.html
+```
+
+**Not measured:** the e2e suite and the Android instrumented tests. Coverage needs an
+instrumented build, and both suites deliberately test the artifact that ships (the
+release server image, the `devDebug` APK); measuring them means either testing a
+different build or running the two most expensive lanes twice. Also not measured:
+the SPA's wasm build (the `frontend` crate's tests run natively), the tests in
+`android/buildSrc`, and the shell scripts under `scripts/`.
 
 **Push CI is four workflows** — `checks`, `web`, `android` (parallel) and `verify-tag-deploy`
 (after all three). A commit is green only when every one of them is; the combined

@@ -312,17 +312,18 @@ The authoritative definition is the four workflow files in **[`.woodpecker/`](..
 | Workflow | Step | What runs |
 | --- | --- | --- |
 | **checks** | **lint** | `Dockerfile.rust-ci --target lint` — **`cargo clippy --workspace --all-targets -- -D warnings`**, then **`cargo fmt --all --check`** |
-| **checks** | **rust-test** | `Dockerfile.rust-ci --target test` — **`cargo test -p protocol -p frontend -p server`**, one invocation |
+| **checks** | **rust-test** | `Dockerfile.rust-ci --target test` — **`cargo llvm-cov -p protocol -p frontend -p server`**: the test suite, one invocation, built with coverage instrumentation; the log ends with the coverage table (#338, a report and never a gate) |
+| **checks** | **coverage-wiring-validation** | `scripts/test-coverage-wiring.sh` — both coverage tables are still printed, neither has a threshold, and the APK is not instrumented (#338) |
 | **checks** | **deploy-script-validation** | `scripts/test-deploy-v-note.sh` — the deploy script's parameter guards |
 | **checks** | **android-build-box-pin** | `scripts/check-android-build-box-image.sh` — every file naming the build-box image agrees with the `.ref` |
 | **web**, **android**, **verify-tag-deploy** | **version** | release-versions plugin (#476, agent-shared `release-flow`) → **`.release-tag`**: `major.minor` from `Cargo.toml` + the next number on that line, claimed as `refs/builds/<version>` on GitHub so parallel pipelines never share one (#462). Every workflow of one pipeline finds the same claimed number |
 | **web** | **build-web** | `Dockerfile.web` — **Trunk** SPA build + server, run as `./v-note-server` (#379); image metadata and container-health checks; built locally as `registry.desync.link/v-note:{release}`, not pushed |
 | **web** | **e2e-web** | `e2e/docker-compose.test.yml` (+ the android-apk overlay) — Playwright against the locally built image |
-| **android** | **build-android** | `Dockerfile.android --target apk` — **Gradle** APK + unit tests; image metadata check; built locally as `registry.desync.link/v-note-android:{release}`, not pushed |
+| **android** | **build-android** | `Dockerfile.android --target apk` — **Gradle** APK + unit tests, whose JaCoCo coverage is printed as a table (#338); image metadata check; built locally as `registry.desync.link/v-note-android:{release}`, not pushed |
 | **android** | **android-instrumented-api-29 / -36** | `Dockerfile.android --target instrumented` — emulator instrumented tests on API 29 and 36. The Gradle `builder` stage is shared with **build-android**, so the app is built once |
 | **verify-tag-deploy** | **version → publish** | After every workflow above is green: check both local images carry this version and commit in their labels, then push them, once. **A push never deploys (#462) and never tags**: dev is deployed by a manual `deployment` (target `dev`, any branch) of a published commit: resolve → blueprint → outpost → deploy-dev → tag ∥ live smokes ∥ dashboard publish. The tag means "deployed" ([`DEPLOY.md`](DEPLOY.md)) |
 
-The Rust gates run inside BuildKit so they share **build-web**'s crate cache (the whole `CARGO_HOME`, cache id `v-note-cargo-home`, so cargo's download lock is shared too) and keep their own compiled target dirs (`v-note-cargo-target-lint` / `-test`) across pipelines.
+The Rust gates run inside BuildKit so they share **build-web**'s crate cache (the whole `CARGO_HOME`, cache id `v-note-cargo-home`, so cargo's download lock is shared too) and keep their own compiled target dirs (`v-note-cargo-target-lint` / `-coverage`) across pipelines.
 
 **`{release}`** is the plain semver `MAJOR.MINOR.PATCH` that the plugin's **version** (build) or **resolve** (deployment) step writes to **`.release-tag`**.
 
