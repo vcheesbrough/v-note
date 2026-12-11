@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import link.desync.vnote.net.HttpClients
 import link.desync.vnote.telemetry.AppLog
@@ -24,7 +25,6 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.IOException
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 open class AuthRepository(
     private val context: Context,
@@ -50,12 +50,17 @@ open class AuthRepository(
         link.desync.vnote.api
             .hostOf(config.issuerUrl)
 
-    suspend fun discoverConfiguration(): AuthorizationServiceConfiguration =
+    // Open so an instrumented test can stand in for the identity provider,
+    // which it cannot reach.
+    open suspend fun discoverConfiguration(): AuthorizationServiceConfiguration =
         serviceConfigurationOverride
             ?: fetchConfiguration()
 
+    // Cancellable (#679): a caller that has gone away stops waiting at once.
+    // AppAuth's fetch carries on in the background, and its answer, when it
+    // comes, is dropped.
     private suspend fun fetchConfiguration(): AuthorizationServiceConfiguration =
-        suspendCoroutine { continuation ->
+        suspendCancellableCoroutine { continuation ->
             val callback =
                 AuthorizationServiceConfiguration.RetrieveConfigurationCallback { configuration, error ->
                     when {
@@ -78,18 +83,24 @@ open class AuthRepository(
             }
         }
 
-    suspend fun beginLogin(
+    // Hands [request], from [startAuthorization], to the browser. Only the
+    // repository of an activity that is still alive may: its
+    // `AuthorizationService` is disposed with it (#679).
+    open fun launchAuthorization(
+        request: AuthorizationRequest,
         completedIntent: PendingIntent,
         canceledIntent: PendingIntent,
     ) {
-        beginLogin { request -> authService.performAuthorizationRequest(request, completedIntent, canceledIntent) }
+        launchAuthorization(request) { authService.performAuthorizationRequest(it, completedIntent, canceledIntent) }
     }
 
     // [launch] hands the request to the browser. If it throws, no browser
     // took the request and no sign-in is out: a request left remembered
     // would be one that forged cancellations and errors are believed about.
-    internal suspend fun beginLogin(launch: (AuthorizationRequest) -> Unit) {
-        val request = startAuthorization()
+    internal fun launchAuthorization(
+        request: AuthorizationRequest,
+        launch: (AuthorizationRequest) -> Unit,
+    ) {
         try {
             launch(request)
         } catch (
@@ -103,6 +114,9 @@ open class AuthRepository(
     // The request a sign-in sends to the browser, remembered until it is
     // answered (#678): its `state` is what a redirect has to carry, and its
     // provider, from this app's own discovery, is where the code goes.
+    //
+    // Needs nothing of the activity (#679), so it can outlive the instance
+    // that asked for it: only [launchAuthorization] does.
     internal suspend fun startAuthorization(): AuthorizationRequest {
         val serviceConfig = discoverConfiguration()
         val request =
@@ -350,7 +364,8 @@ open class AuthRepository(
         tokenStore.clear()
     }
 
-    fun shutdown() {
+    // Open so an instrumented test can see which repositories are disposed.
+    open fun shutdown() {
         authService.dispose()
     }
 

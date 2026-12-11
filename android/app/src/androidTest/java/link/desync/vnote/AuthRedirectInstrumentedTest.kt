@@ -33,7 +33,7 @@ import java.net.InetAddress
  * request — above all where the code is to be exchanged — is not believed.
  *
  * The request is started as the app starts it ([AuthRepository.startAuthorization]:
- * everything `beginLogin` does but open the browser).
+ * everything but opening the browser, which is [AuthRepository.launchAuthorization]'s).
  */
 @RunWith(AndroidJUnit4::class)
 class AuthRedirectInstrumentedTest {
@@ -190,11 +190,9 @@ class AuthRedirectInstrumentedTest {
         var sent: AuthorizationRequest? = null
         val failure =
             runCatching {
-                runBlocking {
-                    authRepository.beginLogin { request ->
-                        sent = request
-                        throw ActivityNotFoundException("no browser")
-                    }
+                authRepository.launchAuthorization(startAuthorization()) { request ->
+                    sent = request
+                    throw ActivityNotFoundException("no browser")
                 }
             }.exceptionOrNull()
 
@@ -208,7 +206,7 @@ class AuthRedirectInstrumentedTest {
     fun aSignInWhoseBrowserOpenedIsRemembered() {
         var sent: AuthorizationRequest? = null
 
-        runBlocking { authRepository.beginLogin { request -> sent = request } }
+        authRepository.launchAuthorization(startAuthorization()) { request -> sent = request }
 
         assertEquals(sent?.state, pendingAuthorization().current()?.state)
     }

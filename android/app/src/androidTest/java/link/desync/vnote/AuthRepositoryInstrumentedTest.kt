@@ -1,8 +1,12 @@
 package link.desync.vnote
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import link.desync.vnote.auth.AuthConfig
 import link.desync.vnote.auth.AuthRepository
@@ -21,6 +25,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 @RunWith(AndroidJUnit4::class)
 class AuthRepositoryInstrumentedTest {
@@ -406,6 +414,48 @@ class AuthRepositoryInstrumentedTest {
         }
     }
 
+    /**
+     * #679: discovery stops waiting the moment its coroutine is cancelled. An
+     * activity recreated while it is out must not resume when the provider
+     * answers and reach for an `AuthorizationService` it has disposed.
+     */
+    @Test
+    fun aCancelledDiscoveryStopsWaitingAtOnce() {
+        val release = CountDownLatch(1)
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { silent ->
+            val reached = CountDownLatch(1)
+            // Takes the connection and answers nothing until released:
+            // discovery is out until then.
+            val provider =
+                thread(name = "silent-provider") {
+                    runCatching {
+                        silent.accept().use {
+                            reached.countDown()
+                            release.await(PROVIDER_SILENT_MILLIS, TimeUnit.MILLISECONDS)
+                        }
+                    }
+                }
+            val repository = repository(issuerUrl = "https://127.0.0.1:${silent.localPort}/application/o/v-note-dev/")
+            try {
+                runBlocking {
+                    val discovery = async(Dispatchers.Default) { repository.discoverConfiguration() }
+                    assertTrue("discovery reached the provider", reached.await(10, TimeUnit.SECONDS))
+
+                    val cancelledAt = SystemClock.elapsedRealtime()
+                    discovery.cancelAndJoin()
+                    val waited = SystemClock.elapsedRealtime() - cancelledAt
+
+                    assertTrue("stopped waiting at once, not after $waited ms", waited < CANCELLED_WITHIN_MILLIS)
+                    assertTrue(discovery.isCancelled)
+                }
+            } finally {
+                release.countDown()
+                repository.shutdown()
+                provider.join()
+            }
+        }
+    }
+
     private fun repository(
         issuerUrl: String = "https://auth.example.test/application/o/v-note-dev/",
         serviceConfigurationOverride: AuthorizationServiceConfiguration? = null,
@@ -452,5 +502,11 @@ class AuthRepositoryInstrumentedTest {
         // Long enough for the test to store other tokens while the refresh
         // is out.
         const val REFRESH_DELAY_MILLIS = 1_500L
+
+        // Longer than a cancelled discovery may wait, and shorter than
+        // AppAuth's own timeouts, so a discovery that waits for the
+        // provider is seen waiting.
+        const val PROVIDER_SILENT_MILLIS = 8_000L
+        const val CANCELLED_WITHIN_MILLIS = 2_000L
     }
 }
