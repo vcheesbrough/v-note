@@ -118,7 +118,8 @@ parameters: `OWNER=vcheesbrough`, `REPO=v-note`. Repo specifics:
   commit whose push pipeline published, from **any branch**: resolve (the
   commit's tagged build, else its newest published one; refuses a commit with
   none) → blueprint → outpost → deploy-dev → tag ∥ smoke-oidc-login ∥
-  smoke-sql-console ∥ smoke-web-live ∥ dashboard publish. A deployment applies
+  smoke-sql-console ∥ smoke-web-live ∥ smoke-android-live ∥ dashboard publish.
+  A deployment applies
   `blueprint-dev.yaml` to shared Authentik and redeploys dev, and the last
   deployment wins. **A tag means the build was deployed**, written once
   deploy-dev succeeds whatever the smokes find; which version runs where is
@@ -128,6 +129,10 @@ parameters: `OWNER=vcheesbrough`, `REPO=v-note`. Repo specifics:
   `smoke-web-live-dev` (#179) signs in to dev through the **real** Authentik as
   the blueprint's `v-note-smoke-dev` user and inks a page (`e2e/live/`, its own
   Playwright config — never part of the mock-IdP suite); it fails the deployment.
+  `smoke-android-live-dev` (#457) installs the APK dev serves on an API 36
+  emulator, starts it and waits for the app's own `/health` verdict on dev
+  (`scripts/smoke-android-live.sh`, no sign-in, no secret); it fails the
+  deployment too.
   **A green push pipeline is not proof the build works on dev** — when a card's
   change needs the live check (auth, blueprint, deploy, migrations, the
   dashboard), deploy the branch and watch that deployment too. **Merges to

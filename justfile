@@ -61,6 +61,24 @@ android-instrumented-docker api="36":
       docker run --rm --privileged v-note-android-instrumented:local-api{{api}}
     fi
 
+# The post-deploy Android smoke (#457) as CI runs it: install the APK a deployed
+# host serves on an emulator, start it, wait for its /health verdict. `release`
+# defaults to whatever the host says it runs. Read-only against the host.
+android-live-smoke host="v-notes-dev.desync.link" release="" api="36":
+    REF='{{android_build_box_image}}' && \
+    docker build -f Dockerfile.android --target emulator \
+      --build-arg BUILD_BOX_IMAGE_NAME="${REF%@*}" \
+      --build-arg BUILD_BOX_IMAGE_DIGEST="${REF#*@}" \
+      --build-arg ANDROID_API_LEVEL={{api}} \
+      -t v-note-android-emulator:local-api{{api}} .
+    RELEASE='{{release}}' && \
+    RELEASE="${RELEASE:-$(curl -fsS https://{{host}}/api/meta | sed -E 's/.*"app_version":"([^"]*)".*/\1/')}" && \
+    docker run --rm -i --privileged $([ -c /dev/kvm ] && echo --device=/dev/kvm) \
+      -e V_NOTE_HOST={{host}} -e V_NOTE_RELEASE="$RELEASE" \
+      v-note-android-emulator:local-api{{api}} \
+      bash -c 'cat > /tmp/smoke-android-live.sh && exec bash /tmp/smoke-android-live.sh < /dev/null' \
+      < scripts/smoke-android-live.sh
+
 # Forward device/emulator port 8080 → host server (run once per adb device).
 android-reverse:
     source scripts/android-env.sh

@@ -5,6 +5,9 @@
 #   --target apk (default)   Woodpecker build-android: nginx serving the devDebug APK
 #   --target instrumented    Woodpecker android-instrumented-api-29 / -36: emulator +
 #                            prebuilt app/test APKs (needs --privileged and /dev/kvm)
+#   --target emulator        Woodpecker smoke-android-live-dev (#457): the emulator
+#                            alone, no source and no Gradle build. The post-deploy
+#                            smoke installs the APK the deployed host serves.
 #
 # The three CI steps run concurrently. They used to be three separate Gradle builds
 # of the same app, serialised on the `sharing=locked` Gradle cache mounts (~29s of
@@ -48,7 +51,12 @@ RUN --mount=type=cache,id=v-note-gradle-user,target=/root/.gradle,sharing=locked
         :app:testDevDebugUnitTest :app:testDevLocalDebugUnitTest \
         :buildSrc:test
 
-FROM ${BUILD_BOX_IMAGE_NAME}@${BUILD_BOX_IMAGE_DIGEST} AS instrumented
+# The emulator and one API level's system image, and nothing of the repo: the
+# base of `instrumented`, and by itself the image the post-deploy Android smoke
+# runs in (#457, scripts/smoke-android-live.sh). It must stay free of source — a
+# deployment builds nothing, so this target has to come out of the layer cache
+# the instrumented lanes filled, without the `builder` stage.
+FROM ${BUILD_BOX_IMAGE_NAME}@${BUILD_BOX_IMAGE_DIGEST} AS emulator
 ARG ANDROID_API_LEVEL=36
 ENV ANDROID_HOME=/opt/android-sdk
 ENV ANDROID_SDK_ROOT=/opt/android-sdk
@@ -63,6 +71,9 @@ RUN yes | sdkmanager --licenses >/dev/null 2>&1 || true \
     && sdkmanager "platform-tools" "emulator" "${SYSTEM_IMAGE}" \
     && echo no | avdmanager create avd -n "${AVD_NAME}" -k "${SYSTEM_IMAGE}" -d pixel_6 --force
 
+# ANDROID_API_LEVEL reaches this stage (and its LABEL) as the ENV set above; the
+# ARG itself does not cross into a child stage.
+FROM emulator AS instrumented
 ARG V_NOTE_RELEASE=
 ENV V_NOTE_RELEASE=${V_NOTE_RELEASE}
 WORKDIR /workspace

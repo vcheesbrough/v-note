@@ -24,7 +24,7 @@ Versioning follows the agent-shared **`release-flow`** contract, enforced by the
 
 **A push never deploys (#462).** It builds, tests and publishes, and never tags; dev changes only when someone asks for it with a **manual deployment** to target **`dev`**, from **any branch**. Dev is still the pre-merge environment — deploy a branch there to test it before it merges — and still shared: the last deployment wins. Until #462 every push on every branch redeployed dev, so parallel iterations queued behind each other's deploys and overwrote each other's dev.
 
-> **Merges don't deploy either — a deliberate trade-off.** The live smokes (`smoke-oidc-login`, #372; `smoke-sql-console`, #299; `smoke-web-live`, #179) run only on a deployment, so a merge that breaks real-Authentik login or exposes `/dbconsole` is green and published until the next deployment finds it, and dev holds whatever was deployed last — possibly a branch — until someone redeploys. **Deploy master after merging anything that touches auth, the blueprint, the deploy or migrations**, and deploy such a branch before merging it. A master-only auto-deploy was rejected: it would bring the duplicated push path back and overwrite whichever branch is on dev at every merge.
+> **Merges don't deploy either — a deliberate trade-off.** The live smokes (`smoke-oidc-login`, #372; `smoke-sql-console`, #299; `smoke-web-live`, #179; `smoke-android-live`, #457) run only on a deployment, so a merge that breaks real-Authentik login or exposes `/dbconsole` is green and published until the next deployment finds it, and dev holds whatever was deployed last — possibly a branch — until someone redeploys. **Deploy master after merging anything that touches auth, the blueprint, the deploy or migrations**, and deploy such a branch before merging it. A master-only auto-deploy was rejected: it would bring the duplicated push path back and overwrite whichever branch is on dev at every merge.
 
 ### Deploying dev
 
@@ -46,7 +46,7 @@ Every step below runs only on `deployment` with `CI_PIPELINE_DEPLOY_TARGET=dev` 
 2. **apply-authentik-blueprint-dev** — after `resolve`, the target's own `authentik/blueprint-<env>.yaml` to **`auth.desync.link`** before roll-out (split per environment in #274 — one file, one `instance_name` — so no environment's deploy can reach another's provider)
 3. **deploy** — `sovereign-config render /v-note/devops/dev/compose /v-note/devops/dev/otlp-collector-oidc -- ./scripts/deploy-v-note.sh` supplies the deploy's configuration from the store (see [Secrets](#secrets)). `deploy-v-note.sh` pulls the tested image tag and runs `docker compose` on mini (docker socket), then **gates on health**: it polls the container's own healthcheck status (`HEALTHCHECK` in [`Dockerfile.web`](../Dockerfile.web), which curls `https://127.0.0.1:443/health`) and fails the deploy if it never reports healthy. `docker compose up -d` alone only proves the container was *created* — a crash-looping container would otherwise report a green deploy. Gating on the container's own status rather than a separate probe means the deploy passes on exactly the condition `docker ps` reports, and both failure modes are *decided* rather than waited out: a process that dies on bad config is caught by its **run state** (`exited` / `restarting`) in seconds — it never reports unhealthy at all, which is precisely why the old probe burned the full timeout on every crash loop — and `unhealthy` is **terminal**, because docker has already applied the configured retries. The 120s deadline now only covers an app that stays up and never finishes starting. The failure dump includes `.State.Health.Log`, i.e. the last five probe attempts with curl's own error text. **Rolling back to an image built before iteration 23** has no healthcheck to gate on; the script says so explicitly rather than polling until the deadline.
 4. **tag**: once `deploy-dev` succeeds, pushes the annotated git tag `<version>`, meaning "this build was deployed". It runs beside the smokes, not after them: a deploy whose smokes fail was still deployed, and the failing smoke fails the pipeline, never the tag. It is a no-op when the commit already has the tag, so every later deployment of the commit ships the same build. Tags written under the old pipeline-number rule (before #476) count as deployed builds.
-5. **post-deploy smoke** — `smoke-oidc-login-dev`, `smoke-sql-console-dev` and the authenticated **`smoke-web-live-dev`** (#179) against the host just deployed; see [Post-deploy smoke](#post-deploy-smoke). They fail the deployment
+5. **post-deploy smoke** — `smoke-oidc-login-dev`, `smoke-sql-console-dev`, the authenticated **`smoke-web-live-dev`** (#179) and **`smoke-android-live-dev`** (#457: the deployed APK on an emulator) against the host just deployed; see [Post-deploy smoke](#post-deploy-smoke). They fail the deployment
 6. **publish-grafana-dashboard** — after `deploy-dev`, alongside the smokes (it does not wait for them): publishes `deploy/grafana/v-note-overview.json` to Grafana — see [Grafana dashboard](#grafana-dashboard)
 
 The workflow-level `depends_on` of `verify-tag-deploy.yml` names the `checks` workflow (`lint`, `rust-test`, `deploy-script-validation`, `deploy-pipeline-validation`, `grafana-dashboard-validation`, `lane-files` → `lane-key-validation`, `android-build-box-pin`, …), the `web` workflow (`version`, `build-web`, `lane-check`, `e2e-web`, `lane-mark-e2e-web`) and the `android` workflow (`version`, `build-android`, `lane-check`, both instrumented lanes `android-instrumented-api-29` / `-36`, and their `lane-mark-android-api-29` / `-36`); on a push all three must succeed before `verify-tag-deploy.yml` starts at all. They are marked `optional` only so that a deployment, which runs none of those workflows, is not blocked. The deployment's equivalent gate is `resolve`: only a pipeline in which all three passed published anything for it to find.
@@ -698,6 +698,8 @@ All four repo-built images set [OCI Image Spec](https://github.com/opencontainer
 | **`v-note-android-instrumented`** | `Dockerfile.android` (`--target instrumented`) | `v-note-android-instrumented:{sha}-api{29\|36}` |
 | **`v-note-e2e-playwright`** | `e2e/docker-compose.test.yml` | `v-note-e2e-playwright:{release}` |
 
+A fifth image, **`v-note-android-emulator:api36`** (`Dockerfile.android --target emulator`), is built by `smoke-android-live-dev` on a deployment (#457). It is the base stage of the instrumented image — the build box plus the emulator and one system image — holds nothing of the repo, never leaves the agent, and so carries no labels of its own.
+
 **Each Dockerfile owns its own labels.** Static values are `LABEL` instructions in
 the Dockerfile; only the three per-build values arrive as build args, so every
 build path — CI, `just run-compose`, a bare `docker build` — emits the same label
@@ -1002,8 +1004,10 @@ manual visit to the database.
   these claims (e2e has neither Traefik nor Authentik), so it fails the
   deployment alongside the OIDC smoke check.
 - **#179:** `scripts/smoke-web-live.sh` → `e2e/live/smoke.spec.ts` — the
-  **authenticated** smoke, described below. The Android half (install and launch
-  the deployed APK on an emulator) was split to **#457**.
+  **authenticated** smoke, described below.
+- **#457:** `scripts/smoke-android-live.sh` — the **Android** smoke: the APK the
+  deployed host serves, installed and started on an emulator, described
+  [below](#android-smoke-smoke-android-live--457).
 
 ### Authenticated web smoke (`smoke-web-live-*`, #179)
 
@@ -1100,3 +1104,79 @@ $C down --volumes
 
 `LIVE_SMOKE_IGNORE_HTTPS_ERRORS=1` is only for the local stack's self-signed
 certificate; against a deployed host a certificate error is a real failure.
+
+### Android smoke (`smoke-android-live-*`, #457)
+
+A deployment also publishes an APK, at `/dl/apk`, and before #457 nothing ever
+installed it: the instrumented lanes run before the deploy against
+MockWebServer, and `e2e/tests/android-apk.spec.ts` checks the download route of
+a local container. `smoke-android-live-dev` runs after every dev deployment,
+beside the other smokes, on an **API 36 emulator**:
+
+| Step | Assertion |
+| --- | --- |
+| Download | `GET /dl/apk?release=<release>` from the deployed host, where `<release>` is what `resolve` wrote to `.release-tag` |
+| Current release | `Content-Disposition` is exactly `attachment; filename="v-note-<release>-dev-debug.apk"`. Checked **before** the emulator boots: a stale APK that passed the rest would read as a green deploy |
+| Install | `adb install` succeeds, and the installed `link.desync.vnote.dev` reports `versionName` = `<release>` |
+| Launch | `MainActivity` starts and is the resumed activity, on the signed-out screen ("Sign in to continue") |
+| No crash | No `FATAL EXCEPTION` (or native crash) for the package in logcat's crash buffer, and its process is alive — re-checked on every poll, to the end |
+| Reaches the host | The app's menu is opened and its health line must read `Server healthy at https://<host>`: the installed app's own `GET /health`, from the device, against the host the APK was built for |
+
+**It fails the deployment**, like the other smokes, and like them it does not
+hold back the tag (`tag` runs beside the smokes: the build *was* deployed). On a
+failure the step prints what the screen showed, the crash buffer and the last
+200 logcat lines.
+
+**No sign-in, no secret.** The smoke never signs in, so the step receives no
+credential and its log can be read freely. Signing in through the Custom Tab as
+the smoke user (and an authenticated `/api/me` from the device) is not built:
+it needs the IdP's pages driven inside a browser on the emulator, which differs
+by API level and browser version, and nothing about it is proven stable yet.
+
+**One API level.** API 29 and 36 differ in how the app *behaves*, which the
+instrumented lanes cover before the deploy. Whether the deployed APK installs,
+starts and reaches its host does not need both.
+
+**The emulator reaches dev by itself.** It runs inside a container on the CI
+agent; its user-mode network forwards DNS to the container's resolvers, which
+are the agent's, so `*.desync.link` resolves as it does for the other smoke
+steps. No `-dns-server` override is needed.
+
+**What it costs a deployment.** About two minutes with KVM (roughly 90 s of
+emulator boot), in parallel with the other smokes. The step builds
+`Dockerfile.android --target emulator` first, which is the base of the
+instrumented image with no source in it: the Gradle build never runs on a
+deployment, and the layers come from the cache the instrumented lanes filled.
+On an agent whose cache was pruned the system image is downloaded again, a few
+minutes more.
+
+**Its own test.** `scripts/test-smoke-android-live.sh` (CI
+`oidc-login-smoke-validation`) drives the script against a stub `adb` and a
+stub host and asserts every row above fails when it should.
+`scripts/test-deploy-pipeline.sh` holds the step's wiring: deployment only,
+after `deploy-dev`, the `emulator` target only, the resolved release, no
+secret.
+
+#### Running it by hand
+
+Read-only against the host, and it needs no credential. With Docker (and
+`/dev/kvm`, or patience):
+
+```bash
+just android-live-smoke                                   # dev, the release dev says it runs
+just android-live-smoke v-notes-dev.desync.link 0.100.3   # a host and the release it must serve
+```
+
+or, without `just`, the same two commands the step runs:
+
+```bash
+REF=$(cat scripts/android-build-box-image.ref)
+docker build -f Dockerfile.android --target emulator \
+  --build-arg BUILD_BOX_IMAGE_NAME="${REF%@*}" --build-arg BUILD_BOX_IMAGE_DIGEST="${REF#*@}" \
+  -t v-note-android-emulator:local-api36 .
+docker run --rm -i --privileged --device=/dev/kvm \
+  -e V_NOTE_HOST=v-notes-dev.desync.link -e V_NOTE_RELEASE=0.100.3 \
+  v-note-android-emulator:local-api36 \
+  bash -c 'cat > /tmp/smoke-android-live.sh && exec bash /tmp/smoke-android-live.sh < /dev/null' \
+  < scripts/smoke-android-live.sh
+```
