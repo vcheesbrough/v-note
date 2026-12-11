@@ -34,13 +34,18 @@ check() {
   rust="$(code "$root/$RUST_CI")"
   # The suite runs once, instrumented, with the selection the lint stage also
   # uses. A bare `cargo test` beside it would compile and run everything twice;
-  # one instead of it would drop the report.
+  # one instead of it would drop the report. `cargo test --doc` is the one form
+  # allowed: cargo-llvm-cov cannot run doctests on a stable toolchain.
   echo "$rust" | grep -qF 'cargo llvm-cov --no-report -p protocol -p frontend -p server --features server/postgres-tests' ||
     rule "$RUST_CI: tests do not run under cargo llvm-cov with the full selection"
-  echo "$rust" | grep -q 'cargo test' &&
+  echo "$rust" | sed 's/cargo test --doc//g' | grep -q 'cargo test' &&
     rule "$RUST_CI: a bare cargo test runs beside the instrumented one"
   echo "$rust" | grep -qF 'cargo llvm-cov report --summary-only' ||
     rule "$RUST_CI: the coverage table is not printed"
+  # Files that hold only tests are close to fully covered by definition and
+  # would inflate the figure: `tests.rs` and `*_tests.rs` are both in use.
+  echo "$rust" | grep -qF -- "--ignore-filename-regex '(^|/)(tests|[a-z0-9_]+_tests)\.rs\$'" ||
+    rule "$RUST_CI: test-only files are counted in the coverage figure"
   echo "$rust" | grep -q -e '--fail-under' -e '--fail-uncovered' &&
     rule "$RUST_CI: a coverage threshold makes the report a gate"
   echo "$rust" | grep -q '^ARG CARGO_LLVM_COV_SHA256=[0-9a-f]\{64\}$' ||
@@ -56,6 +61,8 @@ check() {
     rule "$GRADLE: unit-test coverage is off"
   echo "$gradle" | grep -q 'enableAndroidTestCoverage' &&
     rule "$GRADLE: enableAndroidTestCoverage would instrument the APK that ships"
+  echo "$gradle" | grep -q -e 'JacocoCoverageVerification' -e 'violationRules' &&
+    rule "$GRADLE: a JaCoCo verification rule makes the report a gate"
 
   return "$bad"
 }
@@ -105,6 +112,8 @@ mutant "a cargo test added beside the instrumented run" "$RUST_CI" \
   's/^\(.*\)cargo llvm-cov --no-report\(.*\)$/\1cargo test; cargo llvm-cov --no-report\2/'
 mutant "the Rust table not printed" "$RUST_CI" \
   's/cargo llvm-cov report --summary-only/cargo llvm-cov report --lcov/'
+mutant "postgres_tests.rs counted as covered code" "$RUST_CI" \
+  's/(tests|\[a-z0-9_\]+_tests)/tests/'
 mutant "a Rust coverage threshold" "$RUST_CI" \
   's/report --summary-only/report --summary-only --fail-under-lines 80/'
 mutant "cargo-llvm-cov unpinned" "$RUST_CI" \
@@ -117,6 +126,24 @@ mutant "Android unit-test coverage off" "$GRADLE" \
   's/enableUnitTestCoverage = true/enableUnitTestCoverage = false/'
 mutant "an instrumented APK" "$GRADLE" \
   's/^\( *\)enableUnitTestCoverage = true/&\n\1enableAndroidTestCoverage = true/'
+
+mutant "an Android coverage threshold" "$GRADLE" \
+  's/^\( *\)enableUnitTestCoverage = true/&\n\1tasks.register<JacocoCoverageVerification>("gate")/'
+
+# The one remedy for doctests must stay open (see Dockerfile.rust-ci).
+DOC="$TMP/doctests"
+mkdir -p "$DOC/android/app"
+for f in "$ANDROID" "$GRADLE"; do cp "$ROOT/$f" "$DOC/$f"; done
+sed 's/^\(.*\)cargo llvm-cov report --summary-only\(.*\)$/&; cargo test --doc -p protocol -p server/' \
+  "$ROOT/$RUST_CI" >"$DOC/$RUST_CI"
+if cmp -s "$ROOT/$RUST_CI" "$DOC/$RUST_CI"; then
+  fail "the doctest variant changed nothing in $RUST_CI"
+elif out="$(check "$DOC")"; then
+  pass "accepts: cargo test --doc beside the instrumented run"
+else
+  echo "$out" >&2
+  fail "cargo test --doc beside the instrumented run was refused"
+fi
 
 if [ "$FAILED" -ne 0 ]; then
   echo "coverage wiring: FAILED" >&2

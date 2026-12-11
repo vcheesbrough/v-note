@@ -80,13 +80,23 @@ ARG DATABASE_URL=
 # per run. Selecting all three unifies features exactly as the clippy run above
 # does, and the shared dependencies build once.
 #
-# The tests run under `cargo llvm-cov` (#338): the same `cargo test`, built with
-# coverage instrumentation, so one compile both gates the suite and measures it.
-# A failing test still fails the build, and no report is printed for it. The
+# The tests run under `cargo llvm-cov` (#338): `cargo test` built with coverage
+# instrumentation, so one compile both gates the suite and measures it. A
+# failing test still fails the build, and no report is printed for it.
+#
+# One thing `cargo test` did is gone: doctests. cargo-llvm-cov runs them only
+# with `--doctests`, which needs a nightly toolchain. The workspace has no doc
+# examples today; the first one needs `cargo test --doc -p protocol -p server`
+# added below (a second, uninstrumented build of the libraries, which is why it
+# is not here already). scripts/test-coverage-wiring.sh allows exactly that form.
+#
+# The
 # report is the per-file table in this step's log, ending in a TOTAL row; there
 # is no threshold, it is a measurement and never a gate. Files that hold only
-# tests (`tests.rs`, alongside the `tests/` directories cargo-llvm-cov already
-# leaves out) are excluded, so the figure is about the code the tests exercise.
+# tests (`tests.rs`, `*_tests.rs`) are excluded, so the figure is about the code
+# the tests exercise. cargo-llvm-cov's defaults already leave them out, with
+# the `tests/` directories; the regex states it here so the figure does not
+# move if a release changes those defaults.
 #
 # The target cache is its own id, not the `v-note-cargo-target-test` this stage
 # used before: instrumented artifacts live in a different directory, and the old
@@ -103,4 +113,4 @@ RUN --mount=type=cache,id=v-note-cargo-home,target=/cargo-home \
     . /app/scripts/docker-git-credential.sh; \
     cargo llvm-cov --no-report -p protocol -p frontend -p server --features server/postgres-tests; \
     echo "coverage: Rust unit and integration tests (protocol, frontend, server)"; \
-    cargo llvm-cov report --summary-only --ignore-filename-regex '(^|/)tests\.rs$'
+    cargo llvm-cov report --summary-only --ignore-filename-regex '(^|/)(tests|[a-z0-9_]+_tests)\.rs$'

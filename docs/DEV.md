@@ -698,7 +698,7 @@ step that runs the tests, so they cost no second build and no second test run:
 | Rust unit and integration tests (`protocol`, `frontend`, `server` incl. `postgres-tests`) | `rust-test` | [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), pinned by checksum in `Dockerfile.rust-ci` | per file, then `TOTAL`: regions, functions, lines |
 | Android JVM unit tests (`devDebug`) | `build-android` | JaCoCo, through AGP's `enableUnitTestCoverage` | per package, then `TOTAL`: lines, branches |
 
-Find either by searching the step's log for `coverage:`. Three things to know:
+Find either by searching the step's log for `coverage:`. Four things to know:
 
 - **It is a measurement, never a gate.** There is no threshold, and
   `coverage-wiring-validation` fails if one is added. A failing test still fails
@@ -709,6 +709,10 @@ Find either by searching the step's log for `coverage:`. Three things to know:
 - **`rust-test` runs the tests instrumented.** `cargo llvm-cov` *is* the test run
   (one compile), so the Rust tests no longer run on an uninstrumented build. The
   release build is still what `e2e-web` exercises.
+- **Doctests do not run.** `cargo llvm-cov` runs them only with `--doctests`, which
+  needs a nightly toolchain. The workspace has no doc examples today; the first one
+  needs `cargo test --doc -p protocol -p server` added to the `test` stage of
+  `Dockerfile.rust-ci` (see the comment there).
 
 For the line-by-line HTML reports, on the host:
 
@@ -716,7 +720,7 @@ For the line-by-line HTML reports, on the host:
 cargo install cargo-llvm-cov --locked && rustup component add llvm-tools
 DATABASE_URL=postgres://v_note:<password>@127.0.0.1:5432/v_note \
   cargo llvm-cov -p protocol -p frontend -p server --features server/postgres-tests \
-  --ignore-filename-regex '(^|/)tests\.rs$' --html      # → target/llvm-cov/html/index.html
+  --ignore-filename-regex '(^|/)(tests|[a-z0-9_]+_tests)\.rs$' --html      # → target/llvm-cov/html/index.html
 source scripts/android-env.sh && cd android && ./gradlew :app:devDebugUnitTestCoverageSummary
                                                         # → app/build/reports/coverage/test/dev/debug/index.html
 ```
