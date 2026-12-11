@@ -47,8 +47,29 @@ class SyncStatus(
     private val store: LocalStore,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    var problem by mutableStateOf<ConnectionProblem?>(null)
+    // What the last REST call, page channel or push reported failing, until
+    // any of them next reaches the server.
+    private var reportedProblem by mutableStateOf<ConnectionProblem?>(null)
+
+    // Why the library channel is down (#688): its own source, set and
+    // cleared by that channel alone. A page opening or a push landing says
+    // nothing about whether the library is live, so while it stays down
+    // their success cannot show Synced.
+    var libraryChannelProblem by mutableStateOf<ConnectionProblem?>(null)
         private set
+
+    // The failure the status shows: the newer of the two, so the details
+    // name what failed last; once the other clears, what still stands.
+    val problem: ConnectionProblem?
+        get() {
+            val reported = reportedProblem
+            val channel = libraryChannelProblem
+            return when {
+                reported == null -> channel
+                channel == null || reported.atMillis >= channel.atMillis -> reported
+                else -> channel
+            }
+        }
 
     // There is no token to sync with (#651): the identity provider refused
     // the refresh (`invalid_grant`), or the user signed out. Editing carries
@@ -98,12 +119,16 @@ class SyncStatus(
         refreshGone()
     }
 
+    // [libraryChannel]: the library channel failed or was refused. That
+    // problem stands, whatever else succeeds, until the channel opens (#688).
     fun reportFailure(
         host: String,
         errorClass: String,
         correlationId: String?,
+        libraryChannel: Boolean = false,
     ) {
-        problem = ConnectionProblem(host, errorClass, correlationId, clock())
+        val problem = ConnectionProblem(host, errorClass, correlationId, clock())
+        if (libraryChannel) libraryChannelProblem = problem else reportedProblem = problem
     }
 
     // A failed REST call, whatever it was (#651). Every failure is reported
@@ -127,9 +152,12 @@ class SyncStatus(
 
     // Sync worked — the server answered with the token in hand — so nothing
     // stands in its way now: a provider out of reach does not matter while
-    // the access token is valid (#159).
-    fun reportReachable() {
-        problem = null
+    // the access token is valid (#159). The library channel's own problem
+    // stands (#688) unless [libraryChannelOpen]: only the library channel
+    // opening says the library is live.
+    fun reportReachable(libraryChannelOpen: Boolean = false) {
+        reportedProblem = null
+        if (libraryChannelOpen) libraryChannelProblem = null
     }
 
     // The server's last answer for [pageId] was "permanently deleted".
