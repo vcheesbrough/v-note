@@ -261,11 +261,12 @@ internal class LibraryStateHolder(
     // library nor let a superseded channel reconnect. [clearsError] is false
     // when the channel is down, so a list that loaded does not hide the banner
     // saying realtime is not live. Any refetch that lands while the channel is
-    // down keeps it too (#638), whichever banner the app shows: the holder's
-    // error, or the sync status's problem. Clearing it would claim a live
-    // library, and the next failed reconnect would only put it back a moment
-    // later. Read when the fetch lands, not when it starts: the channel may
-    // have failed in between.
+    // down keeps it too (#638). Clearing it would claim a live library, and
+    // the next failed reconnect would only put it back a moment later. Read
+    // when the fetch lands, not when it starts: the channel may have failed
+    // in between. With a sync status the channel's problem is a source of
+    // its own (#688), which only the channel clears, so the list only clears
+    // what a REST call or a push reported.
     private suspend fun loadSnapshot(
         generation: Int,
         clearsError: Boolean = true,
@@ -292,11 +293,10 @@ internal class LibraryStateHolder(
                 pages = current + pages.filter { it.id in localOnly && current.none { listed -> listed.id == it.id } }
                 // The server's rows carry the server's times.
                 localTimes.listedByServer(current)
-                val live = clearsError && !realtimeDown
                 if (local.status == null) {
-                    if (live) error = null
+                    if (clearsError && !realtimeDown) error = null
                 } else {
-                    local.onSnapshot(reachable = live)
+                    local.onSnapshot()
                 }
             },
             // The library is the device's copy whatever the server says; why
@@ -323,13 +323,7 @@ internal class LibraryStateHolder(
                 runOnUiThread {
                     if (generation == connectionGeneration) realtimeDown = true
                     val status = local.status
-                    if (status ==
-                        null
-                    ) {
-                        error = failure.message
-                    } else {
-                        status.reportFailure(failure.host, failure.errorClass, failure.correlationId)
-                    }
+                    if (status == null) error = failure.message else local.onChannelFailure(status, failure)
                 }
                 reconnectJob =
                     reconnectScope.launch {
@@ -352,7 +346,13 @@ internal class LibraryStateHolder(
                     override fun onOpen() {
                         opened.set(true)
                         reconnectScope.launch {
-                            if (generation == connectionGeneration) realtimeDown = false
+                            if (generation == connectionGeneration) {
+                                realtimeDown = false
+                                // Cleared as it opens, not once the list below
+                                // lands: the channel may fail during that fetch,
+                                // and its failure must then stand (#688).
+                                local.onChannelOpen()
+                            }
                             // Any success starts the backoff over.
                             reconnectBackoff.reset()
                             loadSnapshot(generation)
