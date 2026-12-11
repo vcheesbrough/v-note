@@ -120,8 +120,9 @@ case "$*" in
   "exec-out cat "*) screen ;;
   "shell dumpsys activity activities")
     printf '  topResumedActivity=ActivityRecord{1a2b3c u0 %s t12}\r\n' "${STUB_RESUMED-link.desync.vnote.dev/link.desync.vnote.MainActivity}"
-    # As above: plenty after the match.
-    for i in $(seq 1 20000); do printf '    * Hist #%s: ActivityRecord{…}\r\n' "$i"; done
+    # As above: plenty after the match, and on lines the script's own
+    # 'ResumedActivity' filter lets through — that filter is the writer.
+    for i in $(seq 1 20000); do printf '    ResumedActivity: ActivityRecord{other #%s}\r\n' "$i"; done
     ;;
   *)
     echo "unexpected adb call: $*" >> "$STUB_LOG"
