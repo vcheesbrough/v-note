@@ -25,17 +25,23 @@ internal class LibraryLocal(
     // The library channel is open: the server is reachable, so whatever
     // was waiting out a backoff is tried now.
     fun onOnline() {
-        status?.reportReachable()
+        status?.reportReachable(libraryChannelOpen = true)
         retryNow()
     }
 
-    // A fresh list from the server. [reachable] is false while the library
-    // channel is down (#638): the list synced, but the problem the channel
-    // reported stands until a channel opens.
-    fun onSnapshot(reachable: Boolean = true) {
-        if (reachable) status?.reportReachable()
+    // A fresh list from the server. While the library channel is down
+    // (#638) the list synced, but the channel's problem is its own (#688)
+    // and stands until a channel opens.
+    fun onSnapshot() {
+        status?.reportReachable()
         status?.markSynced()
     }
+
+    // The library channel failed; it reconnects on its own.
+    fun onChannelFailure(
+        status: SyncStatus,
+        failure: ConnectionFailure,
+    ) = status.reportFailure(failure.host, failure.errorClass, failure.correlationId, libraryChannel = true)
 
     // Whatever the failure, the library stays the device's copy and the
     // channel keeps reconnecting (#651).
