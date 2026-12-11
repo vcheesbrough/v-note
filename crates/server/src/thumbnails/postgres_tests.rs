@@ -361,3 +361,17 @@ async fn enqueue_counts_a_dropped_job_and_releases_its_queue_slot(pool: PgPool) 
     }
     assert_eq!(kept(&pool).await, (2..=12).collect::<Vec<i64>>());
 }
+
+/// #280: `page_thumbnails_paper_known` admits exactly `Paper::ALL`, whichever
+/// migration last defined it.
+#[sqlx::test(migrations = "./migrations")]
+async fn the_page_thumbnails_paper_check_admits_exactly_paper_all(pool: PgPool) {
+    insert_page(&pool, 1).await;
+    crate::paper_check_tests::assert_paper_check_matches_paper_all(
+        &pool,
+        "page_thumbnails",
+        "INSERT INTO page_thumbnails (page_id, source_seq, status, paper) \
+         VALUES ('page_thumbnail_test', 1, 'generating', $1)",
+    )
+    .await;
+}

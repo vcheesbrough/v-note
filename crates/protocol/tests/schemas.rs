@@ -580,3 +580,168 @@ fn bin_library_events_require_the_matching_bin_state() {
         .is_empty()
     );
 }
+
+// ---- The paper vocabulary (#280) -------------------------------------------
+
+/// `Paper::ALL`'s wire values: the one vocabulary every schema enum must match.
+fn paper_vocabulary() -> BTreeSet<&'static str> {
+    // Stops compiling when a variant is added. Put the new variant in
+    // `Paper::ALL` as well, or nothing below (nor the Postgres CHECK tests, nor
+    // the Kotlin geometry fixture) will ever see it.
+    for paper in Paper::ALL {
+        match paper {
+            Paper::None
+            | Paper::RuledMarginNarrow
+            | Paper::RuledMarginWide
+            | Paper::RuledNarrow
+            | Paper::RuledWide
+            | Paper::SquaredSmall
+            | Paper::SquaredLarge => {}
+        }
+    }
+    Paper::ALL.iter().map(|paper| paper.wire_value()).collect()
+}
+
+/// Every `properties.paper` in `schema`, at any depth, as
+/// `(JSON pointer, property schema)`.
+fn paper_properties<'a>(schema: &'a Value, pointer: &str, out: &mut Vec<(String, &'a Value)>) {
+    match schema {
+        Value::Object(map) => {
+            if let Some(paper) = map.get("properties").and_then(|p| p.get("paper")) {
+                out.push((format!("{pointer}/properties/paper"), paper));
+            }
+            for (key, child) in map {
+                paper_properties(child, &format!("{pointer}/{key}"), out);
+            }
+        }
+        Value::Array(items) => {
+            for (index, child) in items.iter().enumerate() {
+                paper_properties(child, &format!("{pointer}/{index}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Where `schema`'s paper enums disagree with `vocabulary`, one line per site
+/// naming the file, the site and the missing/extra values; plus how many
+/// `paper` sites the schema has.
+fn paper_enum_drift(
+    name: &str,
+    schema: &Value,
+    vocabulary: &BTreeSet<&str>,
+) -> (Vec<String>, usize) {
+    let mut found = Vec::new();
+    paper_properties(schema, "", &mut found);
+    let sites = found.len();
+    let mut failures = Vec::new();
+    for (pointer, property) in found {
+        let Some(values) = property.get("enum").and_then(Value::as_array) else {
+            failures.push(format!(
+                "{name} {pointer}: has no inline `enum` to check against Paper::ALL"
+            ));
+            continue;
+        };
+        let declared: BTreeSet<&str> = values
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .unwrap_or_else(|| panic!("{name} {pointer}: non-string value {value}"))
+            })
+            .collect();
+        let missing: Vec<&str> = vocabulary.difference(&declared).copied().collect();
+        let extra: Vec<&str> = declared.difference(vocabulary).copied().collect();
+        if !missing.is_empty() || !extra.is_empty() {
+            failures.push(format!(
+                "{name} {pointer}: missing {missing:?}, extra {extra:?}"
+            ));
+        }
+    }
+    (failures, sites)
+}
+
+/// The schemas repeat the paper list inline at every site, and the sample
+/// payloads above use only a few papers, so a paper added to `Paper::ALL` with
+/// stale schemas would otherwise pass. Every `paper` enum must equal the
+/// vocabulary exactly: a value it lacks, or one `Paper::ALL` lacks, fails.
+#[test]
+fn every_schema_paper_enum_matches_paper_all() {
+    let vocabulary = paper_vocabulary();
+    let mut failures = Vec::new();
+    let mut sites_per_file = std::collections::BTreeMap::new();
+    for (name, schema) in schemas() {
+        let (drift, sites) = paper_enum_drift(&name, &schema, &vocabulary);
+        failures.extend(drift);
+        if sites > 0 {
+            sites_per_file.insert(name, sites);
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "schema paper enums drifted from Paper::ALL:\n  {}",
+        failures.join("\n  ")
+    );
+    // The walk must reach every known site: page, create-page, the client
+    // `set-paper` branch, and the server `welcome` and `paper-changed` branches.
+    let expected = std::collections::BTreeMap::from([
+        ("create-page.schema.json".to_string(), 1),
+        ("page-client-message.schema.json".to_string(), 1),
+        ("page-server-message.schema.json".to_string(), 2),
+        ("page.schema.json".to_string(), 1),
+    ]);
+    assert_eq!(
+        sites_per_file, expected,
+        "paper sites per schema (left) differ from the known sites (right): \
+         a new site is checked already, so just add it here"
+    );
+}
+
+/// The check above, against doctored schemas: it must find nested sites and
+/// name the file and the missing or extra value rather than pass.
+#[test]
+fn the_paper_enum_check_names_missing_and_extra_values() {
+    let vocabulary = paper_vocabulary();
+    let all: Vec<&str> = vocabulary.iter().copied().collect();
+    let in_step = json!({
+        "oneOf": [
+            { "properties": { "paper": { "enum": all } } },
+            { "properties": { "nested": { "properties": { "paper": { "enum": all } } } } }
+        ]
+    });
+    assert_eq!(
+        paper_enum_drift("ok.schema.json", &in_step, &vocabulary),
+        (Vec::new(), 2)
+    );
+
+    // An eighth paper the schema has not caught up with.
+    let mut eighth = vocabulary.clone();
+    eighth.insert("dotted");
+    let (failures, _) = paper_enum_drift("stale.schema.json", &in_step, &eighth);
+    assert_eq!(
+        failures,
+        [
+            "stale.schema.json /oneOf/0/properties/paper: missing [\"dotted\"], extra []",
+            "stale.schema.json /oneOf/1/properties/nested/properties/paper: missing [\"dotted\"], extra []",
+        ]
+    );
+
+    // A value Paper::ALL lacks, and a site with no enum at all.
+    let mut with_extra = all.clone();
+    with_extra.push("ruled-margin-huge");
+    let doctored = json!({
+        "properties": {
+            "paper": { "enum": with_extra },
+            "page": { "properties": { "paper": { "type": "string" } } }
+        }
+    });
+    let (failures, sites) = paper_enum_drift("extra.schema.json", &doctored, &vocabulary);
+    assert_eq!(sites, 2);
+    assert_eq!(
+        failures,
+        [
+            "extra.schema.json /properties/paper: missing [], extra [\"ruled-margin-huge\"]",
+            "extra.schema.json /properties/page/properties/paper: has no inline `enum` to check against Paper::ALL",
+        ]
+    );
+}
