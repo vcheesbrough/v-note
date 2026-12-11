@@ -18,6 +18,8 @@ steps:
   # a plain `rust:` step image started from nothing every time. Separate steps so
   # a lint failure reads as a lint failure. rust-test also needs a Postgres for the
   # `postgres-tests` feature; scripts/rust-ci-test.sh starts one beside the build.
+  # rust-test runs the suite under cargo-llvm-cov and ends its log with the
+  # coverage table (#338): a report, never a gate.
   lint:
     depends_on: []
     image: &docker-image docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
@@ -194,6 +196,16 @@ steps:
     commands:
       - apk add --no-cache bash git
       - ./scripts/test-lane-inputs.sh
+
+  # The coverage report (#338) is two tables in two step logs: rust-test above
+  # (cargo-llvm-cov) and build-android in android.yml (JaCoCo). Nothing reads
+  # them, so nothing would fail if one stopped being printed, grew a threshold,
+  # or the APK that ships came out instrumented. This holds the wiring.
+  coverage-wiring-validation:
+    depends_on: []
+    image: alpine:3.21@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+    commands:
+      - ./scripts/test-coverage-wiring.sh
 
   # Every file that names the android-build-box image must agree with
   # scripts/android-build-box-image.ref.
