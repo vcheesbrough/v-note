@@ -308,6 +308,29 @@ fn retired_otlp_paths_share_the_static_route_label() {
     assert_eq!(normalized_route("/api/pages"), "/api/pages");
 }
 
+/// A version's routes carry the label of the operation, not their own (#404):
+/// one series per operation whichever version served it, and a version name a
+/// client made up can never become a label.
+#[test]
+fn a_versioned_route_is_labelled_as_its_operation() {
+    assert_eq!(normalized_route("/api/v9/pages"), "/api/pages");
+    assert_eq!(normalized_route("/api/v9/meta"), "/api/meta");
+    assert_eq!(
+        normalized_route("/api/v9/pages/page_1/realtime"),
+        "/api/pages/{page_id}/realtime"
+    );
+    assert_eq!(
+        normalized_route("/api/v9/pages/page_1"),
+        "/api/pages/{page_id}"
+    );
+    assert_eq!(
+        normalized_route("/api/v123456789/pages"),
+        "/api/pages",
+        "an unserved version is still not a label"
+    );
+    assert_eq!(normalized_route("/api/versions"), "/api/versions");
+}
+
 // ---------------------------------------------------------------------------
 // OTLP logs and trace correlation (#417)
 // ---------------------------------------------------------------------------

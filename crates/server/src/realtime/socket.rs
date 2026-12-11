@@ -24,6 +24,7 @@ use super::dispatch::{PageContext, dispatch_page_client_message, send_page, send
 use super::hub::{Fanout, Subscription, fanout_delivery_span, random_hex};
 use super::store::{PageStore, PgPageStore};
 use crate::AppState;
+use crate::api::Mount;
 use crate::auth::{Claims, extract_bearer, validate_jwt};
 
 /// The sending half of an upgraded realtime socket, which is what `dispatch`
@@ -188,6 +189,7 @@ pub struct RealtimeQuery {
 #[tracing::instrument(skip_all, fields(permessage_deflate))]
 pub async fn realtime_socket(
     State(state): State<AppState>,
+    Extension(mount): Extension<Mount>,
     headers: HeaderMap,
     Query(query): Query<RealtimeQuery>,
     ws: IncomingUpgrade,
@@ -217,7 +219,7 @@ pub async fn realtime_socket(
     spawn_upgraded(ws, options, "library", move |socket| {
         let span = tracing::info_span!("handle_library_socket");
         crate::observability::set_remote_parent(&span, &origin);
-        handle_library_socket(owner_id, receiver, socket).instrument(span)
+        handle_library_socket(owner_id, mount, receiver, socket).instrument(span)
     })
 }
 
@@ -265,6 +267,7 @@ async fn authenticate_realtime(
 /// parent has to be chosen before the span is entered — see `realtime_socket`.
 async fn handle_library_socket(
     owner_id: String,
+    mount: Mount,
     mut receiver: Subscription<LibraryEvent>,
     socket: HttpWebSocket,
 ) {
@@ -276,7 +279,7 @@ async fn handle_library_socket(
     let reason = loop {
         tokio::select! {
             event = receiver.recv() => {
-                if let Err(reason) = forward_library_fanout(event, &mut sender, &owner_id).await {
+                if let Err(reason) = forward_library_fanout(event, mount, &mut sender, &owner_id).await {
                     break reason;
                 }
             }
@@ -307,6 +310,7 @@ async fn handle_library_socket(
 /// the same way: the client reconnects and refetches the list.
 async fn forward_library_fanout<S>(
     event: Result<Fanout<LibraryEvent>, broadcast::error::RecvError>,
+    mount: Mount,
     sender: &mut S,
     owner_id: &str,
 ) -> Result<(), &'static str>
@@ -332,6 +336,9 @@ where
         }
         Err(broadcast::error::RecvError::Closed) => return Err("library channel closed"),
     };
+    // One published event reaches sockets of every version; each sends it
+    // addressed to its own routes.
+    let event = mount.library_event(event);
     let message_type = event.message_type();
     let Ok(payload) = serde_json::to_string(&event) else {
         return Ok(());
@@ -791,6 +798,7 @@ mod tests {
         let at_answer: Arc<Mutex<Option<usize>>> = Arc::default();
         let app = axum::Router::new()
             .route("/api/realtime", axum::routing::get(realtime_socket))
+            .layer(Extension(Mount::PRE_HANDSHAKE))
             .with_state(state)
             .layer(axum::middleware::map_response({
                 let hub = Arc::clone(&hub);
@@ -897,7 +905,13 @@ mod tests {
             crate::observability::metrics().realtime_event_count("library", "lagged");
 
         let mut sink: Vec<Frame> = Vec::new();
-        let outcome = forward_library_fanout(receiver.recv().await, &mut sink, "owner_1").await;
+        let outcome = forward_library_fanout(
+            receiver.recv().await,
+            Mount::PRE_HANDSHAKE,
+            &mut sink,
+            "owner_1",
+        )
+        .await;
 
         assert_eq!(
             outcome,
@@ -912,6 +926,50 @@ mod tests {
         assert_eq!(
             crate::observability::metrics().realtime_event_count("library", "lagged"),
             lagged_before + 1
+        );
+    }
+
+    /// One published event reaches a socket of each version, and each sends
+    /// the thumbnail URL of its own routes (#404): the hub knows no version.
+    #[tokio::test]
+    async fn a_library_event_is_addressed_to_the_routes_its_socket_was_opened_on() {
+        let hub = RealtimeHub::default();
+        let mut on_v9 = hub.subscribe_library("owner_1");
+        let mut pre_handshake = hub.subscribe_library("owner_1");
+        hub.publish_library_event(
+            "owner_1",
+            LibraryEvent::PageThumbnailUpdated {
+                page_id: "page_1".to_string(),
+                thumbnail: protocol::ThumbnailMetadata::Available {
+                    source_seq: 3,
+                    url: crate::thumbnails::thumbnail_url("page_1", 3),
+                },
+            },
+        );
+
+        let mut sent = Vec::new();
+        for (receiver, mount) in [
+            (&mut on_v9, Mount::new("/api/v9", 9)),
+            (&mut pre_handshake, Mount::PRE_HANDSHAKE),
+        ] {
+            let mut sink: Vec<Frame> = Vec::new();
+            forward_library_fanout(receiver.recv().await, mount, &mut sink, "owner_1")
+                .await
+                .expect("the event is forwarded");
+            let [frame] = sink.as_slice() else {
+                panic!("expected exactly one frame, got {}", sink.len());
+            };
+            let event: serde_json::Value =
+                serde_json::from_slice(frame.payload()).expect("a JSON event");
+            sent.push(event["thumbnail"]["url"].as_str().map(str::to_string));
+        }
+
+        assert_eq!(
+            sent,
+            [
+                Some("/api/v9/pages/page_1/thumbnails/3".to_string()),
+                Some("/api/pages/page_1/thumbnails/3".to_string()),
+            ]
         );
     }
 

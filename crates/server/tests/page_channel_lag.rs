@@ -70,7 +70,7 @@ async fn create_page(pool: &PgPool) -> String {
         .oneshot(
             Request::builder()
                 .method(Method::POST)
-                .uri("/api/pages")
+                .uri("/api/v9/pages")
                 .header(header::AUTHORIZATION, format!("Bearer {}", token()))
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(body))
@@ -105,7 +105,7 @@ async fn open(address: std::net::SocketAddr, page_id: &str, receive_buffer: Opti
         socket.set_recv_buffer_size(bytes).expect("rcvbuf");
     }
     let stream = socket.connect(address).await.expect("connects");
-    let url = format!("ws://{address}/api/pages/{page_id}/realtime")
+    let url = format!("ws://{address}/api/v9/pages/{page_id}/realtime")
         .parse()
         .expect("url");
     WebSocket::handshake_with_request(

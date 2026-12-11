@@ -13,6 +13,7 @@ use tracing::Instrument as _;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::api::Mount;
 use crate::auth::Claims;
 use crate::observability::{db_query_span, metered};
 
@@ -135,6 +136,7 @@ impl IntoResponse for ApiError {
 pub async fn list_pages(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
+    Extension(mount): Extension<Mount>,
 ) -> Result<Json<ListPagesResponse>, ApiError> {
     // Binned pages (#631) are not in the library; `GET /api/bin` lists them.
     let rows = sqlx::query_as::<_, PageRow>(page_query!(
@@ -152,7 +154,7 @@ pub async fn list_pages(
     // The count is the `db.query` span's `db.response.returned_rows`.
     tracing::debug!("pages listed");
     Ok(Json(ListPagesResponse {
-        pages: rows.into_iter().map(PageSummary::from).collect(),
+        pages: mount.pages(rows.into_iter().map(PageSummary::from).collect()),
     }))
 }
 
@@ -172,6 +174,7 @@ pub async fn list_pages(
 pub async fn create_page(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
+    Extension(mount): Extension<Mount>,
     Json(payload): Json<CreatePageRequest>,
 ) -> Result<(StatusCode, Json<PageResponse>), ApiError> {
     let metrics = crate::observability::metrics();
@@ -215,7 +218,12 @@ pub async fn create_page(
                     "page create replayed: the page already exists"
                 );
                 metrics.record_page_mutation("create_page", "replayed");
-                Ok((StatusCode::OK, Json(PageResponse { page })))
+                Ok((
+                    StatusCode::OK,
+                    Json(PageResponse {
+                        page: mount.page(page),
+                    }),
+                ))
             }
             None => Err(missing_page_metered(
                 &state,
@@ -241,7 +249,12 @@ pub async fn create_page(
         LibraryEvent::PageCreated { page: page.clone() },
     );
     metrics.record_page_mutation("create_page", "success");
-    Ok((StatusCode::CREATED, Json(PageResponse { page })))
+    Ok((
+        StatusCode::CREATED,
+        Json(PageResponse {
+            page: mount.page(page),
+        }),
+    ))
 }
 
 /// Inserts a new page, or returns `None` when `page_id` is taken by a page
@@ -306,6 +319,7 @@ async fn insert_page(
 pub async fn get_page(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
+    Extension(mount): Extension<Mount>,
     Path(page_id): Path<String>,
 ) -> Result<Json<PageResponse>, ApiError> {
     // A binned page is still readable (with `binned_at` set): the bin shows it.
@@ -325,7 +339,7 @@ pub async fn get_page(
         Some(row) => {
             tracing::debug!("page read");
             Ok(Json(PageResponse {
-                page: PageSummary::from(row),
+                page: mount.page(PageSummary::from(row)),
             }))
         }
         None => Err(missing_page(&state, &page_id, &claims.sub, "page read").await),
@@ -527,6 +541,7 @@ pub async fn delete_page(
 pub async fn restore_page(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
+    Extension(mount): Extension<Mount>,
     Path(page_id): Path<String>,
 ) -> Result<Json<PageResponse>, ApiError> {
     let metrics = crate::observability::metrics();
@@ -554,7 +569,9 @@ pub async fn restore_page(
             Some(page) => {
                 tracing::debug!("page is not in the bin; nothing to restore");
                 metrics.record_page_mutation("restore_page", "noop");
-                Ok(Json(PageResponse { page }))
+                Ok(Json(PageResponse {
+                    page: mount.page(page),
+                }))
             }
             None => Err(missing_page_metered(
                 &state,
@@ -577,7 +594,9 @@ pub async fn restore_page(
         .realtime
         .publish_page(&page_id, PageServerMessage::PageRestored);
     metrics.record_page_mutation("restore_page", "success");
-    Ok(Json(PageResponse { page }))
+    Ok(Json(PageResponse {
+        page: mount.page(page),
+    }))
 }
 
 /// `GET /api/bin` — the caller's binned pages, most recently binned first,
@@ -586,6 +605,7 @@ pub async fn restore_page(
 pub async fn list_bin(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
+    Extension(mount): Extension<Mount>,
 ) -> Result<Json<ListPagesResponse>, ApiError> {
     let rows = sqlx::query_as::<_, PageRow>(page_query!(
         "",
@@ -600,7 +620,7 @@ pub async fn list_bin(
     .map_err(server_error)?;
     tracing::debug!("bin listed");
     Ok(Json(ListPagesResponse {
-        pages: rows.into_iter().map(PageSummary::from).collect(),
+        pages: mount.pages(rows.into_iter().map(PageSummary::from).collect()),
     }))
 }
 
@@ -762,6 +782,7 @@ mod create_page_metrics {
         let result = create_page(
             State(AppState::for_tests()),
             Extension(test_claims("metrics-owner")),
+            Extension(Mount::PRE_HANDSHAKE),
             client_minted_create("not-a-page-id"),
         )
         .await;
@@ -785,6 +806,7 @@ mod create_page_metrics {
         let first = create_page(
             State(state.clone()),
             Extension(test_claims("metrics-owner")),
+            Extension(Mount::PRE_HANDSHAKE),
             client_minted_create(id),
         )
         .await
@@ -792,6 +814,7 @@ mod create_page_metrics {
         let replay = create_page(
             State(state),
             Extension(test_claims("metrics-owner")),
+            Extension(Mount::PRE_HANDSHAKE),
             client_minted_create(id),
         )
         .await

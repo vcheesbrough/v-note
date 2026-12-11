@@ -144,11 +144,11 @@ test.describe('the server exports its own logs, trace-correlated', () => {
   test.describe.configure({ timeout: 120_000 });
 
   test('a page mutation reaches Loki over OTLP and pivots to its trace', async ({ request }) => {
-    const meta = await request.get('/api/meta');
+    const meta = await request.get('/api/v9/meta');
     expect(meta.ok()).toBeTruthy();
     const version = (await meta.json()).app_version as string;
 
-    const created = await request.post('/api/pages', { data: { title: uniqueTitle('server-telemetry') } });
+    const created = await request.post('/api/v9/pages', { data: { title: uniqueTitle('server-telemetry') } });
     expect(created.status()).toBe(201);
     const pageId = (await created.json()).page.id as string;
 
@@ -192,10 +192,10 @@ test.describe('the server exports its own logs, trace-correlated', () => {
   });
 
   test('a commit-batch is followed from the socket to Loki and its trace', async ({ page, request }) => {
-    const created = await request.post('/api/pages', { data: { title: uniqueTitle('server-telemetry-ink') } });
+    const created = await request.post('/api/v9/pages', { data: { title: uniqueTitle('server-telemetry-ink') } });
     expect(created.status()).toBe(201);
     const pageId = (await created.json()).page.id as string;
-    const ticketRes = await request.post('/api/realtime-ticket');
+    const ticketRes = await request.post('/api/v9/realtime-ticket');
     expect(ticketRes.status()).toBe(200);
     const ticket = (await ticketRes.json()).ticket as string;
     const clientBatchId = `batch-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -229,7 +229,7 @@ async function commitOneBatch(page: Page, pageId: string, ticket: string, client
   await page.goto('/', { waitUntil: 'load' });
   return page.evaluate(
     async ({ pageId, ticket, clientBatchId }) => {
-      const url = `${location.origin.replace(/^http/, 'ws')}/api/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
+      const url = `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
       const ws = new WebSocket(url);
       const messages: any[] = [];
       ws.addEventListener('message', (event) => messages.push(JSON.parse(event.data)));

@@ -830,3 +830,36 @@ fn deserializes_bin_fixtures() {
         other => panic!("expected an error, got {other:?}"),
     }
 }
+
+/// The handshake fixtures (#404) are what every client's negotiation is
+/// tested against: a server one version ahead of this build, still serving
+/// the version this build speaks, with a retirement date on it.
+#[test]
+fn the_handshake_fixtures_describe_a_server_newer_than_this_build() {
+    use protocol::versioning::{
+        VERSION_NOT_SERVED_STATUS, VersionNotServed, VersionsRequest, VersionsResponse, select,
+    };
+
+    let request: VersionsRequest = serde_json::from_str(&fixture("versions-request.json"))
+        .expect("versions request fixture should parse");
+    let this_build = format!("v{PROTOCOL_VERSION}");
+    assert_eq!(request.versions, std::slice::from_ref(&this_build));
+
+    let response: VersionsResponse =
+        serde_json::from_str(&fixture("versions.json")).expect("versions fixture should parse");
+    let selected = select(&response.versions, |version| {
+        request.versions.iter().any(|spoken| spoken == version)
+    })
+    .expect("the fixture server still serves this build's version");
+    assert_eq!(selected.version, this_build);
+    assert_eq!(
+        selected.deprecated_at.as_deref(),
+        Some("2027-06-01T00:00:00Z")
+    );
+
+    let refused = fixture("version-not-served.json");
+    assert!(VersionNotServed::matches(
+        VERSION_NOT_SERVED_STATUS,
+        refused.as_bytes()
+    ));
+}

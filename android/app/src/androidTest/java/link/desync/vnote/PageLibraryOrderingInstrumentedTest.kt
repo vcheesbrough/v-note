@@ -111,7 +111,7 @@ class PageLibraryOrderingInstrumentedTest {
      * that echoes it. Without `ApiClient.openLibrarySocket`'s `onClosing`,
      * OkHttp never reports `onClosed`, so the banner below never appears and
      * the library keeps a dead socket — no page, thumbnail or re-sort events,
-     * and no further `/api/realtime` upgrade to assert on.
+     * and no further `/api/v9/realtime` upgrade to assert on.
      */
     @Test
     fun serverInitiatedLibraryCloseSurfacesAndReconnects() {
@@ -284,8 +284,8 @@ class PageLibraryOrderingInstrumentedTest {
      * Nothing of the library survives recreation: `MainActivity` keeps its
      * session and `LibraryStateHolder` in plain fields, not a ViewModel, so
      * the new instance starts over. It signs in from the device (#159) and
-     * opens its own library channel — the `/api/realtime` upgrade — and,
-     * once that has opened, sends `GET /api/pages`, then the grid. No
+     * opens its own library channel — the `/api/v9/realtime` upgrade — and,
+     * once that has opened, sends `GET /api/v9/pages`, then the grid. No
      * channel event is involved, and the one fetch that can overlap it — the
      * old instance's library refetch from the Back tap just before — is
      * written into the destroyed holder, never the new one. So the tile
@@ -305,12 +305,12 @@ class PageLibraryOrderingInstrumentedTest {
      *
      * The server-side request log is the check for the first phase, not a
      * counter snapshot: the old instance's refetch can reach the server
-     * after `recreate()` begins, so "one more `/api/pages`" would be satisfied
-     * by the wrong activity. Only the new instance upgrades `/api/realtime`,
-     * and its `/api/pages` follows that upgrade. `/api/me` is no marker for
+     * after `recreate()` begins, so "one more `/api/v9/pages`" would be satisfied
+     * by the wrong activity. Only the new instance upgrades `/api/v9/realtime`,
+     * and its `/api/v9/pages` follows that upgrade. `/api/v9/me` is no marker for
      * it (#676): since #159 it is a background check sent alongside the
      * channel, so it reaches the server before or after the new instance's
-     * `/api/pages`, and waiting for it to come first timed out whenever it
+     * `/api/v9/pages`, and waiting for it to come first timed out whenever it
      * came second.
      */
     private fun awaitLibraryReloadAfterRecreation(requestsBeforeRecreate: Int) {
@@ -318,8 +318,8 @@ class PageLibraryOrderingInstrumentedTest {
 
         fun reloadedLibraryRequested(): Boolean {
             val since = requestsSinceRecreate()
-            val channel = since.indexOf("/api/realtime")
-            return channel >= 0 && since.subList(channel + 1, since.size).contains("/api/pages")
+            val channel = since.indexOf("/api/v9/realtime")
+            return channel >= 0 && since.subList(channel + 1, since.size).contains("/api/v9/pages")
         }
         waitUntilOrFail(
             step = "the recreated activity to open its library channel and refetch the library",
@@ -407,12 +407,12 @@ class PageLibraryOrderingInstrumentedTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requestPaths.add(request.url.encodedPath)
                 return when (request.url.encodedPath) {
-                    "/api/me" -> jsonResponse("""{"sub":"test-user","email":"test@example.com"}""")
-                    "/api/pages" -> {
+                    "/api/v9/me" -> jsonResponse("""{"sub":"test-user","email":"test@example.com"}""")
+                    "/api/v9/pages" -> {
                         pageListRequests.incrementAndGet()
                         jsonResponse(pageListJson())
                     }
-                    "/api/realtime" ->
+                    "/api/v9/realtime" ->
                         MockResponse
                             .Builder()
                             .webSocketUpgrade(
@@ -437,8 +437,8 @@ class PageLibraryOrderingInstrumentedTest {
                                     }
                                 },
                             ).build()
-                    "/api/pages/page_old/realtime",
-                    "/api/pages/page_new/realtime",
+                    "/api/v9/pages/page_old/realtime",
+                    "/api/v9/pages/page_new/realtime",
                     -> pageSocketResponse()
                     else -> MockResponse(code = 404)
                 }

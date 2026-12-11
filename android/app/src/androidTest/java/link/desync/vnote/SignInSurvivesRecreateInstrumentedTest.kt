@@ -238,7 +238,7 @@ class SignInSurvivesRecreateInstrumentedTest {
         assertEquals("the previous identity's changes are gone", 0, store.outbox.read.unsyncedCount())
         awaitTag("create-page-button")
         // The new identity's library loads with its token: sync is running.
-        composeRule.waitUntil(timeoutMillis = 10_000) { environment.usedTheNewToken().contains("/api/pages") }
+        composeRule.waitUntil(timeoutMillis = 10_000) { environment.usedTheNewToken().contains("/api/v9/pages") }
         assertEquals(
             "nothing used the new token before the user confirmed",
             emptyList<String>(),

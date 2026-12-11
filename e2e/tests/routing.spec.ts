@@ -128,13 +128,13 @@ async function openTile(page: Page, title: string) {
 }
 
 async function createPage(ctx: APIRequestContext, title: string): Promise<string> {
-  const created = await ctx.post('/api/pages', { data: { title } });
+  const created = await ctx.post('/api/v9/pages', { data: { title } });
   expect(created.status()).toBe(201);
   return (await created.json()).page.id;
 }
 
 async function deletePage(ctx: APIRequestContext, pageId: string) {
-  await ctx.delete(`/api/pages/${pageId}`);
+  await ctx.delete(`/api/v9/pages/${pageId}`);
 }
 
 function uniqueTitle(prefix: string): string {

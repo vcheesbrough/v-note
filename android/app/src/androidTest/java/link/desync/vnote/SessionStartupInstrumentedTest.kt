@@ -41,7 +41,7 @@ class SessionStartupInstrumentedTest {
     private lateinit var tokenStore: TokenStore
     private lateinit var apiClient: ApiClient
 
-    // What `/api/me` answers: 200, 503 or 401.
+    // What `/api/v9/me` answers: 200, 503 or 401.
     @Volatile
     private var meStatus = 503
 
@@ -130,14 +130,14 @@ class SessionStartupInstrumentedTest {
         object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.url.encodedPath) {
-                    "/api/me" ->
+                    "/api/v9/me" ->
                         if (meStatus == 200) {
                             json("""{"sub":"startup-user","email":"test@example.com"}""")
                         } else {
                             MockResponse(code = meStatus)
                         }
-                    "/api/pages" -> json("""{"pages":[]}""")
-                    "/api/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
+                    "/api/v9/pages" -> json("""{"pages":[]}""")
+                    "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
                     else -> MockResponse(code = 404)
                 }
         }

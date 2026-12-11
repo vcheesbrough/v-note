@@ -24,6 +24,10 @@ pub(crate) enum SyncState {
     /// The server refused the session (HTTP 401/403). Retrying cannot fix
     /// that, so the channel stops until the user signs in again.
     SessionExpired,
+    /// The server serves no protocol version this page speaks (#404).
+    /// Retrying cannot fix that either: the channel stops, and the page-wide
+    /// `VersionBanner` — not this channel's banner — says to reload.
+    Incompatible,
 }
 
 impl SyncState {
@@ -42,6 +46,8 @@ pub(crate) enum ChannelError {
     Server(String),
     /// The server refused the session.
     Unauthorized(String),
+    /// Server and page have no protocol version in common (#404).
+    Incompatible(String),
 }
 
 impl ChannelError {
@@ -62,7 +68,10 @@ impl ChannelError {
     /// [`parse_error`], not by serde's message, which can quote the value.
     pub(crate) fn detail(&self) -> &str {
         match self {
-            Self::Transport(detail) | Self::Server(detail) | Self::Unauthorized(detail) => detail,
+            Self::Transport(detail)
+            | Self::Server(detail)
+            | Self::Unauthorized(detail)
+            | Self::Incompatible(detail) => detail,
         }
     }
 
@@ -72,6 +81,7 @@ impl ChannelError {
             Self::Transport(detail) => SyncState::Disconnected(detail.clone()),
             Self::Server(detail) => SyncState::Failed(detail.clone()),
             Self::Unauthorized(_) => SyncState::SessionExpired,
+            Self::Incompatible(_) => SyncState::Incompatible,
         }
     }
 }
@@ -111,6 +121,8 @@ pub(crate) fn socket_error(
 fn kind(state: &SyncState) -> Option<&'static str> {
     match state {
         SyncState::Connecting | SyncState::Live => None,
+        // Said once for the whole page by `VersionBanner`, not per channel.
+        SyncState::Incompatible => None,
         SyncState::Disconnected(_) => Some("disconnected"),
         SyncState::Failed(_) => Some("sync-error"),
         SyncState::SessionExpired => Some("session-expired"),
@@ -140,7 +152,9 @@ pub(crate) fn SyncBanner(state: Signal<SyncState>, subject: &'static str) -> imp
                 format!("Sign in again to see it. {subject} is hidden until you do."),
                 None,
             ),
-            SyncState::Connecting | SyncState::Live => unreachable!("no banner for {state:?}"),
+            SyncState::Connecting | SyncState::Live | SyncState::Incompatible => {
+                unreachable!("no banner for {state:?}")
+            }
         };
         let sign_in = matches!(state, SyncState::SessionExpired).then(|| {
             view! {
@@ -194,6 +208,17 @@ mod tests {
         );
         assert_eq!(kind(&SyncState::Failed(String::new())), Some("sync-error"));
         assert_eq!(kind(&SyncState::SessionExpired), Some("session-expired"));
+    }
+
+    /// No version in common stops the channel like a refused session does —
+    /// its data is hidden — but the page-wide banner speaks for it (#404).
+    #[test]
+    fn an_incompatible_version_stops_the_channel_without_a_banner_of_its_own() {
+        let error = ChannelError::Incompatible("no protocol version in common".to_string());
+        assert_eq!(error.detail(), "no protocol version in common");
+        assert_eq!(error.state(), SyncState::Incompatible);
+        assert!(!SyncState::Incompatible.is_live());
+        assert_eq!(kind(&SyncState::Incompatible), None);
     }
 
     #[test]

@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import link.desync.vnote.api.AuthUnavailableException
 import link.desync.vnote.api.HttpStatusException
 import link.desync.vnote.api.SessionExpiredException
+import link.desync.vnote.api.version.IncompatibleVersionException
 import link.desync.vnote.store.LocalStore
 import link.desync.vnote.store.OpKind
 
@@ -143,6 +144,7 @@ class SyncStatus(
             is SessionExpiredException -> requireSignIn()
             is AuthUnavailableException -> reportFailure(signInHost, ErrorClass.OFFLINE, null)
             is HttpStatusException -> reportFailure(serverHost, ErrorClass.http(failure.code), failure.requestId)
+            is IncompatibleVersionException -> reportFailure(serverHost, ErrorClass.INCOMPATIBLE_VERSION, null)
             is java.io.IOException -> reportFailure(serverHost, ErrorClass.OFFLINE, null)
             // A 2xx whose body is not what v-note sends (a captive portal's
             // page, a proxy's), or anything unforeseen: named by its class.
@@ -206,6 +208,10 @@ object ErrorClass {
     const val OFFLINE = "offline"
     const val TIMEOUT = "timeout"
     const val UNKNOWN = "unknown"
+
+    // The app and the server have no protocol version in common (#404): the
+    // app is too old for the server, and only updating it fixes that.
+    const val INCOMPATIBLE_VERSION = "app out of date"
 
     // A 2xx whose page id is not the one this device chose.
     const val ID_MISMATCH = "id_mismatch"

@@ -1057,13 +1057,13 @@ class PageCanvasInputInstrumentedTest {
                 val path = request.url.encodedPath
                 requestPaths.add(path.orEmpty())
                 return when (path) {
-                    "/api/me" -> inputJsonResponse("""{"sub":"input-test-user","email":"test@example.com"}""")
-                    "/api/pages" ->
+                    "/api/v9/me" -> inputJsonResponse("""{"sub":"input-test-user","email":"test@example.com"}""")
+                    "/api/v9/pages" ->
                         inputJsonResponse(
                             """{"pages":[{"id":"page_input","title":"Input test","created_at":"2026-07-16T00:00:00Z","updated_at":"2026-07-16T00:00:00Z"}]}""",
                         )
-                    "/api/realtime" -> librarySocketResponse()
-                    "/api/pages/page_input/realtime" -> pageSocketResponse()
+                    "/api/v9/realtime" -> librarySocketResponse()
+                    "/api/v9/pages/page_input/realtime" -> pageSocketResponse()
                     else -> MockResponse(code = 404)
                 }
             }

@@ -252,14 +252,14 @@ class OfflineInstrumentedTest {
         object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.url.encodedPath) {
-                    "/api/me" -> json("""{"sub":"offline-user","email":"test@example.com"}""")
-                    "/api/pages" ->
+                    "/api/v9/me" -> json("""{"sub":"offline-user","email":"test@example.com"}""")
+                    "/api/v9/pages" ->
                         json(
                             """{"pages":[{"id":"$PAGE_ID","title":"Offline test",""" +
                                 """"created_at":"2026-11-25T00:00:00Z","updated_at":"2026-11-25T00:00:00Z"}]}""",
                         )
-                    "/api/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
-                    "/api/pages/$PAGE_ID/realtime" -> MockResponse.Builder().webSocketUpgrade(pageListener()).build()
+                    "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
+                    "/api/v9/pages/$PAGE_ID/realtime" -> MockResponse.Builder().webSocketUpgrade(pageListener()).build()
                     else -> MockResponse(code = 404)
                 }
         }

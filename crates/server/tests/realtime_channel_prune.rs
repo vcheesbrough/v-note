@@ -50,7 +50,7 @@ async fn create_page(app: &axum::Router, title: &str) -> String {
         .oneshot(
             Request::builder()
                 .method(Method::POST)
-                .uri("/api/pages")
+                .uri("/api/v9/pages")
                 .header(header::AUTHORIZATION, format!("Bearer {}", token()))
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(body))
@@ -81,7 +81,7 @@ async fn connect(address: std::net::SocketAddr, path: &str) -> Socket {
 /// Opens a page socket and reads its `welcome`, by which point the server's
 /// session has subscribed to the page channel.
 async fn open_page(address: std::net::SocketAddr, page_id: &str) -> Socket {
-    let mut socket = connect(address, &format!("/api/pages/{page_id}/realtime")).await;
+    let mut socket = connect(address, &format!("/api/v9/pages/{page_id}/realtime")).await;
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(30), socket.next())
             .await
@@ -161,7 +161,7 @@ async fn closing_every_realtime_socket_leaves_no_channel_behind(pool: PgPool) {
     }
     let mut library_sockets = Vec::new();
     for _ in 0..4 {
-        library_sockets.push(connect(address, "/api/realtime").await);
+        library_sockets.push(connect(address, "/api/v9/realtime").await);
     }
     // One channel per open page and one for the owner's library, however many
     // sockets share them. The library subscribes before its upgrade is

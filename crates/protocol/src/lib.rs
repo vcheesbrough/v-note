@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod paper;
+pub mod versioning;
 
 // Named re-exports only — a glob would pull `Paper::None` into scope and shadow
 // `Option::None` at every call site.
@@ -14,6 +15,10 @@ pub use paper::{
     paper_marks, paper_texture_alpha, paper_texture_tile, preview_viewport, visit_paper_marks,
 };
 
+/// The protocol version this crate's wire types define: the messages of
+/// `v9`, served under `/api/v9/` (#404, [`versioning`]). A change to any of
+/// them is a new version with its own wire definition, never an edit here —
+/// `docs/PLAN.md` → Client–server version alignment.
 pub const PROTOCOL_VERSION: u32 = 9;
 
 /// The request-correlation header. Clients send one per HTTP call and WSS

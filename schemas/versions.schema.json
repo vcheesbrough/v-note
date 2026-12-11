@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://v-note/schemas/versions.schema.json",
+  "title": "VersionsResponse",
+  "description": "Response of the handshake, POST /api/versions: every protocol version the server serves, most preferred first. The handshake is unversioned, so this shape is frozen.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["versions"],
+  "properties": {
+    "versions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version"],
+        "properties": {
+          "version": {
+            "type": "string",
+            "pattern": "^v[1-9][0-9]{0,8}$"
+          },
+          "deprecated_at": {
+            "description": "RFC 3339, UTC. The server does not expect to retire the version before this date; intent, not a guarantee.",
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}

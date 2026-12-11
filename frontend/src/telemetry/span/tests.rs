@@ -196,8 +196,9 @@ fn a_span_is_located_at_the_outermost_caller() {
 /// cannot run here, and dropping `#[track_caller]` from one compiles fine and
 /// silently locates every caller at the telemetry module. So the attribute is
 /// checked on the source: every public function that opens a span or writes a
-/// log line, and the one helper that wraps them (`api::start`). The e2e suite
-/// checks the result on what Tempo and Loki stored.
+/// log line, and the one helper that wraps them (`api::call`, which hands the
+/// location it captured to `client_span_at`). The e2e suite checks the result
+/// on what Tempo and Loki stored.
 #[test]
 fn every_entry_point_that_records_is_track_caller() {
     let entry_points: [(&str, &str, &[&str]); 2] = [
@@ -206,7 +207,6 @@ fn every_entry_point_that_records_is_track_caller() {
             include_str!("../../telemetry.rs"),
             &[
                 "span",
-                "client_span",
                 "start_screen",
                 "log",
                 "log_in",
@@ -215,7 +215,7 @@ fn every_entry_point_that_records_is_track_caller() {
                 "error_in",
             ],
         ),
-        ("api.rs", include_str!("../../api.rs"), &["start"]),
+        ("api.rs", include_str!("../../api.rs"), &["call"]),
     ];
     for (file, source, functions) in entry_points {
         for function in functions {

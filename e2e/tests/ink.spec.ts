@@ -79,11 +79,11 @@ test.describe('ink page channel', () => {
     });
 
     await expect.poll(async () => {
-      const response = await request.get('/api/pages');
+      const response = await request.get('/api/v9/pages');
       const summary = (await response.json()).pages.find((item: any) => item.id === pageId);
       return summary?.thumbnail?.status;
     }).toBe('available');
-    const firstSummary = (await (await request.get('/api/pages')).json()).pages.find((item: any) => item.id === pageId);
+    const firstSummary = (await (await request.get('/api/v9/pages')).json()).pages.find((item: any) => item.id === pageId);
     expect(firstSummary.thumbnail.source_seq).toBe(1);
     await expect(page.locator(`img.page-preview[src="${firstSummary.thumbnail.url}"]`)).toBeVisible();
 
@@ -115,10 +115,10 @@ test.describe('ink page channel', () => {
       settleMs: 500,
     });
     await expect.poll(async () => {
-      const summary = (await (await request.get('/api/pages')).json()).pages.find((item: any) => item.id === pageId);
+      const summary = (await (await request.get('/api/v9/pages')).json()).pages.find((item: any) => item.id === pageId);
       return summary?.thumbnail?.source_seq;
     }).toBe(2);
-    const secondSummary = (await (await request.get('/api/pages')).json()).pages.find((item: any) => item.id === pageId);
+    const secondSummary = (await (await request.get('/api/v9/pages')).json()).pages.find((item: any) => item.id === pageId);
     const secondImage = await request.get(secondSummary.thumbnail.url);
     expect(secondImage.status()).toBe(200);
     expect((await secondImage.body()).equals(firstImageBody)).toBeFalsy();
@@ -143,7 +143,7 @@ test.describe('ink page channel', () => {
       settleMs: 1_000,
     });
     await expect.poll(async () => {
-      const summary = (await (await request.get('/api/pages')).json()).pages.find((item: any) => item.id === pageId);
+      const summary = (await (await request.get('/api/v9/pages')).json()).pages.find((item: any) => item.id === pageId);
       return summary?.thumbnail?.source_seq;
     }).toBe(12);
     expect((await request.get(firstSummary.thumbnail.url)).status()).toBe(410);
@@ -210,13 +210,13 @@ test.describe('ink page channel', () => {
 
     await expect
       .poll(async () => {
-        const summary = (await (await request.get('/api/pages')).json()).pages.find(
+        const summary = (await (await request.get('/api/v9/pages')).json()).pages.find(
           (item: any) => item.id === pageId,
         );
         return summary?.thumbnail?.status;
       })
       .toBe('available');
-    const summary = (await (await request.get('/api/pages')).json()).pages.find(
+    const summary = (await (await request.get('/api/v9/pages')).json()).pages.find(
       (item: any) => item.id === pageId,
     );
     const image = await request.get(summary.thumbnail.url);
@@ -360,13 +360,13 @@ test.describe('ink page channel', () => {
 
     await expect
       .poll(async () => {
-        const summary = (await (await request.get('/api/pages')).json()).pages.find(
+        const summary = (await (await request.get('/api/v9/pages')).json()).pages.find(
           (item: any) => item.id === pageId,
         );
         return summary?.thumbnail?.status;
       })
       .toBe('available');
-    const summary = (await (await request.get('/api/pages')).json()).pages.find(
+    const summary = (await (await request.get('/api/v9/pages')).json()).pages.find(
       (item: any) => item.id === pageId,
     );
     const image = await request.get(summary.thumbnail.url);
@@ -1057,7 +1057,7 @@ test.describe('ink page channel', () => {
     const result = await page.evaluate(
       async ({ pageId, ticketA, ticketB, strokeA, strokeB, strokeShared }) => {
         const wsUrl = (ticket: string) =>
-          `${location.origin.replace(/^http/, 'ws')}/api/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
+          `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
         const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
         const open = (ticket: string) =>
           new Promise<{ ws: WebSocket | null; messages: any[] }>((resolve) => {
@@ -1191,7 +1191,7 @@ test.describe('ink page channel', () => {
 
     const flood = await publisher.evaluate(
       async ({ pageId, ticket, largeBatches, largePoints, smallBatches }) => {
-        const url = `${location.origin.replace(/^http/, 'ws')}/api/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
+        const url = `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
         const ws = new WebSocket(url);
         const echoed = new Set<string>();
         let welcomed = false;
@@ -1290,7 +1290,7 @@ test.describe('ink page channel', () => {
     const pageId = await createPage(request, uniqueTitle('ink-isolation'));
 
     const otherCtx = await otherOwnerContext();
-    const ticketRes = await otherCtx.post('/api/realtime-ticket');
+    const ticketRes = await otherCtx.post('/api/v9/realtime-ticket');
     expect(ticketRes.status()).toBe(200);
     const otherTicket = (await ticketRes.json()).ticket;
     await otherCtx.dispose();
@@ -1315,7 +1315,7 @@ async function driveSocket(
   params: { pageId: string; ticket: string; actions: SocketAction[]; settleMs: number },
 ): Promise<{ opened: boolean; closed: boolean; closeCode: number | null; commitSentAt: number | null; messages: any[] }> {
   return page.evaluate(async ({ pageId, ticket, actions, settleMs }) => {
-    const url = `${location.origin.replace(/^http/, 'ws')}/api/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
+    const url = `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
     const ws = new WebSocket(url);
     const messages: any[] = [];
     let commitSentAt: number | null = null;
@@ -1458,13 +1458,13 @@ function sampleViewerStrokes(id = `stroke-${crypto.randomUUID()}`) {
 }
 
 async function createPage(ctx: APIRequestContext, title: string): Promise<string> {
-  const created = await ctx.post('/api/pages', { data: { title } });
+  const created = await ctx.post('/api/v9/pages', { data: { title } });
   expect(created.status()).toBe(201);
   return (await created.json()).page.id;
 }
 
 async function realtimeTicket(ctx: APIRequestContext): Promise<string> {
-  const res = await ctx.post('/api/realtime-ticket');
+  const res = await ctx.post('/api/v9/realtime-ticket');
   expect(res.status()).toBe(200);
   return (await res.json()).ticket;
 }

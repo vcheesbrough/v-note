@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://v-note/schemas/versions-request.schema.json",
+  "title": "VersionsRequest",
+  "description": "Request of the handshake, POST /api/versions: every protocol version the client speaks, most preferred first. The handshake is unversioned, so this shape is frozen.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["versions"],
+  "properties": {
+    "versions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^v[1-9][0-9]{0,8}$"
+      }
+    }
+  }
+}

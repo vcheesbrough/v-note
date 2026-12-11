@@ -113,7 +113,7 @@ class SignInThenRotateInstrumentedTest {
     }
 
     // Library fetches that carried the sign-in's token.
-    private fun libraryLoads(): Int = environment.usedTheNewToken().count { it == "/api/pages" }
+    private fun libraryLoads(): Int = environment.usedTheNewToken().count { it == "/api/v9/pages" }
 
     private fun await(
         what: String,

@@ -40,7 +40,7 @@ private val RUNTIME_CLASSES =
 
 // App methods that sit *between* the code that asked for a request or a log line
 // and the telemetry call, shared by every caller: attributing to one of these
-// would name the same helper for every request (`makeAuthorizedApiRequest` for
+// would name the same helper for every request (`authorizedTextCall` for
 // listPages, createPage and deletePage alike) instead of the method that made
 // it. Keyed by class, matched on the source name of the method: see
 // [sourceMethodName] for the two ways the JVM name differs from it.
@@ -52,9 +52,8 @@ internal val PLUMBING_METHODS: Map<String, Set<String>> =
     mapOf(
         "link.desync.vnote.api.OkHttpApiClient" to
             setOf(
-                "requestMe",
-                "makeAuthorizedApiRequest",
-                "makeAuthorizedApiRequestForBytes",
+                "authorizedTextCall",
+                "authorizedCall",
                 "logHttpFailure",
                 "logWebSocketFailure",
             ),
@@ -66,7 +65,7 @@ private const val SYNTHETIC_ACCESSOR = "access$"
 // function a lambda calls with a synthetic `access$<name>` accessor, and a
 // function taking or returning an inline class (`Result`, which every
 // OkHttpApiClient helper returns) under a mangled name, `<name>-<hash>`, e.g.
-// `makeAuthorizedApiRequest-0E7RQCE`. `-` cannot occur in a Kotlin name, so
+// `authorizedTextCall-0E7RQCE`. `-` cannot occur in a Kotlin name, so
 // everything from it on is the mangling.
 internal fun sourceMethodName(jvmName: String): String = jvmName.removePrefix(SYNTHETIC_ACCESSOR).substringBefore('-')
 

@@ -596,14 +596,14 @@ class RotateOpenPageInstrumentedTest {
         object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.url.encodedPath) {
-                    "/api/me" -> json("""{"sub":"rotate-test-user","email":"test@example.com"}""")
-                    "/api/pages" ->
+                    "/api/v9/me" -> json("""{"sub":"rotate-test-user","email":"test@example.com"}""")
+                    "/api/v9/pages" ->
                         json(
                             """{"pages":[{"id":"$PAGE_ID","title":"Rotate test","created_at":"2026-12-03T00:00:00Z","updated_at":"2026-12-03T00:00:00Z"}]}""",
                         )
-                    "/api/bin" -> json("""{"pages":[]}""")
-                    "/api/realtime" -> socket(object : WebSocketListener() {})
-                    "/api/pages/$PAGE_ID/realtime" -> socket(pageChannel())
+                    "/api/v9/bin" -> json("""{"pages":[]}""")
+                    "/api/v9/realtime" -> socket(object : WebSocketListener() {})
+                    "/api/v9/pages/$PAGE_ID/realtime" -> socket(pageChannel())
                     else -> MockResponse(code = 404)
                 }
         }

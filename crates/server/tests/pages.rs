@@ -81,23 +81,31 @@ async fn request(method: Method, uri: &str, body: Body) -> (StatusCode, String, 
 #[tokio::test]
 async fn every_page_route_returns_a_generic_500_when_the_database_is_unreachable() {
     let cases = [
-        (Method::GET, "/api/pages", Body::empty()),
-        (Method::POST, "/api/pages", Body::from(create_page_body())),
-        (Method::GET, "/api/pages/page_abc", Body::empty()),
-        (Method::DELETE, "/api/pages/page_abc", Body::empty()),
+        (Method::GET, "/api/v9/pages", Body::empty()),
+        (
+            Method::POST,
+            "/api/v9/pages",
+            Body::from(create_page_body()),
+        ),
+        (Method::GET, "/api/v9/pages/page_abc", Body::empty()),
+        (Method::DELETE, "/api/v9/pages/page_abc", Body::empty()),
         (
             Method::GET,
-            "/api/pages/page_abc/thumbnails/1",
+            "/api/v9/pages/page_abc/thumbnails/1",
             Body::empty(),
         ),
-        (Method::POST, "/api/pages/page_abc/restore", Body::empty()),
-        (Method::GET, "/api/bin", Body::empty()),
+        (
+            Method::POST,
+            "/api/v9/pages/page_abc/restore",
+            Body::empty(),
+        ),
+        (Method::GET, "/api/v9/bin", Body::empty()),
         (
             Method::DELETE,
-            "/api/bin",
+            "/api/v9/bin",
             Body::from(r#"{"page_ids":["page_abc"]}"#),
         ),
-        (Method::DELETE, "/api/bin/page_abc", Body::empty()),
+        (Method::DELETE, "/api/v9/bin/page_abc", Body::empty()),
     ];
 
     for (method, uri, body) in cases {
