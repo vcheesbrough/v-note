@@ -36,16 +36,16 @@ internal fun VNoteTopBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    // The app targets SDK 36, so from Android 15 the window is drawn edge to
-    // edge and the status bar sits over the top of the content. Without this
-    // inset the back arrow lay under the status bar, whose window took the
-    // taps meant for it (#390). The bar's ground still runs up behind the
-    // status bar; only its controls move down. Below Android 15 the window
-    // already stops short of the status bar and this inset is zero.
+    // The window is drawn edge to edge (#395), so the status bar sits over
+    // the top of the content. Without this inset the back arrow lay under the
+    // status bar, whose window took the taps meant for it (#390). The bar's
+    // ground still runs up behind the status bar; only its controls move
+    // down. The sides are already inset by `AppRoot`, which consumes them.
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
+                .testTag("top-bar")
                 .background(MaterialTheme.colorScheme.surface)
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),

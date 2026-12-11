@@ -3,12 +3,15 @@ package link.desync.vnote
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
@@ -148,6 +151,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        drawEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         tokenStore = TokenStore(applicationContext)
@@ -213,6 +217,18 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && tookLaunchRedirect()) return
         reloadSession()
         carryOnSignIn()
+    }
+
+    // Edge to edge on every Android version, not only from 15 where the
+    // system imposes it (SDK 36): one layout, inset by [AppRoot] and the top
+    // bar, on every device (#395). The app is light only, so the bars' icons
+    // are dark: left to the theme, they were white over the white top bar
+    // and could not be seen.
+    private fun drawEdgeToEdge() {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, NAVIGATION_BAR_DARK_SCRIM),
+        )
     }
 
     // The shipped repository, or a test's stand-in for the identity
@@ -717,24 +733,36 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppRoot(content: @Composable () -> Unit) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    // The window runs edge to edge, so the navigation bar (a tablet's
+    // taskbar) lies over its bottom, and in landscape a phone's navigation
+    // bar or display cutout over a side. Every screen stops short of them
+    // (#395): the page grid's last row, the canvas and the version watermark
+    // (#210) all lay half under the bar. Only the top is left to the screens:
+    // the top bar's ground runs up behind the status bar and only its
+    // controls move down (#390). The inset comes before the tag so the
+    // tagged node is the area the screens get, not the strip of bar beneath.
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                ).testTag("app-content"),
+    ) {
         content()
         Text(
             text = "v${BuildConfig.VERSION_NAME} · ${BuildConfig.FLAVOR}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-            // Edge to edge (SDK 36 from Android 15), the navigation bar — on a
-            // tablet, the taskbar — sits over the bottom of the window, and
-            // the watermark lay half under it (#210). The inset comes before
-            // the tag so the tagged node is the watermark itself, not the
-            // strip of bar beneath it.
             modifier =
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                    ).testTag("version-watermark")
+                    .testTag("version-watermark")
                     .padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
 }
+
+// Behind the navigation bar's buttons on Android 8.0 (API 26), which can only
+// draw them light: AndroidX's own default dark scrim.
+private val NAVIGATION_BAR_DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
