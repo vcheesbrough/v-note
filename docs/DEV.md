@@ -650,6 +650,8 @@ V_NOTE_HOST=v-notes-dev.desync.link \
   ./scripts/smoke-oidc-login.sh                   # the smoke check itself, against a live environment (read-only, no credentials)
 ./scripts/test-smoke-web-live.sh                 # CI `oidc-login-smoke-validation`: the authenticated live smoke's driver (#179), with stub npm/npx
                                                   # the live spec itself (e2e/live/) runs post-deploy; see DEPLOY.md → Post-deploy smoke to run it by hand
+./scripts/test-smoke-android-live.sh             # CI `oidc-login-smoke-validation`: the Android live smoke (#457), with stub adb/emulator and a stub host
+                                                  # the smoke itself needs an emulator; `just android-live-smoke`, see DEPLOY.md → Post-deploy smoke
 ./scripts/check-android-build-box-image.sh        # CI `android-build-box-pin`
 ./scripts/test-coverage-wiring.sh                 # CI `coverage-wiring-validation`: both coverage tables printed, no threshold, APK not instrumented
 TEST_IMAGE=v-note:local docker compose -f e2e/docker-compose.test.yml \

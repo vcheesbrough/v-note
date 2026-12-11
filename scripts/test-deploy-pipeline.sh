@@ -23,7 +23,10 @@
 #      version, and only `publish` pushes images, after every test;
 #   6. deploy-dev runs the sovereign-config CLI image from public GHCR, pinned
 #      by version and digest (#543), and no step in verify-tag-deploy pulls
-#      that image from anywhere else.
+#      that image from anywhere else;
+#   7. the Android smoke (#457) keeps a deployment from building the app: it
+#      builds only the source-free `emulator` target, runs the smoke script
+#      against the release `resolve` chose, and holds no secret.
 # Negative cases mutate the parsed workflows to prove each rule bites.
 
 set -euo pipefail
@@ -53,10 +56,16 @@ DEV_CHANGING = {
     "smoke-oidc-login-dev",
     "smoke-sql-console-dev",
     "smoke-web-live-dev",
+    "smoke-android-live-dev",
     "publish-grafana-dashboard",
     "tag",
 }
-SMOKES = {"smoke-oidc-login-dev", "smoke-sql-console-dev", "smoke-web-live-dev"}
+SMOKES = {
+    "smoke-oidc-login-dev",
+    "smoke-sql-console-dev",
+    "smoke-web-live-dev",
+    "smoke-android-live-dev",
+}
 # Anything touching shared infrastructure must be caught on the build path too,
 # not only the steps named above: the blueprint plugin, the deploy image, or a
 # secret that writes somewhere.
@@ -213,6 +222,24 @@ def check(docs, raws):
         image = step.get("image", "")
         if "sovereign-config-cli" in image:
             ok(CLI_IMAGE.match(image), f"{name} pulls the sovereign-config CLI only from GHCR by digest ({image})")
+
+    # 7. the Android smoke installs what was deployed and builds nothing of the app
+    android = steps.get("smoke-android-live-dev", {})
+    commands = "\n".join(str(c) for c in android.get("commands", []) or [])
+    ok("deploy-dev" in (android.get("depends_on") or []), "smoke-android-live-dev waits for deploy-dev")
+    ok(re.findall(r"--target\s+(\S+)", commands) == ["emulator"],
+       "smoke-android-live-dev builds only the emulator target (never the Gradle builder)")
+    ok("< scripts/smoke-android-live.sh" in commands,
+       "smoke-android-live-dev runs scripts/smoke-android-live.sh in the emulator image")
+    ok('-e V_NOTE_RELEASE="$$(cat .release-tag)"' in commands,
+       "smoke-android-live-dev checks the APK against the release resolve chose")
+    ok((android.get("environment") or {}).get("V_NOTE_HOST")
+       == (steps.get("deploy-dev", {}).get("environment") or {}).get("V_NOTE_HOST"),
+       "smoke-android-live-dev smokes the host deploy-dev deploys")
+    ok(not secrets(android), "smoke-android-live-dev holds no secret (it signs nobody in)")
+    build_android = docs[".woodpecker/android.yml"]["steps"].get("build-android", {})
+    ok(android.get("image") and android.get("image") == build_android.get("image"),
+       "smoke-android-live-dev uses the docker CLI image the android workflow builds with")
     return results
 
 
@@ -287,6 +314,30 @@ def cli_without_digest(d):
     step(d, DEPLOY, "deploy-dev")["image"] = step(d, DEPLOY, "deploy-dev")["image"].split("@")[0]
 
 
+def android_smoke_builds_the_app(d):
+    commands = step(d, DEPLOY, "smoke-android-live-dev")["commands"]
+    commands[0] = commands[0].replace("--target emulator", "--target instrumented")
+
+
+def android_smoke_on_push(d):
+    step(d, DEPLOY, "smoke-android-live-dev")["when"] = [{"event": ["push", "deployment"]}]
+
+
+def android_smoke_ignores_resolve(d):
+    commands = step(d, DEPLOY, "smoke-android-live-dev")["commands"]
+    commands[1] = commands[1].replace("$$(cat .release-tag)", "0.1.0")
+
+
+def android_smoke_with_a_secret(d):
+    step(d, DEPLOY, "smoke-android-live-dev")["environment"]["V_NOTE_SMOKE_PASSWORD"] = {
+        "from_secret": "v_note_dev_smoke_password"
+    }
+
+
+def android_smoke_before_deploy(d):
+    step(d, DEPLOY, "smoke-android-live-dev")["depends_on"] = ["resolve"]
+
+
 def credential_on_build_path(d):
     step(d, DEPLOY, "publish")["settings"]["extra"] = {"from_secret": "authentik_api_token"}
 
@@ -305,6 +356,11 @@ cases = [
     ("the CLI image back on registry.desync.link", cli_back_on_zot),
     ("the CLI image pinned by tag only", cli_without_digest),
     ("another step pulling the CLI from registry.desync.link", cli_on_zot_elsewhere),
+    ("the Android smoke building the instrumented image", android_smoke_builds_the_app),
+    ("the Android smoke drifting onto push", android_smoke_on_push),
+    ("the Android smoke checking a release resolve did not choose", android_smoke_ignores_resolve),
+    ("the Android smoke holding a credential", android_smoke_with_a_secret),
+    ("the Android smoke not waiting for the deploy", android_smoke_before_deploy),
 ]
 for label, mutate in cases:
     mutated = copy.deepcopy(docs)

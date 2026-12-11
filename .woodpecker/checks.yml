@@ -116,6 +116,12 @@ steps:
   # rides along for the same reason with the same tools: its test stubs npm/npx
   # and the app's /health, and asserts the driver refuses missing inputs, runs
   # the live config (never the mock-IdP suite) and never prints the password.
+  #
+  # So does smoke-android-live.sh (#457), the Android half: its test stubs adb,
+  # the emulator and the host's /health and /dl/apk, and asserts it refuses an
+  # APK that is not the deployed release before booting anything, and fails on
+  # a crash, a dead process, the wrong screen, and an app that cannot reach the
+  # deployed host.
   oidc-login-smoke-validation:
     depends_on: []
     image: alpine:3.21@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
@@ -123,6 +129,7 @@ steps:
       - apk add --no-cache python3 bash curl
       - ./scripts/test-smoke-oidc-login.sh
       - ./scripts/test-smoke-web-live.sh
+      - ./scripts/test-smoke-android-live.sh
 
   # Same argument for the two scripts #299 added, both of which only ever run
   # against live shared infrastructure:

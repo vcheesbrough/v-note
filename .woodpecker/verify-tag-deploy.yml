@@ -5,7 +5,8 @@
 #   Deployment:  resolve → apply-authentik-blueprint-dev →
 #                attach-sqltool-outpost-dev → deploy-dev → tag ∥
 #                smoke-oidc-login-dev ∥ smoke-sql-console-dev ∥
-#                smoke-web-live-dev ∥ publish-grafana-dashboard
+#                smoke-web-live-dev ∥ smoke-android-live-dev ∥
+#                publish-grafana-dashboard
 # Dev is the only deploy target (#392); a production environment is deferred to
 # #388, which re-adds the steps for it.
 #
@@ -17,8 +18,8 @@
 # and overwrote each other's dev.
 #
 # That includes master, deliberately: a merge does not deploy either. The cost is
-# that the live smokes (#372 login, #299 SQL console, #179 signed-in web) no
-# longer run after every merge — only when someone deploys — and dev holds
+# that the live smokes (#372 login, #299 SQL console, #179 signed-in web, #457
+# Android) no longer run after every merge — only when someone deploys — and dev holds
 # whatever was deployed last, possibly a branch, until someone redeploys. A merge
 # that breaks real-Authentik login is green and tagged until the next deployment
 # finds it. So deploy master after merging anything that touches auth, the
@@ -381,6 +382,66 @@ steps:
         from_secret: v_note_dev_smoke_password
     commands:
       - ./scripts/smoke-web-live.sh
+
+  # The Android half of the post-deploy smoke (#457). The deploy also publishes
+  # an APK, at /dl/apk, and until this step nothing ever installed it: the
+  # instrumented lanes run before the deploy against MockWebServer, and
+  # e2e/tests/android-apk.spec.ts checks the download route of a local container.
+  # This downloads the APK from the host just deployed, refuses it unless its
+  # Content-Disposition names the release `resolve` chose (a stale APK passing
+  # the rest would read as a green deploy), installs it on an emulator, starts
+  # it, and waits for the app's own /health verdict on the deployed host — the
+  # installed app, on a device, reaching the server it was built for. It signs
+  # nobody in, so it holds no secret (scripts/smoke-android-live.sh).
+  #
+  # A deployment builds nothing, and this keeps to that: `--target emulator` is
+  # the emulator and its system image with no source in it, so the Gradle
+  # `builder` stage never runs here and the layers come out of the cache the
+  # instrumented lanes filled (a cold cache downloads the system image instead,
+  # slower but the same result). The image never leaves the agent. API 36 only:
+  # the two API levels differ in how the app behaves, which the instrumented
+  # lanes cover; whether the deployed APK installs and starts does not need both.
+  #
+  # The script goes in over stdin because the agent's workspace is a named
+  # volume the docker daemon cannot bind-mount (see build-android in
+  # android.yml), and is written to a file first so nothing it runs can read
+  # the rest of it as input.
+  #
+  # Whatever branch was deployed, and failing the deployment, like the other
+  # smokes.
+  smoke-android-live-dev:
+    when:
+      - event: deployment
+        evaluate: 'CI_PIPELINE_DEPLOY_TARGET == "dev"'
+    depends_on:
+      - deploy-dev
+    # The docker CLI the android workflow builds with, by the same digest.
+    image: docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
+    volumes: *docker-socket
+    environment:
+      V_NOTE_HOST: v-notes-dev.desync.link
+      ANDROID_API_LEVEL: "36"
+    commands:
+      - |
+        BUILD_BOX_REF=$$(cat scripts/android-build-box-image.ref)
+        START=$$(date +%s)
+        docker build -f Dockerfile.android --target emulator \
+          --build-arg BUILD_BOX_IMAGE_NAME="$${BUILD_BOX_REF%@*}" \
+          --build-arg BUILD_BOX_IMAGE_DIGEST="$${BUILD_BOX_REF#*@}" \
+          --build-arg ANDROID_API_LEVEL="$$ANDROID_API_LEVEL" \
+          -t "v-note-android-emulator:api$$ANDROID_API_LEVEL" .
+        echo "timing: docker build Dockerfile.android (emulator api$$ANDROID_API_LEVEL) took $$(( $$(date +%s) - $$START ))s"
+      - |
+        START=$$(date +%s)
+        KVM=""
+        if [ -c /dev/kvm ]; then KVM="--device=/dev/kvm"; fi
+        docker run --rm -i --privileged $$KVM \
+          -e V_NOTE_HOST="$$V_NOTE_HOST" \
+          -e V_NOTE_RELEASE="$$(cat .release-tag)" \
+          "v-note-android-emulator:api$$ANDROID_API_LEVEL" \
+          bash -c 'cat > /tmp/smoke-android-live.sh && exec bash /tmp/smoke-android-live.sh < /dev/null' \
+          < scripts/smoke-android-live.sh
+        echo "timing: Android live smoke docker run took $$(( $$(date +%s) - $$START ))s"
 
   # Publishes deploy/grafana/v-note-overview.json to Grafana (Applications / v-note)
   # over the HTTP API — the dashboard counterpart of apply-authentik-blueprint.
