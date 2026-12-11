@@ -580,6 +580,17 @@ async fn the_unversioned_document_is_served_at_its_frozen_address() {
             "{path} should be documented"
         );
     }
+    // The handshake never rejects, a bodiless one included, so the contract
+    // must not tell a generated client that its body is mandatory.
+    let handshake_body = &document["paths"][HANDSHAKE_PATH]["post"]["requestBody"];
+    assert!(
+        handshake_body.is_object(),
+        "the handshake documents its body"
+    );
+    assert_ne!(
+        handshake_body["required"], true,
+        "the handshake's body is optional"
+    );
     assert!(
         operations(&document)
             .iter()

@@ -40,7 +40,7 @@ pub(crate) fn routes() -> OpenApiRouter<Arc<Served>> {
     tag = "versions",
     summary = "Negotiate a protocol version",
     description = "The handshake: the first call a client makes, and the only `/api` operation that belongs to no version. Answers every protocol version this server serves, most preferred first, whatever the client lists. It never rejects a request: the client's list is only a usage record, and a missing or malformed body is treated as an empty one. Its shape is frozen. Needs no credentials.",
-    request_body(content = VersionsRequest, description = "Every version the client can speak, most preferred first."),
+    request_body(content = Option<VersionsRequest>, description = "Every version the client can speak, most preferred first. Optional: the answer is the same without it."),
     responses((status = 200, description = "The versions this server serves, most preferred first. A version's routes are under `/api/<version>/`, and its OpenAPI document is `/api/openapi/<version>.json`.", body = VersionsResponse))
 )]
 pub(crate) async fn handshake(

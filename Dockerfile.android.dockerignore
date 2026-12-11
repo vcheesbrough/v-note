@@ -14,6 +14,10 @@ authentik/
 
 # Schema validation is CI-only; unit tests read contracts/fixtures/
 schemas/
+# The server's generated OpenAPI documents (#165): nothing on Android reads
+# them, and admitting them would re-run both emulator lanes on every
+# regenerated document.
+contracts/openapi/
 
 # Dockerfiles (avoid COPY . . cache bust on Dockerfile-only edits)
 Dockerfile
