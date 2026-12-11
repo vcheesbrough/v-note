@@ -50,9 +50,6 @@ pub(crate) use span::Parent;
 /// still looking at the screen that produced it.
 const TICK_MS: u32 = 5_000;
 
-/// Where the configuration comes from. Same origin, cookie-authenticated.
-const CONFIG_PATH: &str = "/api/telemetry/config";
-
 thread_local! {
     /// The SPA is single-threaded (`wasm32-unknown-unknown`, no threads), so a
     /// thread-local `RefCell` is a global with no synchronisation cost. Every
@@ -206,7 +203,7 @@ async fn refresh_config() {
 /// route) is "none"; `401` is "no session"; anything else — no response, a
 /// `5xx` — is "not answered yet".
 async fn fetch_config() -> ConfigFetch {
-    let Ok(response) = gloo_net::http::Request::get(CONFIG_PATH).send().await else {
+    let Some(response) = crate::api::fetch_telemetry_config().await else {
         return ConfigFetch::Unavailable;
     };
     match response.status() {
@@ -332,10 +329,15 @@ pub(crate) fn span(name: &'static str, parent: Parent) -> SpanHandle {
 
 /// Opens a span for an outbound request under `parent`. `Client` kind is what
 /// makes a backend render it as the caller of the server's span rather than a
-/// sibling.
-#[track_caller]
-pub(crate) fn client_span(name: &'static str, parent: Parent) -> SpanHandle {
-    open(name, SpanKind::Client, parent, Location::caller())
+/// sibling. Located where the caller says: every request goes through one
+/// helper (`api::call`), and the span should name the function that asked
+/// (#453), not the helper.
+pub(crate) fn client_span_at(
+    name: &'static str,
+    parent: Parent,
+    location: &'static Location<'static>,
+) -> SpanHandle {
+    open(name, SpanKind::Client, parent, location)
 }
 
 /// The location is a parameter, not `#[track_caller]`, so it is taken in the

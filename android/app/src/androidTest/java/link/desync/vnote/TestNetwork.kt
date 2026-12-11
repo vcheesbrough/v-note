@@ -5,6 +5,11 @@ import link.desync.vnote.net.Endpoints
 import link.desync.vnote.net.HttpClients
 import link.desync.vnote.net.LoopbackOnlyGuard
 import link.desync.vnote.net.NonLoopbackHostException
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.util.Collections
 
 /**
@@ -25,6 +30,10 @@ import java.util.Collections
  *   `IOException` alone would be swallowed by code that treats network failure
  *   as normal (telemetry does, by design).
  *
+ * - **The version handshake is answered here** (#404), as a server serving
+ *   v9, so a test's `MockWebServer` is asked only what the test scripts. See
+ *   [answersHandshake].
+ *
  * A test that wants to see a refusal without the crash wraps it in
  * [collectViolations]. The `DensePageSeeder` measurement fixture, which targets
  * a real environment on purpose, calls [allowRealNetworkForMeasurement].
@@ -43,6 +52,38 @@ object TestNetwork {
     fun install() {
         Endpoints.serverBaseUrl = SERVER_BASE_URL
         HttpClients.hostGuard = guard
+        HttpClients.localAnswer = ::answerHandshake
+    }
+
+    /**
+     * Whether the version handshake (`POST /api/versions`, #404) is answered
+     * here — "the server serves v9" — instead of reaching a test's server.
+     * True for every test but the ones about negotiation: their scripted
+     * servers then see only the calls they script, on v9's routes.
+     */
+    @Volatile
+    var answersHandshake = true
+
+    /** Runs [block] with the handshake reaching the server under test. */
+    fun <T> withRealHandshake(block: () -> T): T {
+        answersHandshake = false
+        try {
+            return block()
+        } finally {
+            answersHandshake = true
+        }
+    }
+
+    private fun answerHandshake(request: Request): Response? {
+        if (!answersHandshake || request.url.encodedPath != "/api/versions") return null
+        return Response
+            .Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body("""{"versions":[{"version":"v9"}]}""".toResponseBody("application/json".toMediaType()))
+            .build()
     }
 
     /** Runs [block], returning the refusals it caused instead of crashing on them. */

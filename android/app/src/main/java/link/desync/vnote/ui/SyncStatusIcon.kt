@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import link.desync.vnote.sync.ErrorClass
 import link.desync.vnote.sync.GonePage
 import link.desync.vnote.sync.SyncIndicator
 import link.desync.vnote.sync.SyncStatus
@@ -138,6 +139,13 @@ private fun SyncDiagnostics(status: SyncStatus) {
     status.problem?.let { problem ->
         DiagnosticLine("Can't reach ${problem.host}", "sync-status-host")
         DiagnosticLine("Error: ${problem.errorClass}", "sync-status-error-class")
+        if (problem.errorClass == ErrorClass.INCOMPATIBLE_VERSION) {
+            // Retrying cannot fix this one (#404), so say what does.
+            DiagnosticLine(
+                "This version of the app is too old for the server. Update the app to sync again.",
+                "sync-status-update-app",
+            )
+        }
         problem.correlationId?.let { DiagnosticLine("Correlation id: $it", "sync-status-correlation-id") }
     }
     val lastSync = status.lastSyncAt?.let { DateFormat.getDateTimeInstance().format(Date(it)) } ?: "never"

@@ -101,8 +101,8 @@ class CallSiteTest {
             frame("okhttp3.internal.http.RealInterceptorChain", "proceed", "RealInterceptorChain.kt", 126),
             frame("okhttp3.internal.connection.RealCall", "getResponseWithInterceptorChain", "RealCall.kt", 203),
             frame("okhttp3.internal.connection.RealCall", "execute", "RealCall.kt", 158),
-            frame("link.desync.vnote.api.OkHttpApiClient", "makeAuthorizedApiRequest-0E7RQCE", "OkHttpApiClient.kt", 291),
-            frame("link.desync.vnote.api.OkHttpApiClient", "access\$makeAuthorizedApiRequest-0E7RQCE", "OkHttpApiClient.kt", 36),
+            frame("link.desync.vnote.api.OkHttpApiClient", "authorizedTextCall-0E7RQCE", "OkHttpApiClient.kt", 291),
+            frame("link.desync.vnote.api.OkHttpApiClient", "access\$authorizedTextCall-0E7RQCE", "OkHttpApiClient.kt", 36),
             frame("link.desync.vnote.api.OkHttpApiClient\$listPages\$2", "invokeSuspend", "OkHttpApiClient.kt", 83),
             frame("kotlin.coroutines.jvm.internal.BaseContinuationImpl", "resumeWith", "ContinuationImpl.kt", 33),
             frame("kotlinx.coroutines.DispatchedTask", "run", "DispatchedTask.kt", 100),
@@ -142,8 +142,8 @@ class CallSiteTest {
                 frame("link.desync.vnote.telemetry.AppLog", "export", "AppLog.kt", 70),
                 frame("link.desync.vnote.telemetry.AppLog", "w\$default", "AppLog.kt", 38),
                 frame("link.desync.vnote.api.OkHttpApiClient", "logHttpFailure", "OkHttpApiClient.kt", 361),
-                frame("link.desync.vnote.api.OkHttpApiClient", "makeAuthorizedApiRequest-0E7RQCE", "OkHttpApiClient.kt", 300),
-                frame("link.desync.vnote.api.OkHttpApiClient", "access\$makeAuthorizedApiRequest-0E7RQCE", "OkHttpApiClient.kt", 36),
+                frame("link.desync.vnote.api.OkHttpApiClient", "authorizedTextCall-0E7RQCE", "OkHttpApiClient.kt", 300),
+                frame("link.desync.vnote.api.OkHttpApiClient", "access\$authorizedTextCall-0E7RQCE", "OkHttpApiClient.kt", 36),
                 frame("link.desync.vnote.api.OkHttpApiClient\$deletePage\$2", "invokeSuspend", "OkHttpApiClient.kt", 105),
                 frame("kotlin.coroutines.jvm.internal.BaseContinuationImpl", "resumeWith", "ContinuationImpl.kt", 33),
             )
@@ -171,8 +171,8 @@ class CallSiteTest {
 
     @Test
     fun jvmMethodNamesAreReducedToTheirSourceNames() {
-        assertEquals("makeAuthorizedApiRequest", sourceMethodName("makeAuthorizedApiRequest-0E7RQCE"))
-        assertEquals("requestMe", sourceMethodName("access\$requestMe-gIAlu-s"))
+        assertEquals("authorizedTextCall", sourceMethodName("authorizedTextCall-0E7RQCE"))
+        assertEquals("authorizedCall", sourceMethodName("access\$authorizedCall-gIAlu-s"))
         assertEquals("logWebSocketFailure", sourceMethodName("access\$logWebSocketFailure"))
         assertEquals("logHttpFailure", sourceMethodName("logHttpFailure"))
     }

@@ -97,8 +97,8 @@ class TelemetryInstrumentedTest {
     @Test
     fun theInstalledExporterAsksTheTestServerNotTheDevHost() {
         val transport = Telemetry.runtime.transport as OtlpHttpTransport
-        assertEquals("${TestNetwork.SERVER_BASE_URL}/api/telemetry/config", transport.configUrl)
-        assertFalse(transport.configUrl.startsWith(BuildConfig.BASE_URL))
+        assertEquals(TestNetwork.SERVER_BASE_URL, transport.configServer)
+        assertFalse(transport.configServer.startsWith(BuildConfig.BASE_URL))
 
         // A real fetch, with the token setUp stored: refused on the device
         // (nothing listens there), and nothing the guard had to stop.
@@ -137,7 +137,12 @@ class TelemetryInstrumentedTest {
                 runBlocking { assertTrue(client().deletePage("p1").isFailure) }
             }
 
-        val span = exported.items(Signal.Traces, "resourceSpans", "scopeSpans", "spans").single { it.getString("name") == "http.client" }
+        // The client's first call negotiates, which is a request of its own
+        // (#404): the span looked at is the operation's.
+        val span =
+            exported
+                .items(Signal.Traces, "resourceSpans", "scopeSpans", "spans")
+                .single { it.getString("name") == "http.client" && it.attribute("url.template") == "/api/v9/pages/{page_id}" }
         val log = exported.items(Signal.Logs, "resourceLogs", "scopeLogs", "logRecords").single()
         for ((what, item) in listOf("span" to span, "log" to log)) {
             val function = item.attribute("code.function.name")
@@ -162,7 +167,7 @@ class TelemetryInstrumentedTest {
                         .addHeader("X-Request-Id", "req-thumb-1")
                         .build(),
                 )
-                failure = runBlocking { client().fetchThumbnail("/api/pages/p1/thumbnails/3").exceptionOrNull() }
+                failure = runBlocking { client().fetchThumbnail("/api/v9/pages/p1/thumbnails/3").exceptionOrNull() }
             }
 
         val status = failure as? HttpStatusException
@@ -254,7 +259,7 @@ class TelemetryInstrumentedTest {
         )
 
         val upgrade = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("/api/realtime", upgrade.target)
+        assertEquals("/api/v9/realtime", upgrade.target)
         assertTrue(traceparent.matches(upgrade.headers["traceparent"].orEmpty()))
     }
 
@@ -281,7 +286,7 @@ class TelemetryInstrumentedTest {
 
         val config = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("GET", config.method)
-        assertEquals("/api/telemetry/config", config.target)
+        assertEquals("/api/v9/telemetry/config", config.target)
         assertEquals("Bearer access-token", config.headers["Authorization"])
 
         val traces = server.takeRequest(5, TimeUnit.SECONDS)!!

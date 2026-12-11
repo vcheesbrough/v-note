@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://v-note/schemas/version-not-served.schema.json",
+  "title": "VersionNotServed",
+  "description": "Body of the version-not-served error (HTTP 426): the route named a protocol version this server does not serve. Unversioned, so this shape is frozen.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["error", "version"],
+  "properties": {
+    "error": {
+      "const": "version_not_served"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^v[1-9][0-9]{0,8}$"
+    }
+  }
+}

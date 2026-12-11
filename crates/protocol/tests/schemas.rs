@@ -22,6 +22,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use jsonschema::{Registry, Validator};
+use protocol::versioning::{VersionNotServed, VersionsRequest, VersionsResponse};
 use protocol::{
     CreatePageRequest, HealthResponse, LibraryEvent, ListPagesResponse, MeResponse, MetaResponse,
     PageClientMessage, PageIds, PageReplay, PageServerMessage, PageSummary, Paper,
@@ -121,6 +122,10 @@ fn schema_for_fixture(fixture: &str) -> Option<&'static str> {
         // `page-server-` prefix rule below, as the wire *message*.
         "realtime-ticket.json" => "realtime-ticket.schema.json",
         "telemetry-config.json" => "telemetry-config.schema.json",
+        // The handshake and its error (#404): unversioned, frozen shapes.
+        "versions-request.json" => "versions-request.schema.json",
+        "versions.json" => "versions.schema.json",
+        "version-not-served.json" => "version-not-served.schema.json",
         "stroke.json" | "stroke-pressure.json" => "stroke.schema.json",
         "stroke-batch.json" => "stroke-batch.schema.json",
         // Golden geometry table, not a wire payload: asserted by contracts.rs
@@ -231,6 +236,17 @@ fn rest_dtos_serialise_to_their_schemas() {
         &registry,
         "telemetry-config.json",
         "telemetry-config.schema.json",
+    );
+    assert_roundtrip::<VersionsRequest>(
+        &registry,
+        "versions-request.json",
+        "versions-request.schema.json",
+    );
+    assert_roundtrip::<VersionsResponse>(&registry, "versions.json", "versions.schema.json");
+    assert_roundtrip::<VersionNotServed>(
+        &registry,
+        "version-not-served.json",
+        "version-not-served.schema.json",
     );
     assert_roundtrip::<PageReplay>(&registry, "page-replay.json", "page-replay.schema.json");
     assert_roundtrip::<StrokeBatch>(&registry, "stroke-batch.json", "stroke-batch.schema.json");

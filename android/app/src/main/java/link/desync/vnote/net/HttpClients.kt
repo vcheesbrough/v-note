@@ -23,7 +23,7 @@ fun interface HostGuard {
 // both WebSockets, `/health`, thumbnails), the telemetry exporter and the
 // token endpoint, plus AppAuth's discovery connections.
 //
-// In the app [hostGuard] is null and the builder is exactly
+// In the app [hostGuard] and [localAnswer] are null and the builder is exactly
 // `OkHttpClient.Builder()`, so production clients are unchanged. The
 // instrumentation runner installs a guard before `Application.onCreate`; every
 // client built after that refuses a call whose request targets a non-loopback
@@ -35,6 +35,14 @@ object HttpClients {
     var hostGuard: HostGuard? = null
         internal set
 
+    // Answers a request without the network, or returns null to let it
+    // through. Null in the app. The instrumentation runner installs one that
+    // answers the version handshake (#404), so each test's scripted server is
+    // asked only what the test is about; a test of negotiation itself lifts it.
+    @Volatile
+    var localAnswer: ((okhttp3.Request) -> Response?)? = null
+        internal set
+
     // A client configured by [configure]. The guard, when installed, is the
     // **last** application interceptor: still before any DNS or connect, and
     // it also sees WebSocket upgrades, which OkHttp sends through the same
@@ -42,6 +50,9 @@ object HttpClients {
     // (`TracingInterceptor`) reads its caller's location for a span (#453).
     fun build(configure: OkHttpClient.Builder.() -> Unit = {}): OkHttpClient {
         val builder = OkHttpClient.Builder().apply(configure)
+        localAnswer?.let { answer ->
+            builder.addInterceptor { chain -> answer(chain.request()) ?: chain.proceed(chain.request()) }
+        }
         hostGuard?.let { guard -> builder.addInterceptor(HostGuardInterceptor(guard)) }
         return builder.build()
     }

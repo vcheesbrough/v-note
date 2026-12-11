@@ -824,14 +824,14 @@ class OfflineReplayInstrumentedTest {
                 }
                 return when {
                     path == "/health" -> json("""{"status":"ok"}""")
-                    path == "/api/me" -> json("""{"sub":"replay-user","email":"test@example.com"}""")
-                    path == "/api/pages" && request.method == "POST" -> create(JSONObject(request.body?.utf8().orEmpty()))
+                    path == "/api/v9/me" -> json("""{"sub":"replay-user","email":"test@example.com"}""")
+                    path == "/api/v9/pages" && request.method == "POST" -> create(JSONObject(request.body?.utf8().orEmpty()))
                     // A permanently deleted page is not in the library any more.
-                    path == "/api/pages" ->
+                    path == "/api/v9/pages" ->
                         json(JSONObject().put("pages", JSONArray().apply { if (PAGE_ID !in purged) put(pageJson(PAGE_ID)) }).toString())
-                    path == "/api/realtime" -> MockResponse.Builder().webSocketUpgrade(libraryChannel()).build()
-                    path.startsWith("/api/pages/") && path.endsWith("/realtime") -> {
-                        val pageId = path.removePrefix("/api/pages/").removeSuffix("/realtime")
+                    path == "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(libraryChannel()).build()
+                    path.startsWith("/api/v9/pages/") && path.endsWith("/realtime") -> {
+                        val pageId = path.removePrefix("/api/v9/pages/").removeSuffix("/realtime")
                         if (pageId in purged) {
                             purgedUpgrades.incrementAndGet()
                             MockResponse(code = 410)

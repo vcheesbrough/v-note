@@ -1,5 +1,9 @@
 package link.desync.vnote.telemetry
 
+import android.util.Log
+import link.desync.vnote.api.version.ApiConnection
+import link.desync.vnote.api.version.VersionedTransport
+import link.desync.vnote.api.version.isVersionNotServed
 import link.desync.vnote.net.HttpClients
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -22,13 +26,17 @@ private const val EXPIRY_MARGIN_SECONDS = 30L
 private const val HTTP_OK = 200
 private const val HTTP_NO_CONTENT = 204
 private const val HTTP_NOT_FOUND = 404
+private const val ERROR_BODY_PEEK_BYTES = 1024L
+private const val LOG_TAG = "VNoteTelemetry"
 
 // The network side of client telemetry (#439):
 //
-// - `GET {serverBaseUrl}/api/telemetry/config` — where to send. The only
+// - `GET {serverBaseUrl}/api/v9/telemetry/config` — where to send. The only
 //   address compiled into the app is its own server's; the ingest's comes from
 //   there, so an environment can move or switch off its ingest without a
-//   release.
+//   release. An operation of the API like any other, so it travels on the
+//   routes of a negotiated protocol version (#404) — negotiated by this
+//   transport's own connection, since it shares no client with the API's.
 // - `POST {endpoint}/v1/{signal}` — the ingest itself (`otlp-collector-oidc`),
 //   with the same bearer token every API call carries. There is no second
 //   credential and no collector reachable from the device.
@@ -58,7 +66,12 @@ internal class OtlpHttpTransport(
             followRedirects(false)
         },
 ) : Transport {
-    internal val configUrl = "${serverBaseUrl.trimEnd('/')}/api/telemetry/config"
+    // The server asked for the configuration: the app's own, never the ingest.
+    internal val configServer = serverBaseUrl.trimEnd('/')
+
+    // Logged to logcat only: a line exported from here would be telemetry
+    // about telemetry's own setup, queued behind the thing it reports.
+    private val connection = ApiConnection(http, configServer, log = { message -> Log.w(LOG_TAG, message) })
     private val json = "application/json".toMediaType()
 
     override fun isReady(): Boolean = usableToken() != null
@@ -67,23 +80,41 @@ internal class OtlpHttpTransport(
 
     override fun fetchConfig(): ConfigFetch {
         val token = usableToken() ?: return ConfigFetch.NotYet
+        return try {
+            val transport = connection.transport()
+            fetchConfig(transport, token)
+                // The version is no longer served: negotiate again and ask
+                // once more on the newly selected one.
+                ?: fetchConfig(connection.renegotiate(transport), token)
+                ?: ConfigFetch.NotYet
+        } catch (_: IOException) {
+            ConfigFetch.NotYet
+        } catch (_: IllegalStateException) {
+            // No protocol version in common, or the handshake answered an
+            // error: no configuration yet, as when the server is out of reach.
+            ConfigFetch.NotYet
+        }
+    }
+
+    // Null when the server answered with the version-not-served error.
+    private fun fetchConfig(
+        transport: VersionedTransport,
+        token: String,
+    ): ConfigFetch? {
         val request =
             Request
                 .Builder()
-                .url(configUrl)
+                .url(transport.url(transport.routes.telemetryConfig()))
                 .header("Authorization", "Bearer $token")
                 .get()
                 .build()
-        return try {
-            http.newCall(request).execute().use { response ->
-                when (response.code) {
-                    HTTP_OK -> parseConfig(response.body.string())
-                    HTTP_NO_CONTENT, HTTP_NOT_FOUND -> ConfigFetch.Absent
-                    else -> ConfigFetch.NotYet
-                }
+        return http.newCall(request).execute().use { response ->
+            when {
+                response.code == HTTP_OK -> parseConfig(response.body.string())
+                response.code == HTTP_NO_CONTENT || response.code == HTTP_NOT_FOUND -> ConfigFetch.Absent
+                isVersionNotServed(response.code, response.peekBody(ERROR_BODY_PEEK_BYTES).string()) -> null
+                else -> ConfigFetch.NotYet
             }
-        } catch (_: IOException) {
-            ConfigFetch.NotYet
         }
     }
 

@@ -1,3 +1,4 @@
+mod api;
 pub mod auth;
 pub mod config;
 pub mod csp;
@@ -11,26 +12,22 @@ use std::sync::Arc;
 
 use axum::http::header::CONTENT_SECURITY_POLICY;
 use axum::middleware;
-use axum::routing::{delete, get, post};
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use protocol::{HealthResponse, MetaResponse, PROTOCOL_VERSION};
+use protocol::HealthResponse;
+use protocol::versioning::{API_ROOT, HANDSHAKE_PATH, version_root};
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
-use crate::auth::{AuthConfig, JwksCache, auth_middleware};
+use crate::auth::{AuthConfig, JwksCache};
 use crate::config::{
     AndroidConfig, ClientTelemetryConfig, DatabaseConfig, OidcConfig, RealtimeConfig, ServerConfig,
 };
 use crate::observability::request_observability_middleware;
-use crate::realtime::{RealtimeHub, page_socket, realtime_socket, realtime_ticket};
-use crate::routes::auth::{assetlinks, callback, login, logout, me, mobile_callback};
-use crate::routes::pages::{
-    create_page, delete_page, empty_bin, get_page, get_thumbnail, list_bin, list_pages, purge_page,
-    restore_page,
-};
-use crate::routes::telemetry_config::telemetry_config;
+use crate::realtime::RealtimeHub;
+use crate::routes::auth::{assetlinks, callback, login, logout, mobile_callback};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -255,29 +252,24 @@ fn test_state(
 }
 
 fn router(state: AppState, static_dir: Option<PathBuf>) -> Router {
-    let public_api = Router::new()
-        .route("/meta", get(meta))
-        .with_state(state.clone());
+    router_serving(state, static_dir, api::served_versions())
+}
 
-    let protected_api = Router::new()
-        .route("/me", get(me))
-        .route("/pages", get(list_pages).post(create_page))
-        .route("/pages/{page_id}", get(get_page).delete(delete_page))
-        .route("/pages/{page_id}/restore", post(restore_page))
-        .route("/bin", get(list_bin).delete(empty_bin))
-        .route("/bin/{page_id}", delete(purge_page))
-        .route(
-            "/pages/{page_id}/thumbnails/{source_seq}",
-            get(get_thumbnail),
-        )
-        .route("/realtime-ticket", post(realtime_ticket))
-        .route("/telemetry/config", get(telemetry_config))
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_middleware,
-        ))
-        .with_state(state.clone());
+/// The router, serving `versions` (most preferred first). Production serves
+/// [`api::served_versions`]; the versioning tests register one more beside
+/// it, which is what proves versions are served side by side before a second
+/// real one relies on it.
+fn router_serving(
+    state: AppState,
+    static_dir: Option<PathBuf>,
+    versions: Vec<api::Version>,
+) -> Router {
+    let served = Arc::new(api::Served::new(versions));
 
+    // Outside every protocol version, and so frozen in shape like the
+    // handshake: the liveness probe, the browser's OIDC redirects (their URLs
+    // are registered with the identity provider) and the platform's asset
+    // links. `docs/PLAN.md` → Client–server version alignment.
     let mut router = Router::new()
         .route("/health", get(health))
         .route(
@@ -293,15 +285,17 @@ fn router(state: AppState, static_dir: Option<PathBuf>) -> Router {
                 .route("/mobile/callback", get(mobile_callback))
                 .with_state(state.clone()),
         )
-        .nest("/api", public_api.merge(protected_api))
         .route(
-            "/api/realtime",
-            get(realtime_socket).with_state(state.clone()),
+            HANDSHAKE_PATH,
+            post(api::handshake).with_state(served.clone()),
         )
-        .route(
-            "/api/pages/{page_id}/realtime",
-            get(page_socket).with_state(state.clone()),
+        .nest(
+            API_ROOT,
+            api::v9::operations(&state, api::Mount::PRE_HANDSHAKE),
         );
+    for version in served.iter() {
+        router = router.nest(&version_root(version.name), (version.shim)(&state));
+    }
 
     if let Some(static_dir) = static_dir {
         let index = static_dir.join("index.html");
@@ -316,7 +310,11 @@ fn router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         router = router.fallback_service(spa_service);
     }
 
-    router.layer(middleware::from_fn(request_observability_middleware))
+    // The gate sits inside the observability layer, so a refused version is
+    // logged and counted like any other request.
+    router
+        .layer(middleware::from_fn_with_state(served, api::version_gate))
+        .layer(middleware::from_fn(request_observability_middleware))
 }
 
 /// The SPA's CSP (#444), for every response the static service sends —
@@ -354,15 +352,6 @@ fn spa_content_security_policy(
 async fn health() -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok".to_string(),
-    })
-}
-
-#[tracing::instrument(skip_all)]
-async fn meta(axum::extract::State(state): axum::extract::State<AppState>) -> Json<MetaResponse> {
-    Json(MetaResponse {
-        app_name: "v-note".to_string(),
-        app_version: state.app_version,
-        protocol_version: PROTOCOL_VERSION,
     })
 }
 

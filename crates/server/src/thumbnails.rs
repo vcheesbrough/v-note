@@ -14,6 +14,7 @@ use tokio::sync::Semaphore;
 use tracing::Instrument as _;
 
 use crate::AppState;
+use crate::api::Mount;
 use crate::observability::{db_query_span, metered};
 
 const WIDTH: u32 = 240;
@@ -198,8 +199,13 @@ pub fn enqueue(state: AppState, page_id: String, owner_id: String, source_seq: u
     }.instrument(span));
 }
 
+/// A thumbnail's URL as it is stored in a [`ThumbnailMetadata`] before any
+/// route has sent it: nothing here knows which version's routes will. Every
+/// response and library socket re-addresses it to its own ([`Mount::page`]),
+/// so this form reaches a client only at the pre-handshake address, which is
+/// what it names.
 pub fn thumbnail_url(page_id: &str, source_seq: u64) -> String {
-    format!("/api/pages/{page_id}/thumbnails/{source_seq}")
+    Mount::PRE_HANDSHAKE.thumbnail_url(page_id, source_seq)
 }
 
 /// Process-wide bound on concurrent rasterizations, sized to the machine but

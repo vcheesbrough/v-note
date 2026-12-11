@@ -1,8 +1,8 @@
 import { test, expect, request } from '../csp-guard';
 
 test.describe('auth — happy path', () => {
-  test('GET /api/me returns the test service account identity', async ({ request }) => {
-    const res = await request.get('/api/me');
+  test('GET /api/v9/me returns the test service account identity', async ({ request }) => {
+    const res = await request.get('/api/v9/me');
     expect(res.status()).toBe(200);
     const body = await res.json();
     expect(body).toHaveProperty('sub');
@@ -62,7 +62,7 @@ test.describe('auth — full login flow (PKCE)', () => {
       expect(verifier, 'the PKCE verifier must not outlive the exchange').toBeFalsy();
 
       // The session the exchange produced is actually usable.
-      const me = await context.request.get('/api/me');
+      const me = await context.request.get('/api/v9/me');
       expect(me.status()).toBe(200);
       expect(await me.json()).toHaveProperty('sub');
     } finally {
@@ -79,28 +79,28 @@ test.describe('auth — rejection', () => {
     extraHTTPHeaders: {},
   };
 
-  test('GET /api/me without a token returns 401', async () => {
+  test('GET /api/v9/me without a token returns 401', async () => {
     const ctx = await request.newContext(unauthOptions);
-    const res = await ctx.get('/api/me');
+    const res = await ctx.get('/api/v9/me');
     expect(res.status()).toBe(401);
     await ctx.dispose();
   });
 
-  test('GET /api/me with a malformed bearer token returns 401', async () => {
+  test('GET /api/v9/me with a malformed bearer token returns 401', async () => {
     const ctx = await request.newContext({
       ...unauthOptions,
       extraHTTPHeaders: {
         Authorization: 'Bearer not.a.real.jwt',
       },
     });
-    const res = await ctx.get('/api/me');
+    const res = await ctx.get('/api/v9/me');
     expect(res.status()).toBe(401);
     await ctx.dispose();
   });
 
   // #274: the Android app now authenticates against the same public client as
   // the SPA, so a second identity is just a different `sub` under one audience.
-  test('GET /api/me with a second identity on the unified client returns 200', async () => {
+  test('GET /api/v9/me with a second identity on the unified client returns 200', async () => {
     const tokenUrl = process.env.OIDC_TOKEN_URL;
     test.skip(!tokenUrl, 'OIDC_TOKEN_URL required for unified client test');
 
@@ -122,7 +122,7 @@ test.describe('auth — rejection', () => {
         Authorization: `Bearer ${tokenBody.access_token}`,
       },
     });
-    const res = await apiCtx.get('/api/me');
+    const res = await apiCtx.get('/api/v9/me');
     expect(res.status()).toBe(200);
     const body = await res.json();
     expect(body.sub).toBe('v-note-other-test-user');
@@ -132,7 +132,7 @@ test.describe('auth — rejection', () => {
 
   // The retired standalone Android provider minted its own `aud`/`iss`. The
   // server accepted that via `oidc/android/*` before #274 and must not now.
-  test('GET /api/me with a legacy Android-audience token returns 401', async () => {
+  test('GET /api/v9/me with a legacy Android-audience token returns 401', async () => {
     const tokenUrl = process.env.OIDC_TOKEN_URL;
     test.skip(!tokenUrl, 'OIDC_TOKEN_URL required for legacy audience test');
 
@@ -154,13 +154,13 @@ test.describe('auth — rejection', () => {
         Authorization: `Bearer ${tokenBody.access_token}`,
       },
     });
-    const res = await apiCtx.get('/api/me');
+    const res = await apiCtx.get('/api/v9/me');
     expect(res.status()).toBe(401);
     await apiCtx.dispose();
     await ctx.dispose();
   });
 
-  test('GET /api/me with wrong scope returns 403', async () => {
+  test('GET /api/v9/me with wrong scope returns 403', async () => {
     const tokenUrl = process.env.OIDC_TOKEN_URL;
     test.skip(!tokenUrl, 'OIDC_TOKEN_URL required for scope rejection test');
 
@@ -182,7 +182,7 @@ test.describe('auth — rejection', () => {
         Authorization: `Bearer ${tokenBody.access_token}`,
       },
     });
-    const res = await apiCtx.get('/api/me');
+    const res = await apiCtx.get('/api/v9/me');
     expect(res.status()).toBe(403);
     await apiCtx.dispose();
     await ctx.dispose();
@@ -204,9 +204,9 @@ test.describe('auth — public routes', () => {
     await ctx.dispose();
   });
 
-  test('GET /api/meta is public', async () => {
+  test('GET /api/v9/meta is public', async () => {
     const ctx = await request.newContext(unauthOptions);
-    const res = await ctx.get('/api/meta');
+    const res = await ctx.get('/api/v9/meta');
     expect(res.status()).toBe(200);
     await ctx.dispose();
   });

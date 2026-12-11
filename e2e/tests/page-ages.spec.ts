@@ -66,18 +66,18 @@ test.describe('page ages', () => {
 });
 
 async function createPage(ctx: APIRequestContext, data: { title?: string }): Promise<{ id: string; updated_at: string }> {
-  const created = await ctx.post('/api/pages', { data });
+  const created = await ctx.post('/api/v9/pages', { data });
   expect(created.status()).toBe(201);
   return (await created.json()).page;
 }
 
 async function deletePage(ctx: APIRequestContext, pageId: string): Promise<void> {
-  const deleted = await ctx.delete(`/api/pages/${pageId}`);
+  const deleted = await ctx.delete(`/api/v9/pages/${pageId}`);
   expect(deleted.status()).toBe(204);
 }
 
 async function realtimeTicket(ctx: APIRequestContext): Promise<string> {
-  const res = await ctx.post('/api/realtime-ticket');
+  const res = await ctx.post('/api/v9/realtime-ticket');
   expect(res.status()).toBe(200);
   return (await res.json()).ticket;
 }
@@ -87,7 +87,7 @@ async function realtimeTicket(ctx: APIRequestContext): Promise<string> {
 async function commitBatch(page: Page, pageId: string, ticket: string): Promise<void> {
   const confirmed = await page.evaluate(
     async ({ pageId, ticket, stroke }) => {
-      const url = `${location.origin.replace(/^http/, 'ws')}/api/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
+      const url = `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
       const ws = new WebSocket(url);
       const clientBatchId = `age-edit-${crypto.randomUUID()}`;
       const result = await new Promise<boolean>((resolve) => {

@@ -68,7 +68,7 @@ async fn create_page(pool: &PgPool, title: Option<&str>, paper: Paper) -> PageRe
         paper,
     })
     .expect("create-page request should serialize");
-    let (status, _, body) = send(pool, OWNER, Method::POST, "/api/pages", Some(request)).await;
+    let (status, _, body) = send(pool, OWNER, Method::POST, "/api/v9/pages", Some(request)).await;
     assert_eq!(status, StatusCode::CREATED);
     serde_json::from_slice(&body).expect("a page response")
 }
@@ -79,14 +79,14 @@ async fn a_page_is_created_listed_read_and_deleted_only_by_its_owner(pool: PgPoo
     assert_eq!(created.page.title, "Groceries", "the title is trimmed");
     assert_eq!(created.page.paper, Paper::RuledWide);
     assert_eq!(created.page.thumbnail, ThumbnailMetadata::Empty);
-    let page_uri = format!("/api/pages/{}", created.page.id);
+    let page_uri = format!("/api/v9/pages/{}", created.page.id);
 
-    let (status, _, body) = send(&pool, OWNER, Method::GET, "/api/pages", None).await;
+    let (status, _, body) = send(&pool, OWNER, Method::GET, "/api/v9/pages", None).await;
     assert_eq!(status, StatusCode::OK);
     let listed: ListPagesResponse = serde_json::from_slice(&body).expect("a page list");
     assert_eq!(listed.pages, std::slice::from_ref(&created.page));
 
-    let (status, _, body) = send(&pool, STRANGER, Method::GET, "/api/pages", None).await;
+    let (status, _, body) = send(&pool, STRANGER, Method::GET, "/api/v9/pages", None).await;
     assert_eq!(status, StatusCode::OK);
     let foreign: ListPagesResponse = serde_json::from_slice(&body).expect("a page list");
     assert!(
@@ -111,7 +111,7 @@ async fn a_page_is_created_listed_read_and_deleted_only_by_its_owner(pool: PgPoo
     // the rest of the lifecycle.
     let (status, _, _) = send(&pool, OWNER, Method::DELETE, &page_uri, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, _, body) = send(&pool, OWNER, Method::GET, "/api/pages", None).await;
+    let (_, _, body) = send(&pool, OWNER, Method::GET, "/api/v9/pages", None).await;
     let listed: ListPagesResponse = serde_json::from_slice(&body).expect("a page list");
     assert!(listed.pages.is_empty(), "a binned page leaves the library");
     let (status, _, body) = send(&pool, OWNER, Method::GET, &page_uri, None).await;
@@ -131,7 +131,7 @@ async fn a_thumbnail_is_served_immutable_while_available_and_gone_otherwise(pool
     .execute(&pool)
     .await
     .expect("thumbnail rows should insert");
-    let thumbnail = |seq: u64| format!("/api/pages/{id}/thumbnails/{seq}");
+    let thumbnail = |seq: u64| format!("/api/v9/pages/{id}/thumbnails/{seq}");
 
     let (status, headers, body) = send(&pool, OWNER, Method::GET, &thumbnail(1), None).await;
     assert_eq!(status, StatusCode::OK);
@@ -153,12 +153,95 @@ async fn a_thumbnail_is_served_immutable_while_available_and_gone_otherwise(pool
     let (status, _, _) = send(&pool, STRANGER, Method::GET, &thumbnail(1), None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
-    let (_, _, body) = send(&pool, OWNER, Method::GET, &format!("/api/pages/{id}"), None).await;
+    let (_, _, body) = send(
+        &pool,
+        OWNER,
+        Method::GET,
+        &format!("/api/v9/pages/{id}"),
+        None,
+    )
+    .await;
     let read: PageResponse = serde_json::from_slice(&body).expect("a page response");
     assert_eq!(
         read.page.thumbnail,
         ThumbnailMetadata::Generating { source_seq: 2 },
         "a page reports its newest thumbnail job"
+    );
+}
+
+/// A thumbnail URL is one of the routes of the version that handed it out
+/// (#404): a client follows it as given, and must stay on the version it
+/// negotiated. The pre-handshake address keeps handing out its own.
+#[sqlx::test(migrations = "./migrations")]
+async fn a_thumbnail_url_leads_back_to_the_version_that_reported_it(pool: PgPool) {
+    let id = create_page(&pool, None, Paper::None).await.page.id;
+    sqlx::query(
+        "INSERT INTO page_thumbnails (page_id, source_seq, status, png) VALUES ($1, 1, 'available', $2)",
+    )
+    .bind(&id)
+    .bind(b"png-bytes".as_slice())
+    .execute(&pool)
+    .await
+    .expect("thumbnail row should insert");
+
+    for root in ["/api/v9", "/api"] {
+        let expected = ThumbnailMetadata::Available {
+            source_seq: 1,
+            url: format!("{root}/pages/{id}/thumbnails/1"),
+        };
+
+        let (status, _, body) =
+            send(&pool, OWNER, Method::GET, &format!("{root}/pages"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let listed: ListPagesResponse = serde_json::from_slice(&body).expect("a page list");
+        assert_eq!(listed.pages[0].thumbnail, expected, "listed under {root}");
+
+        let (_, _, body) = send(
+            &pool,
+            OWNER,
+            Method::GET,
+            &format!("{root}/pages/{id}"),
+            None,
+        )
+        .await;
+        let read: PageResponse = serde_json::from_slice(&body).expect("a page response");
+        assert_eq!(read.page.thumbnail, expected, "read under {root}");
+
+        let ThumbnailMetadata::Available { url, .. } = read.page.thumbnail else {
+            unreachable!("asserted above");
+        };
+        let (status, _, body) = send(&pool, OWNER, Method::GET, &url, None).await;
+        assert_eq!(status, StatusCode::OK, "{url}");
+        assert_eq!(body, b"png-bytes");
+    }
+
+    // The bin and a restore answer with pages too.
+    let (status, _, _) = send(
+        &pool,
+        OWNER,
+        Method::DELETE,
+        &format!("/api/v9/pages/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, _, body) = send(&pool, OWNER, Method::GET, "/api/v9/bin", None).await;
+    let binned: ListPagesResponse = serde_json::from_slice(&body).expect("a bin list");
+    let v9_url = format!("/api/v9/pages/{id}/thumbnails/1");
+    assert!(
+        matches!(&binned.pages[0].thumbnail, ThumbnailMetadata::Available { url, .. } if *url == v9_url)
+    );
+    let (_, _, body) = send(
+        &pool,
+        OWNER,
+        Method::POST,
+        &format!("/api/v9/pages/{id}/restore"),
+        None,
+    )
+    .await;
+    let restored: PageResponse = serde_json::from_slice(&body).expect("a page response");
+    assert!(
+        matches!(&restored.page.thumbnail, ThumbnailMetadata::Available { url, .. } if *url == v9_url)
     );
 }
 
@@ -229,7 +312,7 @@ async fn page_mutations_log_at_info_with_their_page_id(pool: PgPool) {
         &pool,
         OWNER,
         Method::DELETE,
-        &format!("/api/pages/{id}"),
+        &format!("/api/v9/pages/{id}"),
         None,
     )
     .await;
@@ -239,7 +322,7 @@ async fn page_mutations_log_at_info_with_their_page_id(pool: PgPool) {
         &pool,
         OWNER,
         Method::POST,
-        &format!("/api/pages/{id}/restore"),
+        &format!("/api/v9/pages/{id}/restore"),
         None,
     )
     .await;
@@ -248,7 +331,7 @@ async fn page_mutations_log_at_info_with_their_page_id(pool: PgPool) {
         &pool,
         OWNER,
         Method::DELETE,
-        &format!("/api/pages/{id}"),
+        &format!("/api/v9/pages/{id}"),
         None,
     )
     .await;
@@ -256,7 +339,7 @@ async fn page_mutations_log_at_info_with_their_page_id(pool: PgPool) {
         &pool,
         OWNER,
         Method::DELETE,
-        &format!("/api/bin/{id}"),
+        &format!("/api/v9/bin/{id}"),
         None,
     )
     .await;

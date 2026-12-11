@@ -490,6 +490,16 @@ class ContractFixtureTest {
             )
 
         // health and meta: FixtureTest. paper-geometry: ink/PaperGeometryTest.
-        val ASSERTED_ELSEWHERE = setOf("health.json", "meta.json", "paper-geometry.json")
+        // The handshake fixtures (#404) are held against the app in
+        // `api/version/VersionSelectionTest` and `ApiConnectionTest`.
+        val ASSERTED_ELSEWHERE =
+            setOf(
+                "health.json",
+                "meta.json",
+                "paper-geometry.json",
+                "version-not-served.json",
+                "versions-request.json",
+                "versions.json",
+            )
     }
 }

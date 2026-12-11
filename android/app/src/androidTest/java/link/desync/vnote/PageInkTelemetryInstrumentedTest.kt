@@ -109,7 +109,20 @@ class PageInkTelemetryInstrumentedTest {
         }
     }
 
-    private fun List<JSONObject>.named(name: String) = single { it.getString("name") == name }
+    // The one span called [name]. Of the `http.client` spans that is the page
+    // channel's upgrade: opening the channel also negotiates (#404), which is
+    // a request with a span of its own.
+    private fun List<JSONObject>.named(name: String) =
+        single { it.getString("name") == name && (name != "http.client" || it.urlTemplate() == UPGRADE_ROUTE) }
+
+    private fun JSONObject.urlTemplate(): String? {
+        val attributes = getJSONArray("attributes")
+        return (0 until attributes.length())
+            .map(attributes::getJSONObject)
+            .singleOrNull { it.getString("key") == "url.template" }
+            ?.getJSONObject("value")
+            ?.getString("stringValue")
+    }
 
     @Test
     fun aPageSessionTracesConnectSubscribeAndACommittedStrokeInOneTrace() {
@@ -223,3 +236,6 @@ class PageInkTelemetryInstrumentedTest {
         return condition()
     }
 }
+
+// The page channel upgrade, as its span is named.
+private const val UPGRADE_ROUTE = "/api/v9/pages/{page_id}/realtime"

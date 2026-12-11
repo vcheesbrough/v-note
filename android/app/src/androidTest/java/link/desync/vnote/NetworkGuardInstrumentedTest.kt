@@ -92,7 +92,7 @@ class NetworkGuardInstrumentedTest {
         val failure = AtomicReference<Throwable>()
         val failed = CountDownLatch(1)
         val client = HttpClients.build()
-        val socketUrl = BuildConfig.BASE_URL.replaceFirst("http", "ws") + "/api/realtime"
+        val socketUrl = BuildConfig.BASE_URL.replaceFirst("http", "ws") + "/api/v9/realtime"
         val violations =
             TestNetwork.collectViolations {
                 client.newWebSocket(

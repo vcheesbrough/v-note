@@ -347,8 +347,36 @@ fn Library(
     }
 }
 
+/// Shown on every screen once the server turns out to serve no protocol
+/// version this page speaks (#404) — the page is a build the server has moved
+/// on from, typically a tab left open across a deploy. Nothing on the page can
+/// work until it is reloaded, which fetches a build made for this server.
+#[component]
+fn VersionBanner(incompatible: RwSignal<Option<String>>) -> impl IntoView {
+    move || {
+        incompatible.get().map(|detail| {
+            view! {
+                <div class="alert sync-banner version-banner" role="alert" data-testid="version-banner">
+                    <p class="sync-banner-title">"This page is out of date"</p>
+                    <p class="sync-banner-body">"v-note has been updated since this page was loaded. Reload to carry on."</p>
+                    <p class="sync-banner-detail"><code>{detail}</code></p>
+                    <button class="button primary" on:click=move |_| {
+                        if let Some(window) = web_sys::window() {
+                            let _ = window.location().reload();
+                        }
+                    }>"Reload"</button>
+                </div>
+            }
+        })
+    }
+}
+
 #[component]
 fn App() -> impl IntoView {
+    // Set by `api` when negotiation finds no version in common. Registered
+    // before the first request is made, so the first handshake can report.
+    let incompatible = RwSignal::new(None::<String>);
+    api::show_incompatible_in(incompatible);
     let meta = RwSignal::new(None::<Result<MetaResponse, String>>);
     let me = RwSignal::new(None::<Result<MeResponse, u16>>);
     let pages = RwSignal::new(Vec::<PageSummary>::new());
@@ -495,6 +523,7 @@ fn App() -> impl IntoView {
 
     view! {
         <main class=move || if viewer_open() { "app-shell viewer-mode" } else { "app-shell" }>
+            <VersionBanner incompatible=incompatible />
             {move || match selected_page.get() {
                 // The viewer brings its own `.top-bar` — same bar, different
                 // contents — so exactly one is on screen either way.

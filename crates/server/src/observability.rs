@@ -75,6 +75,13 @@ pub struct Metrics {
     registry: Registry,
     http: HttpMetrics,
     auth_failures_total: IntCounterVec,
+    /// `/api` requests by the version their route named (#404): a served
+    /// version's name, `pre-handshake` for the unprefixed routes, `unserved`
+    /// for any other version. Says when a version has no callers left.
+    api_requests_total: IntCounterVec,
+    /// Versions clients listed in the handshake (#404), in the same buckets
+    /// plus `none` for a handshake that listed nothing usable.
+    handshake_client_versions_total: IntCounterVec,
     page_mutations_total: IntCounterVec,
     thumbnails: ThumbnailMetrics,
     realtime: RealtimeMetrics,
@@ -318,6 +325,28 @@ impl Metrics {
             )
             .expect("auth failure counter should build"),
         );
+        let api_requests_total = register(
+            &registry,
+            IntCounterVec::new(
+                Opts::new(
+                    "v_note_api_requests_total",
+                    "API requests by the protocol version their route named",
+                ),
+                &["api_version"],
+            )
+            .expect("API request counter should build"),
+        );
+        let handshake_client_versions_total = register(
+            &registry,
+            IntCounterVec::new(
+                Opts::new(
+                    "v_note_handshake_client_versions_total",
+                    "Protocol versions clients listed in the handshake",
+                ),
+                &["api_version"],
+            )
+            .expect("handshake client version counter should build"),
+        );
         let page_mutations_total = register(
             &registry,
             IntCounterVec::new(
@@ -344,6 +373,8 @@ impl Metrics {
             registry,
             http,
             auth_failures_total,
+            api_requests_total,
+            handshake_client_versions_total,
             page_mutations_total,
             thumbnails,
             realtime,
@@ -353,6 +384,34 @@ impl Metrics {
 
     pub fn record_auth_failure(&self, reason: &'static str) {
         self.auth_failures_total.with_label_values(&[reason]).inc();
+    }
+
+    /// `api_version` is `'static` so a version name a client sent can never
+    /// be passed as a label; callers map it onto a served name or a bucket.
+    pub fn record_api_request(&self, api_version: &'static str) {
+        self.api_requests_total
+            .with_label_values(&[api_version])
+            .inc();
+    }
+
+    pub fn record_handshake_client_version(&self, api_version: &'static str) {
+        self.handshake_client_versions_total
+            .with_label_values(&[api_version])
+            .inc();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn api_request_count(&self, api_version: &str) -> u64 {
+        self.api_requests_total
+            .with_label_values(&[api_version])
+            .get()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn handshake_client_version_count(&self, api_version: &str) -> u64 {
+        self.handshake_client_versions_total
+            .with_label_values(&[api_version])
+            .get()
     }
 
     pub fn record_page_mutation(&self, operation: &'static str, result: &'static str) {
@@ -1313,7 +1372,16 @@ fn generate_request_id() -> String {
     )
 }
 
+/// The route label. A version's routes share the label of the operation they
+/// serve (`/api/v9/pages` is `/api/pages`), so a dashboard reads one series per
+/// operation whichever version carried it; which version did is
+/// `v_note_api_requests_total`.
 fn normalized_route(path: &str) -> String {
+    let path = protocol::versioning::unversioned_path(path);
+    let path = path.as_ref();
+    if path == protocol::versioning::HANDSHAKE_PATH {
+        return path.to_string();
+    }
     if path == "/metrics" {
         return "/metrics".to_string();
     }

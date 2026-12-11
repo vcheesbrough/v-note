@@ -72,7 +72,7 @@ android-live-smoke host="v-notes-dev.desync.link" release="" api="36":
       --build-arg ANDROID_API_LEVEL={{api}} \
       -t v-note-android-emulator:local-api{{api}} .
     RELEASE='{{release}}' && \
-    RELEASE="${RELEASE:-$(curl -fsS https://{{host}}/api/meta | sed -E 's/.*"app_version":"([^"]*)".*/\1/')}" && \
+    RELEASE="${RELEASE:-$(curl -fsS https://{{host}}/api/v9/meta | sed -E 's/.*"app_version":"([^"]*)".*/\1/')}" && \
     docker run --rm -i --privileged $([ -c /dev/kvm ] && echo --device=/dev/kvm) \
       -e V_NOTE_HOST={{host}} -e V_NOTE_RELEASE="$RELEASE" \
       v-note-android-emulator:local-api{{api}} \

@@ -143,7 +143,7 @@ internal class SignInEnvironment(
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.url.encodedPath
                 val withTheNewToken = request.headers["Authorization"] == "Bearer $NEW_TOKEN"
-                if (withTheNewToken && path == "/api/me") {
+                if (withTheNewToken && path == "/api/v9/me") {
                     meAskedAt += SystemClock.elapsedRealtime()
                     return whoSignedIn()
                 }
@@ -161,13 +161,13 @@ internal class SignInEnvironment(
                             .headersDelay(tokenDelayMillis, TimeUnit.MILLISECONDS)
                             .build()
                     }
-                    "/api/me" -> json("""{"sub":"${PREVIOUS.sub}","email":"${PREVIOUS.email}"}""").build()
+                    "/api/v9/me" -> json("""{"sub":"${PREVIOUS.sub}","email":"${PREVIOUS.email}"}""").build()
                     // The page is the previous identity's: another's library is empty.
-                    "/api/pages" -> {
+                    "/api/v9/pages" -> {
                         val pages = if (withTheNewToken && signsInAs != PREVIOUS) JSONArray() else JSONArray().put(pageJson())
                         json(JSONObject().put("pages", pages).toString()).build()
                     }
-                    "/api/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
+                    "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
                     // Cannot be reached, so the device keeps retrying it.
                     PAGE_CHANNEL -> {
                         pageUpgrades.incrementAndGet()
@@ -229,6 +229,6 @@ internal class SignInEnvironment(
                 createdAt = "2026-11-28T00:00:00Z",
                 updatedAt = "2026-11-28T00:00:00Z",
             )
-        val PAGE_CHANNEL = "/api/pages/${PAGE.id}/realtime"
+        val PAGE_CHANNEL = "/api/v9/pages/${PAGE.id}/realtime"
     }
 }

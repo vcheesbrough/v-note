@@ -94,7 +94,7 @@ async fn create_page(server: &Server, title: &str) -> String {
         paper: Paper::None,
     })
     .expect("serializes");
-    let (status, body) = call(server, OWNER, Method::POST, "/api/pages", Some(body)).await;
+    let (status, body) = call(server, OWNER, Method::POST, "/api/v9/pages", Some(body)).await;
     assert_eq!(status, StatusCode::CREATED);
     let page: PageResponse = serde_json::from_slice(&body).expect("a page response");
     page.page.id
@@ -125,7 +125,7 @@ async fn serve(pool: &PgPool) -> Server {
 /// its `welcome`.
 async fn open(address: std::net::SocketAddr, page_id: &str) -> Socket {
     let stream = TcpStream::connect(address).await.expect("connects");
-    let url = format!("ws://{address}/api/pages/{page_id}/realtime")
+    let url = format!("ws://{address}/api/v9/pages/{page_id}/realtime")
         .parse()
         .expect("url");
     let mut socket = WebSocket::handshake_with_request(
@@ -147,7 +147,7 @@ async fn open(address: std::net::SocketAddr, page_id: &str) -> Socket {
 async fn upgrade_status(address: std::net::SocketAddr, page_id: &str, user: &str) -> u16 {
     let mut stream = TcpStream::connect(address).await.expect("connects");
     let request = format!(
-        "GET /api/pages/{page_id}/realtime HTTP/1.1\r\nHost: {address}\r\n\
+        "GET /api/v9/pages/{page_id}/realtime HTTP/1.1\r\nHost: {address}\r\n\
          Upgrade: websocket\r\nConnection: Upgrade\r\n\
          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\
          Authorization: Bearer {}\r\n\r\n",
@@ -287,7 +287,7 @@ async fn a_binned_page_keeps_its_ink_accepts_more_and_restores_whole(pool: PgPoo
         &server,
         OWNER,
         Method::DELETE,
-        &format!("/api/pages/{page_id}"),
+        &format!("/api/v9/pages/{page_id}"),
         None,
     )
     .await;
@@ -303,10 +303,10 @@ async fn a_binned_page_keeps_its_ink_accepts_more_and_restores_whole(pool: PgPoo
         _ => unreachable!(),
     };
     assert!(
-        ids(&listed(&server, "/api/pages").await).is_empty(),
+        ids(&listed(&server, "/api/v9/pages").await).is_empty(),
         "the library no longer lists it"
     );
-    let bin = listed(&server, "/api/bin").await;
+    let bin = listed(&server, "/api/v9/bin").await;
     assert_eq!(ids(&bin), [page_id.as_str()]);
     assert_eq!(bin.pages[0].binned_at.as_deref(), Some(binned_at.as_str()));
 
@@ -315,24 +315,24 @@ async fn a_binned_page_keeps_its_ink_accepts_more_and_restores_whole(pool: PgPoo
         &server,
         OWNER,
         Method::DELETE,
-        &format!("/api/pages/{page_id}"),
+        &format!("/api/v9/pages/{page_id}"),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(
-        listed(&server, "/api/bin").await.pages[0].binned_at,
+        listed(&server, "/api/v9/bin").await.pages[0].binned_at,
         Some(binned_at.clone())
     );
 
     // A commit to the binned page is accepted and kept; the page stays binned.
     commit_and_await_echo(&mut editor, "after", "stroke-after").await;
     assert_eq!(
-        ids(&listed(&server, "/api/bin").await),
+        ids(&listed(&server, "/api/v9/bin").await),
         [page_id.as_str()],
         "still binned"
     );
-    assert!(ids(&listed(&server, "/api/pages").await).is_empty());
+    assert!(ids(&listed(&server, "/api/v9/pages").await).is_empty());
 
     // A session that opens the binned page is told straight after `welcome`.
     let mut late = open(address, &page_id).await;
@@ -345,7 +345,7 @@ async fn a_binned_page_keeps_its_ink_accepts_more_and_restores_whole(pool: PgPoo
         &server,
         OWNER,
         Method::POST,
-        &format!("/api/pages/{page_id}/restore"),
+        &format!("/api/v9/pages/{page_id}/restore"),
         None,
     )
     .await;
@@ -359,10 +359,10 @@ async fn a_binned_page_keeps_its_ink_accepts_more_and_restores_whole(pool: PgPoo
         .await;
     }
     assert_eq!(
-        ids(&listed(&server, "/api/pages").await),
+        ids(&listed(&server, "/api/v9/pages").await),
         [page_id.as_str()]
     );
-    assert!(ids(&listed(&server, "/api/bin").await).is_empty());
+    assert!(ids(&listed(&server, "/api/v9/bin").await).is_empty());
     assert_eq!(
         replayed_strokes(address, &page_id).await,
         ["stroke-before", "stroke-after"],
@@ -374,7 +374,7 @@ async fn a_binned_page_keeps_its_ink_accepts_more_and_restores_whole(pool: PgPoo
         &server,
         OWNER,
         Method::POST,
-        &format!("/api/pages/{page_id}/restore"),
+        &format!("/api/v9/pages/{page_id}/restore"),
         None,
     )
     .await;
@@ -413,7 +413,7 @@ async fn permanently_deleting_removes_everything_and_rejects_later_writes_distin
         );
     }
 
-    let purge = format!("/api/bin/{page_id}");
+    let purge = format!("/api/v9/bin/{page_id}");
     let (status, body) = call(&server, OWNER, Method::DELETE, &purge, None).await;
     assert_eq!(
         status,
@@ -426,7 +426,7 @@ async fn permanently_deleting_removes_everything_and_rejects_later_writes_distin
         &server,
         OWNER,
         Method::DELETE,
-        &format!("/api/pages/{page_id}"),
+        &format!("/api/v9/pages/{page_id}"),
         None,
     )
     .await;
@@ -453,7 +453,7 @@ async fn permanently_deleting_removes_everything_and_rejects_later_writes_distin
         );
     }
     assert_eq!(rows_for(&pool, "purged_pages", &page_id).await, 1);
-    assert!(ids(&listed(&server, "/api/bin").await).is_empty());
+    assert!(ids(&listed(&server, "/api/v9/bin").await).is_empty());
 
     // The open session is told, and its next commit is rejected as such.
     let told = next_matching(&mut editor, |message| {
@@ -476,9 +476,9 @@ async fn permanently_deleting_removes_everything_and_rejects_later_writes_distin
 
     // Over REST and on the upgrade it is `410 Gone` for the owner…
     for (method, uri) in [
-        (Method::GET, format!("/api/pages/{page_id}")),
-        (Method::DELETE, format!("/api/pages/{page_id}")),
-        (Method::POST, format!("/api/pages/{page_id}/restore")),
+        (Method::GET, format!("/api/v9/pages/{page_id}")),
+        (Method::DELETE, format!("/api/v9/pages/{page_id}")),
+        (Method::POST, format!("/api/v9/pages/{page_id}/restore")),
     ] {
         let (status, body) = call(&server, OWNER, method.clone(), &uri, None).await;
         assert_eq!(status, StatusCode::GONE, "{method} {uri}");
@@ -512,7 +512,7 @@ async fn permanently_deleting_removes_everything_and_rejects_later_writes_distin
         &server,
         STRANGER,
         Method::GET,
-        &format!("/api/pages/{page_id}"),
+        &format!("/api/v9/pages/{page_id}"),
         None,
     )
     .await;
@@ -533,7 +533,7 @@ async fn emptying_the_bin_deletes_only_the_callers_binned_pages(pool: PgPool) {
             &server,
             OWNER,
             Method::DELETE,
-            &format!("/api/pages/{page}"),
+            &format!("/api/v9/pages/{page}"),
             None,
         )
         .await;
@@ -544,17 +544,17 @@ async fn emptying_the_bin_deletes_only_the_callers_binned_pages(pool: PgPool) {
         paper: Paper::None,
     })
     .expect("serializes");
-    let (_, body) = call(&server, STRANGER, Method::POST, "/api/pages", Some(body)).await;
+    let (_, body) = call(&server, STRANGER, Method::POST, "/api/v9/pages", Some(body)).await;
     let foreign: PageResponse = serde_json::from_slice(&body).expect("a page response");
     call(
         &server,
         STRANGER,
         Method::DELETE,
-        &format!("/api/pages/{}", foreign.page.id),
+        &format!("/api/v9/pages/{}", foreign.page.id),
         None,
     )
     .await;
-    let mut binned = ids(&listed(&server, "/api/bin").await)
+    let mut binned = ids(&listed(&server, "/api/v9/bin").await)
         .into_iter()
         .map(str::to_string)
         .collect::<Vec<_>>();
@@ -574,7 +574,7 @@ async fn emptying_the_bin_deletes_only_the_callers_binned_pages(pool: PgPool) {
         &server,
         OWNER,
         Method::DELETE,
-        &format!("/api/pages/{late}"),
+        &format!("/api/v9/pages/{late}"),
         None,
     )
     .await;
@@ -587,7 +587,14 @@ async fn emptying_the_bin_deletes_only_the_callers_binned_pages(pool: PgPool) {
         ],
     })
     .expect("serializes");
-    let (status, body) = call(&server, OWNER, Method::DELETE, "/api/bin", Some(confirmed)).await;
+    let (status, body) = call(
+        &server,
+        OWNER,
+        Method::DELETE,
+        "/api/v9/bin",
+        Some(confirmed),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let mut deleted = serde_json::from_slice::<PageIds>(&body)
         .expect("the deleted ids")
@@ -599,17 +606,20 @@ async fn emptying_the_bin_deletes_only_the_callers_binned_pages(pool: PgPool) {
     );
 
     assert_eq!(
-        ids(&listed(&server, "/api/bin").await),
+        ids(&listed(&server, "/api/v9/bin").await),
         [late.as_str()],
         "a page binned after the confirmation is not destroyed unseen"
     );
-    assert_eq!(ids(&listed(&server, "/api/pages").await), [live.as_str()]);
+    assert_eq!(
+        ids(&listed(&server, "/api/v9/pages").await),
+        [live.as_str()]
+    );
     for page in [&first, &second] {
         let (status, _) = call(
             &server,
             OWNER,
             Method::GET,
-            &format!("/api/pages/{page}"),
+            &format!("/api/v9/pages/{page}"),
             None,
         )
         .await;
@@ -632,13 +642,13 @@ async fn a_stranger_can_neither_bin_nor_restore_a_page(pool: PgPool) {
         &server,
         STRANGER,
         Method::DELETE,
-        &format!("/api/pages/{page_id}"),
+        &format!("/api/v9/pages/{page_id}"),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(
-        ids(&listed(&server, "/api/pages").await),
+        ids(&listed(&server, "/api/v9/pages").await),
         [page_id.as_str()]
     );
 
@@ -646,7 +656,7 @@ async fn a_stranger_can_neither_bin_nor_restore_a_page(pool: PgPool) {
         &server,
         OWNER,
         Method::DELETE,
-        &format!("/api/pages/{page_id}"),
+        &format!("/api/v9/pages/{page_id}"),
         None,
     )
     .await;
@@ -654,12 +664,15 @@ async fn a_stranger_can_neither_bin_nor_restore_a_page(pool: PgPool) {
         &server,
         STRANGER,
         Method::POST,
-        &format!("/api/pages/{page_id}/restore"),
+        &format!("/api/v9/pages/{page_id}/restore"),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(ids(&listed(&server, "/api/bin").await), [page_id.as_str()]);
+    assert_eq!(
+        ids(&listed(&server, "/api/v9/bin").await),
+        [page_id.as_str()]
+    );
 }
 
 /// An event published right after a library socket opens is delivered (#631).
@@ -678,7 +691,9 @@ async fn a_library_socket_hears_an_event_published_the_moment_it_opens(pool: PgP
     let address = server.address;
     let stream = TcpStream::connect(address).await.expect("connects");
     let mut library = WebSocket::handshake_with_request(
-        format!("ws://{address}/api/realtime").parse().expect("url"),
+        format!("ws://{address}/api/v9/realtime")
+            .parse()
+            .expect("url"),
         stream,
         Options::default(),
         HttpRequest::builder().header("Authorization", format!("Bearer {}", token(OWNER))),
@@ -690,7 +705,7 @@ async fn a_library_socket_hears_an_event_published_the_moment_it_opens(pool: PgP
         &server,
         OWNER,
         Method::DELETE,
-        &format!("/api/pages/{page_id}"),
+        &format!("/api/v9/pages/{page_id}"),
         None,
     )
     .await;

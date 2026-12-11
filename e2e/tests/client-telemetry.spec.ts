@@ -576,9 +576,9 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
 // The configuration route
 // ---------------------------------------------------------------------------
 
-test.describe('GET /api/telemetry/config', () => {
+test.describe('GET /api/v9/telemetry/config', () => {
   test('hands a signed-in client the endpoint and its own token, uncached', async ({ request }) => {
-    const res = await request.get('/api/telemetry/config');
+    const res = await request.get('/api/v9/telemetry/config');
     expect(res.status()).toBe(200);
     expect(res.headers()['cache-control']).toBe('no-store');
     const config = await res.json();
@@ -595,7 +595,7 @@ test.describe('GET /api/telemetry/config', () => {
       extraHTTPHeaders: {},
     });
     try {
-      const res = await anonymous.get('/api/telemetry/config');
+      const res = await anonymous.get('/api/v9/telemetry/config');
       expect(res.status()).toBe(401);
       expect(await res.text()).not.toContain('endpoint');
     } finally {
@@ -724,7 +724,7 @@ test.describe('the SPA in a real browser', () => {
   test('a failure the SPA notices reaches Loki, attributed and correlated', async ({ page, request }) => {
     // The browser exports on a 5 s tick, then Tempo or Loki ingest it.
     test.setTimeout(90_000);
-    const version = (await (await request.get('/api/meta')).json()).app_version as string;
+    const version = (await (await request.get('/api/v9/meta')).json()).app_version as string;
     const missing = `page_does_not_exist_${hex(4)}`;
     await page.goto(`/p/${missing}`, { waitUntil: 'load' });
     await expect(page.getByText('That page is not in your library.')).toBeVisible({ timeout: 15_000 });
@@ -766,7 +766,7 @@ test.describe('the SPA in a real browser', () => {
 
   /**
    * A browser cannot put a `traceparent` on a WebSocket upgrade, so the server
-   * stores the trace of the `POST /api/realtime-ticket` request with the ticket
+   * stores the trace of the `POST /api/v9/realtime-ticket` request with the ticket
    * and parents the connection span to it when the ticket is redeemed.
    */
   test('each realtime connection span sits in the trace its ticket was requested in', async ({
@@ -774,13 +774,13 @@ test.describe('the SPA in a real browser', () => {
     request,
   }) => {
     test.setTimeout(120_000);
-    const created = await request.post('/api/pages', { data: {} });
+    const created = await request.post('/api/v9/pages', { data: {} });
     expect(created.status()).toBe(201);
     const id: string = (await created.json()).page.id;
 
     const ticketTraces = new Set<string>();
     page.on('request', (req) => {
-      if (req.method() === 'POST' && req.url().endsWith('/api/realtime-ticket')) {
+      if (req.method() === 'POST' && req.url().endsWith('/api/v9/realtime-ticket')) {
         const header = req.headers()['traceparent'];
         if (header) ticketTraces.add(header.split('-')[1]);
       }
@@ -828,7 +828,7 @@ test.describe('the SPA in a real browser', () => {
     page.on('request', (req) => {
       const header = req.headers()['traceparent'];
       if (header && req.url().includes('/api/')) traceId ??= header.split('-')[1];
-      if (req.url().endsWith('/api/telemetry/config')) configured = true;
+      if (req.url().endsWith('/api/v9/telemetry/config')) configured = true;
       if (isExport(req.url()) && req.url().endsWith('/v1/traces') && req.method() === 'POST') {
         exports.push(req.headers());
       }
@@ -889,7 +889,7 @@ test.describe('the SPA in a real browser', () => {
       page.on('request', (req) => {
         if (isExport(req.url())) exports += 1;
       });
-      await page.route('**/api/telemetry/config', (route) => route.fulfill({ status: 204 }));
+      await page.route('**/api/v9/telemetry/config', (route) => route.fulfill({ status: 204 }));
 
       await page.goto('/', { waitUntil: 'load' });
       await expect(page.locator(MENU)).toBeVisible({ timeout: 15_000 });
@@ -922,7 +922,7 @@ test.describe('the SPA in a real browser', () => {
       page.on('request', (req) => {
         if (isExport(req.url()) && req.method() === 'POST') exports += 1;
       });
-      await page.route('**/api/telemetry/config', async (route) => {
+      await page.route('**/api/v9/telemetry/config', async (route) => {
         configFetches += 1;
         if (configFetches === 1) {
           await route.fulfill({ status: 503, body: 'deploying' });
@@ -954,7 +954,7 @@ test.describe('the SPA in a real browser', () => {
       let configFetches = 0;
       let exports = 0;
       page.on('request', (req) => {
-        if (req.url().endsWith('/api/telemetry/config')) configFetches += 1;
+        if (req.url().endsWith('/api/v9/telemetry/config')) configFetches += 1;
       });
       await page.route(`${INGEST_URL}/**`, async (route) => {
         // The export is cross-origin in this stack, so the browser may ask

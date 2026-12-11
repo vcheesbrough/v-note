@@ -27,7 +27,10 @@ fn connection_lost(
     error: &ChannelError,
     sync: RwSignal<SyncState>,
 ) -> bool {
-    let keep_trying = !matches!(error, ChannelError::Unauthorized(_));
+    let keep_trying = !matches!(
+        error,
+        ChannelError::Unauthorized(_) | ChannelError::Incompatible(_)
+    );
     let mut attrs = vec![
         telemetry::attr("vnote.channel", channel),
         telemetry::attr("vnote.reconnect_attempt", i64::from(attempts)),
@@ -40,7 +43,12 @@ fn connection_lost(
     let message = if keep_trying {
         format!("{channel} realtime connection lost; reconnecting")
     } else {
-        format!("{channel} realtime refused the session; stopped")
+        match error {
+            ChannelError::Incompatible(_) => {
+                format!("{channel} realtime has no protocol version in common; stopped")
+            }
+            _ => format!("{channel} realtime refused the session; stopped"),
+        }
     };
     telemetry::log(telemetry::Severity::Warn, message, attrs);
     sync.set(error.state());
@@ -84,7 +92,7 @@ async fn library_connection(
     let parent = telemetry::screen();
     let ticket = api::realtime_ticket(parent, "realtime ticket").await?;
 
-    let ws_url = api::realtime_url(&ticket.ticket)?;
+    let ws_url = api::realtime_url(&ticket)?;
     // Ends as soon as the socket is open rather than spanning the connection:
     // this is the trace of *opening* it, and the connection outlives the trace
     // the ticket belongs to. The server's own connection span is parented to
@@ -181,7 +189,7 @@ pub(crate) async fn page_realtime_loop(page_id: String, channel: PageChannel) {
 async fn page_connection(page_id: &str, channel: PageChannel) -> Result<(), ChannelError> {
     let parent = telemetry::screen();
     let ticket = api::realtime_ticket(parent, "page realtime ticket").await?;
-    let ws_url = api::page_realtime_url(page_id, &ticket.ticket)?;
+    let ws_url = api::page_realtime_url(page_id, &ticket)?;
     let connect = telemetry::span("realtime.connect", parent)
         .attr("vnote.channel", "page")
         .attr("vnote.page_id", page_id.to_string());

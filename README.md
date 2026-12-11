@@ -16,7 +16,7 @@ Prerequisites: **Rust** (pinned by `rust-toolchain.toml`), **Docker**, **Trunk**
 # Server (HTTP on :8080)
 just run-server
 curl http://localhost:8080/health
-curl http://localhost:8080/api/meta
+curl http://localhost:8080/api/v9/meta
 # Runtime config comes from sovereign-config, overridable via VNOTE__* env vars.
 # A bare run needs the database and OIDC groups set — see docs/DEV.md, or use
 # `just run-compose` for a ready-made local stack with mock OIDC.
@@ -27,7 +27,7 @@ just run-spa
 # Full stack (Postgres + TLS server + SPA static on :8443)
 just run-compose
 curl -k https://localhost:8443/health
-curl -k https://localhost:8443/api/meta
+curl -k https://localhost:8443/api/v9/meta
 
 # Android — Android Studio on Windows; see docs/DEV.md
 just run-server    # terminal 1
@@ -44,7 +44,7 @@ just e2e
 
 | Path | Purpose |
 | --- | --- |
-| `crates/server/` | Axum API (`/health`, `/api/meta`, `/api/me`, `/auth/*`) + static SPA |
+| `crates/server/` | Axum API (`/health`, `POST /api/versions`, `/api/v9/…`, `/auth/*`) + static SPA |
 | `crates/protocol/` | Shared serde types + fixture tests |
 | `frontend/` | Leptos/Trunk WASM SPA placeholder |
 | `android/` | Kotlin/Compose capture shell (`dev` / `devLocal` flavors) |

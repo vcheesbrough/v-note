@@ -253,7 +253,7 @@ services:
   # `telemetry:write`, `preferred_username` required), stamps `user.*` and the
   # environment over whatever the client claimed, bounds `service.name` and
   # timestamps, caps the decompressed body, and forwards plain OTLP upstream.
-  # Clients learn where it is from `GET /api/telemetry/config`, which hands out
+  # Clients learn where it is from `GET /api/v9/telemetry/config`, which hands out
   # `client-telemetry/endpoint` (this environment's own origin): Traefik routes
   # OTLP's own paths on the app's host here, so the SPA's export is same-origin.
   #

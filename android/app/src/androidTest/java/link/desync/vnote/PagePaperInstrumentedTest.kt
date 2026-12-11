@@ -308,21 +308,21 @@ class PagePaperInstrumentedTest {
                 val path = request.url.encodedPath
                 requestPaths.add("${request.method} $path")
                 return when {
-                    path == "/api/me" ->
+                    path == "/api/v9/me" ->
                         jsonResponse("""{"sub":"$TEST_USER_ID","email":"test@example.com"}""")
-                    path == "/api/pages" && request.method == "POST" -> {
+                    path == "/api/v9/pages" && request.method == "POST" -> {
                         createRequestBodies.add(request.body?.utf8().orEmpty())
                         jsonResponse(
                             """{"page":{"id":"page_new","title":"Untitled page","created_at":"2026-07-25T00:00:00Z","updated_at":"2026-07-25T00:00:00Z","paper":"squared-large"}}""",
                         )
                     }
-                    path == "/api/pages" ->
+                    path == "/api/v9/pages" ->
                         jsonResponse(
                             """{"pages":[{"id":"page_paper","title":"Paper test","created_at":"2026-07-25T00:00:00Z","updated_at":"2026-07-25T00:00:00Z","paper":"none"}]}""",
                         )
-                    path == "/api/realtime" -> librarySocketResponse()
-                    path == "/api/pages/page_paper/realtime" -> pageSocketResponse()
-                    path == "/api/pages/page_new/realtime" -> pageSocketResponse()
+                    path == "/api/v9/realtime" -> librarySocketResponse()
+                    path == "/api/v9/pages/page_paper/realtime" -> pageSocketResponse()
+                    path == "/api/v9/pages/page_new/realtime" -> pageSocketResponse()
                     else -> MockResponse(code = 404)
                 }
             }

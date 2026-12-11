@@ -1,0 +1,6 @@
+{
+  "versions": [
+    { "version": "v10" },
+    { "version": "v9", "deprecated_at": "2027-06-01T00:00:00Z" }
+  ]
+}

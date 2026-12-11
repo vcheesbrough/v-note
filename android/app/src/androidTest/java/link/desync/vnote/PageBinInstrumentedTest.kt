@@ -61,7 +61,7 @@ class PageBinInstrumentedTest {
     private val pageMessages: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val librarySocket = AtomicReference<WebSocket>()
 
-    // The body of the last `DELETE /api/bin`, and whether the next restore fails.
+    // The body of the last `DELETE /api/v9/bin`, and whether the next restore fails.
     private val emptyBinBody = AtomicReference<String>()
     private val failNextRestore =
         java.util.concurrent.atomic
@@ -110,7 +110,7 @@ class PageBinInstrumentedTest {
         composeRule.onNodeWithContentDescription("Delete Alpha").performClick()
         composeRule.onNodeWithText("Move to the bin?").assertIsDisplayed()
         composeRule.onNodeWithTag("confirm-move-to-bin").performClick()
-        awaitMutation("DELETE /api/pages/page_alpha")
+        awaitMutation("DELETE /api/v9/pages/page_alpha")
         awaitGone("page-tile-page_alpha")
         composeRule.onNodeWithTag("page-tile-page_beta").assertIsDisplayed()
 
@@ -126,7 +126,7 @@ class PageBinInstrumentedTest {
         )
 
         composeRule.onNodeWithTag("bin-restore-page_alpha", useUnmergedTree = true).performClick()
-        awaitMutation("POST /api/pages/page_alpha/restore")
+        awaitMutation("POST /api/v9/pages/page_alpha/restore")
         awaitGone("bin-row-page_alpha")
 
         composeRule.onNodeWithContentDescription("Back to library").performClick()
@@ -144,11 +144,11 @@ class PageBinInstrumentedTest {
         // Cancelling deletes nothing.
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.onNodeWithTag("bin-row-page_old").assertIsDisplayed()
-        assertTrue(mutations.none { it.startsWith("DELETE /api/bin") })
+        assertTrue(mutations.none { it.startsWith("DELETE /api/v9/bin") })
 
         composeRule.onNodeWithTag("bin-delete-page_old", useUnmergedTree = true).performClick()
         composeRule.onNodeWithTag("confirm-purge").performClick()
-        awaitMutation("DELETE /api/bin/page_old")
+        awaitMutation("DELETE /api/v9/bin/page_old")
         awaitGone("bin-row-page_old")
         composeRule.onNodeWithText("The bin is empty").assertIsDisplayed()
     }
@@ -167,7 +167,7 @@ class PageBinInstrumentedTest {
         // here: the user never saw it, so it must not be in what is deleted.
         moveToBin("page_alpha", "2026-11-27T22:00:00Z")
         composeRule.onNodeWithTag("confirm-purge").performClick()
-        awaitMutation("DELETE /api/bin")
+        awaitMutation("DELETE /api/v9/bin")
         val named = JSONObject(emptyBinBody.get()).getJSONArray("page_ids")
         assertEquals(setOf("page_old", "page_older"), List(named.length()) { named.getString(it) }.toSet())
         assertTrue("the unseen page survives", "page_alpha" in binned)
@@ -211,7 +211,7 @@ class PageBinInstrumentedTest {
         composeRule.waitUntil(timeoutMillis = 10_000) { pageMessages.any { it.contains("\"commit-batch\"") } }
 
         composeRule.onNodeWithTag("page-binned-restore", useUnmergedTree = true).performClick()
-        awaitMutation("POST /api/pages/page_alpha/restore")
+        awaitMutation("POST /api/v9/pages/page_alpha/restore")
         awaitGone("page-binned-notice")
     }
 
@@ -230,7 +230,7 @@ class PageBinInstrumentedTest {
 
         composeRule.onNodeWithTag("page-binned-restore", useUnmergedTree = true).performClick()
         awaitGone("page-binned-notice")
-        assertEquals("tried twice", 2, mutations.count { it == "POST /api/pages/page_beta/restore" })
+        assertEquals("tried twice", 2, mutations.count { it == "POST /api/v9/pages/page_beta/restore" })
     }
 
     /** A device that opens (or reconnects to) a binned page is told at once. */
@@ -365,10 +365,10 @@ class PageBinInstrumentedTest {
                 val method = request.method ?: "GET"
                 if (method != "GET") mutations.add("$method $path")
                 return when {
-                    path == "/api/me" -> json("""{"sub":"test-user","email":"test@example.com"}""")
-                    path == "/api/pages" && method == "GET" ->
+                    path == "/api/v9/me" -> json("""{"sub":"test-user","email":"test@example.com"}""")
+                    path == "/api/v9/pages" && method == "GET" ->
                         json(pageList(live.entries.map { (id, title) -> pageJson(id, title) }))
-                    path == "/api/bin" && method == "GET" ->
+                    path == "/api/v9/bin" && method == "GET" ->
                         json(
                             pageList(
                                 binned.entries
@@ -376,21 +376,21 @@ class PageBinInstrumentedTest {
                                     .map { (id, entry) -> pageJson(id, entry.first, entry.second) },
                             ),
                         )
-                    path == "/api/bin" && method == "DELETE" -> {
+                    path == "/api/v9/bin" && method == "DELETE" -> {
                         val body = request.body?.utf8() ?: "{}"
                         emptyBinBody.set(body)
                         val named = JSONObject(body).getJSONArray("page_ids")
                         val deleted = List(named.length()) { named.getString(it) }.filter { binned.remove(it) != null }
                         json("""{"page_ids":[${deleted.joinToString(",") { "\"$it\"" }}]}""")
                     }
-                    path.startsWith("/api/bin/") && method == "DELETE" -> {
-                        binned.remove(path.removePrefix("/api/bin/"))
+                    path.startsWith("/api/v9/bin/") && method == "DELETE" -> {
+                        binned.remove(path.removePrefix("/api/v9/bin/"))
                         MockResponse(code = 204)
                     }
-                    path.endsWith("/restore") && method == "POST" -> restore(path.removePrefix("/api/pages/").removeSuffix("/restore"))
-                    path.startsWith("/api/pages/") && path.endsWith("/realtime") -> pageSocketResponse(path)
-                    path.startsWith("/api/pages/") && method == "DELETE" -> {
-                        val id = path.removePrefix("/api/pages/")
+                    path.endsWith("/restore") && method == "POST" -> restore(path.removePrefix("/api/v9/pages/").removeSuffix("/restore"))
+                    path.startsWith("/api/v9/pages/") && path.endsWith("/realtime") -> pageSocketResponse(path)
+                    path.startsWith("/api/v9/pages/") && method == "DELETE" -> {
+                        val id = path.removePrefix("/api/v9/pages/")
                         moveToBin(
                             id,
                             java.time.Instant
@@ -400,7 +400,7 @@ class PageBinInstrumentedTest {
                         binned[id]?.let { (title, at) -> librarySocket.get()?.send(pageBinnedEvent(id, title, at)) }
                         MockResponse(code = 204)
                     }
-                    path == "/api/realtime" -> librarySocketResponse()
+                    path == "/api/v9/realtime" -> librarySocketResponse()
                     else -> MockResponse(code = 404)
                 }
             }
@@ -441,7 +441,7 @@ class PageBinInstrumentedTest {
     // `page-binned` straight after it when the page is in the bin; a subscribe
     // is caught up at once, and every commit is echoed.
     private fun pageSocketResponse(path: String): MockResponse {
-        val pageId = path.removePrefix("/api/pages/").removeSuffix("/realtime")
+        val pageId = path.removePrefix("/api/v9/pages/").removeSuffix("/realtime")
         return MockResponse
             .Builder()
             .webSocketUpgrade(

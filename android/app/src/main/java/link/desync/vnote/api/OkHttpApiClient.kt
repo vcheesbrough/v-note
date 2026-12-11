@@ -11,6 +11,13 @@ import link.desync.vnote.api.codec.decodePageIds
 import link.desync.vnote.api.codec.decodePageList
 import link.desync.vnote.api.codec.encodeCreatePage
 import link.desync.vnote.api.codec.encodeEmptyBin
+import link.desync.vnote.api.version.ApiConnection
+import link.desync.vnote.api.version.ApiRoute
+import link.desync.vnote.api.version.IncompatibleVersionException
+import link.desync.vnote.api.version.NegotiatedWebSocket
+import link.desync.vnote.api.version.VersionedTransport
+import link.desync.vnote.api.version.isVersionNotServed
+import link.desync.vnote.api.version.thumbnailParts
 import link.desync.vnote.auth.AuthRepository
 import link.desync.vnote.auth.RefreshOutcome
 import link.desync.vnote.auth.TokenStore
@@ -41,9 +48,8 @@ private const val LOG_TAG = "VNoteApi"
 private const val NORMAL_CLOSURE = 1000
 private const val HTTP_UNAUTHORIZED = 401
 
-// Thumbnail URLs come from the server whole, so this is the route they match
-// rather than something derived from the URL.
-private const val THUMBNAIL_ROUTE = "/api/pages/{page_id}/thumbnails/{source_seq}"
+// Enough of a refused answer to read the version-not-served error's body.
+private const val ERROR_BODY_PEEK_BYTES = 1024L
 
 // The API's HTTP client. It follows no redirect (#651): v-note's API never
 // redirects, so a 3xx is always something in between — a captive portal, a
@@ -59,6 +65,11 @@ internal fun apiHttpClient(): OkHttpClient =
 // [ApiClient] over OkHttp: bearer-authenticated REST with one refresh-and-retry
 // on 401, and the two realtime WebSockets. Wire formats live in `api.codec`.
 // Every request — upgrades included — is traced by [TracingInterceptor] (#406).
+//
+// Every operation but `/health` travels on the routes of one negotiated
+// protocol version (#404, `api.version`): the first call handshakes, and a
+// call the server answers with version-not-served handshakes again and is
+// repeated once on the newly selected version.
 class OkHttpApiClient(
     override val baseUrl: String,
     private val tokenStore: TokenStore,
@@ -78,6 +89,13 @@ class OkHttpApiClient(
                 )
             },
         )
+    private val connection =
+        ApiConnection(
+            http = http,
+            baseUrl = baseUrl,
+            decorate = { builder, route -> builder.header(REQUEST_ID_HEADER, requestId()).traced(route.template) },
+            log = { message -> AppLog.w(LOG_TAG, message) },
+        )
     override val signInHost: String get() = authRepository.providerHost
     private val jsonMediaType = "application/json".toMediaType()
 
@@ -89,15 +107,17 @@ class OkHttpApiClient(
 
     override suspend fun fetchMe(accessToken: String?): Result<MeProfile> =
         reachingServer {
-            if (accessToken != null) return@reachingServer requestMe(accessToken, retryOnUnauthorized = false)
-            val stored = tokenStore.accessToken() ?: return@reachingServer noToken()
-            requestMe(stored, retryOnUnauthorized = true)
+            // A given token is one attempt: it is not stored, so there is
+            // nothing to refresh it with.
+            authorizedTextCall(Call("GET /me", "GET /me failed"), accessToken) { transport, token ->
+                authorizedRequest(transport, transport.routes.me(), token).get().build()
+            }.mapCatching { body -> decodeMe(JSONObject(body)) }
         }
 
     override suspend fun listPages(): Result<List<PageSummary>> =
         reachingServer {
-            makeAuthorizedApiRequest(retryOnUnauthorized = true) { token ->
-                authorizedRequest("$baseUrl/api/pages", token, "/api/pages")
+            authorizedTextCall { transport, token ->
+                authorizedRequest(transport, transport.routes.pages(), token)
                     .get()
                     .build()
             }.mapCatching { body -> decodePageList(JSONObject(body)) }
@@ -109,9 +129,9 @@ class OkHttpApiClient(
         id: String?,
     ): Result<PageSummary> =
         reachingServer {
-            makeAuthorizedApiRequest(retryOnUnauthorized = true) { token ->
+            authorizedTextCall { transport, token ->
                 val body = encodeCreatePage(title, paper, id).toRequestBody(jsonMediaType)
-                authorizedRequest("$baseUrl/api/pages", token, "/api/pages")
+                authorizedRequest(transport, transport.routes.pages(), token)
                     .post(body)
                     .build()
             }.mapCatching { body -> decodePage(JSONObject(body).getJSONObject("page")) }
@@ -119,8 +139,8 @@ class OkHttpApiClient(
 
     override suspend fun deletePage(pageId: String): Result<Unit> =
         reachingServer {
-            makeAuthorizedApiRequest(retryOnUnauthorized = true) { token ->
-                authorizedRequest("$baseUrl/api/pages/$pageId", token, "/api/pages/{page_id}")
+            authorizedTextCall { transport, token ->
+                authorizedRequest(transport, transport.routes.page(pageId), token)
                     .delete()
                     .build()
             }.map { }
@@ -128,15 +148,15 @@ class OkHttpApiClient(
 
     override suspend fun listBin(): Result<List<PageSummary>> =
         reachingServer {
-            makeAuthorizedApiRequest(retryOnUnauthorized = true) { token ->
-                authorizedRequest("$baseUrl/api/bin", token, "/api/bin").get().build()
+            authorizedTextCall { transport, token ->
+                authorizedRequest(transport, transport.routes.bin(), token).get().build()
             }.mapCatching { body -> decodePageList(JSONObject(body)) }
         }
 
     override suspend fun restorePage(pageId: String): Result<PageSummary> =
         reachingServer {
-            makeAuthorizedApiRequest(retryOnUnauthorized = true) { token ->
-                authorizedRequest("$baseUrl/api/pages/$pageId/restore", token, "/api/pages/{page_id}/restore")
+            authorizedTextCall { transport, token ->
+                authorizedRequest(transport, transport.routes.restorePage(pageId), token)
                     .post(ByteArray(0).toRequestBody(null))
                     .build()
             }.mapCatching { body -> decodePage(JSONObject(body).getJSONObject("page")) }
@@ -144,35 +164,41 @@ class OkHttpApiClient(
 
     override suspend fun deletePagePermanently(pageId: String): Result<Unit> =
         reachingServer {
-            makeAuthorizedApiRequest(retryOnUnauthorized = true) { token ->
-                authorizedRequest("$baseUrl/api/bin/$pageId", token, "/api/bin/{page_id}").delete().build()
+            authorizedTextCall { transport, token ->
+                authorizedRequest(transport, transport.routes.binnedPage(pageId), token).delete().build()
             }.map { }
         }
 
     override suspend fun emptyBin(pageIds: List<String>): Result<List<String>> =
         reachingServer {
-            makeAuthorizedApiRequest(retryOnUnauthorized = true) { token ->
+            authorizedTextCall { transport, token ->
                 val body = encodeEmptyBin(pageIds).toRequestBody(jsonMediaType)
-                authorizedRequest("$baseUrl/api/bin", token, "/api/bin").delete(body).build()
+                authorizedRequest(transport, transport.routes.bin(), token).delete(body).build()
             }.mapCatching { body -> decodePageIds(JSONObject(body)) }
         }
 
     // Always the server: what is fetched is kept by
     // [link.desync.vnote.library.PageThumbnails], on disk (#659).
+    //
+    // [url] is the server's, but it is the negotiated version's dialer that
+    // addresses the request: the URL is kept with the library, and may have
+    // been written for routes this session did not negotiate (#404).
     override suspend fun fetchThumbnail(url: String): Result<ByteArray> =
         reachingServer {
-            makeAuthorizedApiRequestForBytes(retryOnUnauthorized = true) { token ->
-                authorizedRequest("$baseUrl$url", token, THUMBNAIL_ROUTE).get().build()
+            // The status reaches the log (and through it OTLP) here: the tile
+            // that asked only draws the placeholder (#656).
+            val (pageId, sourceSeq) =
+                thumbnailParts(url) ?: return@reachingServer Result.failure(IllegalArgumentException("Not a thumbnail URL"))
+            authorizedCall(Call("thumbnail request", "Thumbnail request failed"), read = { it.body.bytes() }) { transport, token ->
+                authorizedRequest(transport, transport.routes.thumbnail(pageId, sourceSeq), token).get().build()
             }
         }
 
     override fun openLibrarySocket(listener: LibraryEventListener): WebSocket? {
         val token = tokenStore.accessToken() ?: return null
-        val request =
-            authorizedRequest("${wsBaseUrl()}/api/realtime", token, "/api/realtime")
-                .build()
-        return http.newWebSocket(
-            request,
+        return negotiatedSocket(
+            { transport -> transport.routes.libraryChannel() },
+            token,
             object : WebSocketListener() {
                 override fun onOpen(
                     webSocket: WebSocket,
@@ -228,12 +254,10 @@ class OkHttpApiClient(
         listener: PageEventListener,
     ): PageSocket? {
         val token = tokenStore.accessToken() ?: return null
-        val request =
-            authorizedRequest("${wsBaseUrl()}/api/pages/$pageId/realtime", token, "/api/pages/{page_id}/realtime")
-                .build()
         val webSocket =
-            http.newWebSocket(
-                request,
+            negotiatedSocket(
+                { transport -> transport.routes.pageChannel(pageId) },
+                token,
                 object : WebSocketListener() {
                     override fun onMessage(
                         webSocket: WebSocket,
@@ -293,6 +317,26 @@ class OkHttpApiClient(
         return PageSocket(webSocket)
     }
 
+    // A socket on the negotiated version's route. When no version has been
+    // negotiated yet the handshake runs first, off the caller's thread: both
+    // channels are opened from the main thread.
+    private fun negotiatedSocket(
+        route: (VersionedTransport) -> ApiRoute,
+        token: String,
+        listener: WebSocketListener,
+    ): WebSocket =
+        NegotiatedWebSocket(
+            connection = connection,
+            executor = http.dispatcher.executorService,
+            request = { transport ->
+                val channel = route(transport)
+                authorizedRequest(transport.socketUrl(channel), channel, token).build()
+            },
+            open = http::newWebSocket,
+            listener = listener,
+            unopened = Request.Builder().url(baseUrl).build(),
+        ).start()
+
     // Total, as the interface promises: OIDC discovery fails by throwing when
     // the identity provider is unreachable, and the caller is a bare coroutine
     // on the screen's scope, where an escaped exception crashes the app and
@@ -333,85 +377,82 @@ class OkHttpApiClient(
                 call()
             } catch (authUnavailable: AuthUnavailableException) {
                 Result.failure(authUnavailable)
+            } catch (incompatible: IncompatibleVersionException) {
+                // No protocol version in common (#404): a failed call like
+                // any other, named for what it is in the diagnostics.
+                Result.failure(incompatible)
+            } catch (handshakeRefused: HttpStatusException) {
+                Result.failure(handshakeRefused)
             } catch (unreachable: IOException) {
                 AppLog.d(LOG_TAG, "request did not reach the server: ${unreachable.javaClass.simpleName}")
                 Result.failure(ServerUnreachableException(unreachable))
             }
         }
 
-    private fun wsBaseUrl(): String =
-        when {
-            baseUrl.startsWith("https://") -> baseUrl.replaceFirst("https://", "wss://")
-            baseUrl.startsWith("http://") -> baseUrl.replaceFirst("http://", "ws://")
-            else -> baseUrl
-        }
+    // What a call is named by when it fails: in the log, and to the user.
+    private class Call(
+        val context: String,
+        val failurePrefix: String,
+    )
 
-    private suspend fun requestMe(
-        accessToken: String,
-        retryOnUnauthorized: Boolean,
-    ): Result<MeProfile> {
-        val request =
-            authorizedRequest("$baseUrl/api/me", accessToken, "/api/me")
-                .get()
-                .build()
+    // One call whose answer is text — every one but a thumbnail.
+    private suspend fun authorizedTextCall(
+        what: Call = API_CALL,
+        token: String? = null,
+        build: (VersionedTransport, String) -> Request,
+    ): Result<String> = authorizedCall(what, token, { it.body.string() }, build)
 
-        http.newCall(request).execute().use { response ->
-            if (response.code == HTTP_UNAUTHORIZED && retryOnUnauthorized) {
-                if (!refreshAfterUnauthorized()) return noToken()
-                val refreshed = tokenStore.accessToken() ?: return noToken()
-                return requestMe(refreshed, retryOnUnauthorized = false)
+    // One authorized call on the negotiated version's routes: [build] is
+    // handed the transport, so the URL can only be one of that version's.
+    //
+    // Two answers are acted on rather than returned, once each. A 401 refreshes
+    // the token and repeats the call — unless [token] was given, which is one
+    // attempt: a token that is not stored has nothing to be refreshed with.
+    // The version-not-served error handshakes again and repeats the call on
+    // the newly selected version (#404); the refused call was not executed,
+    // so repeating it is safe.
+    private suspend fun <T> authorizedCall(
+        what: Call,
+        token: String? = null,
+        read: (Response) -> T,
+        build: (VersionedTransport, String) -> Request,
+    ): Result<T> {
+        var accessToken = token ?: tokenStore.accessToken() ?: return noToken()
+        var mayRefresh = token == null
+        var transport = connection.transport()
+        var mayRenegotiate = true
+        while (true) {
+            http.newCall(build(transport, accessToken)).execute().use { response ->
+                when {
+                    response.code == HTTP_UNAUTHORIZED && mayRefresh -> {
+                        accessToken = refreshedToken() ?: return noToken()
+                        mayRefresh = false
+                    }
+                    refusesVersion(response) && !mayRenegotiate -> return Result.failure(connection.refusedAgain(transport))
+                    refusesVersion(response) -> {
+                        transport = connection.renegotiate(transport)
+                        mayRenegotiate = false
+                    }
+                    !response.isSuccessful -> {
+                        logHttpFailure(what.context, response)
+                        return Result.failure(httpFailure(what.failurePrefix, response))
+                    }
+                    // A 2xx that is not v-note's JSON (a captive portal's page)
+                    // is a failed call where it is decoded, not an exception
+                    // on the caller's coroutine (#651).
+                    else -> return Result.success(read(response))
+                }
             }
-            if (!response.isSuccessful) {
-                logHttpFailure("GET /api/me", response)
-                return Result.failure(httpFailure("GET /api/me failed", response))
-            }
-            val body = response.body.string()
-            // A 2xx that is not v-note's JSON (a captive portal's page) is a
-            // failed call, not an exception on the caller's coroutine (#651).
-            return runCatching { decodeMe(JSONObject(body)) }
-        }
-    }
-
-    private suspend fun makeAuthorizedApiRequest(
-        retryOnUnauthorized: Boolean,
-        buildRequest: (String) -> Request,
-    ): Result<String> {
-        val accessToken =
-            tokenStore.accessToken()
-                ?: return noToken()
-
-        http.newCall(buildRequest(accessToken)).execute().use { response ->
-            if (response.code == HTTP_UNAUTHORIZED && retryOnUnauthorized) {
-                return if (refreshAfterUnauthorized()) makeAuthorizedApiRequest(retryOnUnauthorized = false, buildRequest) else noToken()
-            }
-            if (!response.isSuccessful) {
-                logHttpFailure("API request", response)
-                return Result.failure(httpFailure("API request failed", response))
-            }
-            return Result.success(response.body.string())
-        }
-    }
-
-    private suspend fun makeAuthorizedApiRequestForBytes(
-        retryOnUnauthorized: Boolean,
-        buildRequest: (String) -> Request,
-    ): Result<ByteArray> {
-        val accessToken =
-            tokenStore.accessToken()
-                ?: return noToken()
-        http.newCall(buildRequest(accessToken)).execute().use { response ->
-            if (response.code == HTTP_UNAUTHORIZED && retryOnUnauthorized) {
-                return if (refreshAfterUnauthorized()) makeAuthorizedApiRequestForBytes(false, buildRequest) else noToken()
-            }
-            // The status reaches the log (and through it OTLP) here: the tile
-            // that asked only draws the placeholder (#656).
-            if (!response.isSuccessful) {
-                logHttpFailure("thumbnail request", response)
-                return Result.failure(httpFailure("Thumbnail request failed", response))
-            }
-            return Result.success(response.body.bytes())
         }
     }
+
+    // The version-not-served error (#404): this version's routes are gone.
+    private fun refusesVersion(response: Response): Boolean =
+        isVersionNotServed(response.code, response.peekBody(ERROR_BODY_PEEK_BYTES).string())
+
+    // The token to repeat a refused call with, or null when a sign-in is the
+    // only way to get one.
+    private suspend fun refreshedToken(): String? = if (refreshAfterUnauthorized()) tokenStore.accessToken() else null
 
     // No token is stored, or the provider refused to refresh it: the one case
     // only a sign-in fixes (#651).
@@ -448,6 +489,9 @@ class OkHttpApiClient(
             errorClass =
                 when {
                     response != null -> ErrorClass.http(response.code)
+                    // The handshake a socket's first dial ran (#404).
+                    failure is IncompatibleVersionException -> ErrorClass.INCOMPATIBLE_VERSION
+                    failure is HttpStatusException -> ErrorClass.http(failure.code)
                     failure is java.net.SocketTimeoutException -> ErrorClass.TIMEOUT
                     else -> ErrorClass.OFFLINE
                 },
@@ -458,16 +502,22 @@ class OkHttpApiClient(
     // [link.desync.vnote.telemetry.TraceTag]. Its parent is the current screen,
     // captured now rather than when the call runs.
     private fun authorizedRequest(
-        url: String,
+        transport: VersionedTransport,
+        route: ApiRoute,
         token: String,
-        route: String,
+    ): Request.Builder = authorizedRequest(transport.url(route), route, token)
+
+    private fun authorizedRequest(
+        url: String,
+        route: ApiRoute,
+        token: String,
     ): Request.Builder =
         Request
             .Builder()
             .url(url)
             .header("Authorization", "Bearer $token")
             .header(REQUEST_ID_HEADER, requestId())
-            .traced(route)
+            .traced(route.template)
 
     // Why a socket failed, in the same words as a REST call that could not
     // reach the server (#150): with no HTTP response there was no server to
@@ -523,4 +573,8 @@ class OkHttpApiClient(
             ?: header(CORRELATION_ID_HEADER)
 
     private fun requestId(): String = "android_${UUID.randomUUID()}"
+
+    private companion object {
+        val API_CALL = Call("API request", "API request failed")
+    }
 }
