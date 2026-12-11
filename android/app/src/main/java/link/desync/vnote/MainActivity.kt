@@ -1,6 +1,7 @@
 package link.desync.vnote
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -73,6 +74,7 @@ import link.desync.vnote.ui.LocalSyncUi
 import link.desync.vnote.ui.SyncActions
 import link.desync.vnote.ui.SyncUi
 import link.desync.vnote.ui.theme.VNoteTheme
+import net.openid.appauth.AuthorizationRequest
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -90,6 +92,11 @@ class MainActivity : ComponentActivity() {
 
         @Volatile
         internal var apiClientFactory: ((TokenStore, AuthRepository) -> ApiClient)? = null
+
+        // Tests stand in for the identity provider and the browser (#679);
+        // null is the shipped repository.
+        @Volatile
+        internal var authRepositoryFactory: ((Context, TokenStore) -> AuthRepository)? = null
 
         // Tests shorten the `/health` retry backoff; null is the production one.
         @Volatile
@@ -144,8 +151,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         tokenStore = TokenStore(applicationContext)
-        val authConfig = AuthConfig.fromBuildConfig()
-        authRepository = AuthRepository(applicationContext, authConfig, tokenStore)
+        authRepository = newAuthRepository()
         apiClient =
             apiClientFactory?.invoke(tokenStore, authRepository)
                 ?: OkHttpApiClient(Endpoints.serverBaseUrl, tokenStore, authRepository)
@@ -206,6 +212,19 @@ class MainActivity : ComponentActivity() {
         // starts the activity like any launch.
         if (savedInstanceState == null && tookLaunchRedirect()) return
         reloadSession()
+        carryOnSignIn()
+    }
+
+    // The shipped repository, or a test's stand-in for the identity
+    // provider and the browser.
+    private fun newAuthRepository(): AuthRepository =
+        authRepositoryFactory?.invoke(applicationContext, tokenStore)
+            ?: AuthRepository(applicationContext, AuthConfig.fromBuildConfig(), tokenStore)
+
+    // A sign-in an earlier instance left under way: the browser still to be
+    // opened (#679), or a code still being exchanged (#676).
+    private fun carryOnSignIn() {
+        pending.starting?.let(::awaitStarted)
         pending.redeeming?.let(::awaitRedeemed)
     }
 
@@ -305,22 +324,38 @@ class MainActivity : ComponentActivity() {
     // `onCreate` has returned before the first of them runs.
     private fun launchOnMain(block: suspend CoroutineScope.() -> Unit): Job = lifecycleScope.launch(Dispatchers.Main, block = block)
 
+    // Discovery runs on [pending]'s scope, not this instance's (#679): a
+    // recreation while it is out loses nothing, and the instance then alive
+    // opens the browser.
     private fun signIn() {
+        val repository = authRepository
+        awaitStarted(pending.start { repository.startAuthorization() })
+    }
+
+    // Opens the browser on [start]'s request once discovery answers, from
+    // this instance only if it is still alive then and nobody else has: an
+    // instance that went away stops waiting, so it never reaches its
+    // disposed `AuthorizationService`, and reports nothing.
+    private fun awaitStarted(start: Deferred<Result<AuthorizationRequest>>) {
         launchOnMain {
             // Signed in from the device with sync paused (#159): the library
             // stays on screen while the browser signs in again.
             if (sessionState.value !is SessionState.SignedIn) sessionState.value = SessionState.Loading
-            runCatching {
-                authRepository.beginLogin(
-                    completedIntent = authPendingIntent(AUTH_COMPLETED_ACTION, AUTH_COMPLETED_REQUEST_CODE),
-                    canceledIntent = authPendingIntent(AUTH_CANCELED_ACTION, AUTH_CANCELED_REQUEST_CODE),
-                )
-            }.onFailure { error ->
-                AppLog.w(TAG, "sign in could not start", error)
-                if (sessionState.value !is SessionState.SignedIn) {
-                    sessionState.value = SessionState.Error(error.message ?: "Unable to start sign in")
+            val started = start.await()
+            if (!pending.takeStarted(start)) return@launchOnMain
+            started
+                .mapCatching { request ->
+                    authRepository.launchAuthorization(
+                        request,
+                        completedIntent = authPendingIntent(AUTH_COMPLETED_ACTION, AUTH_COMPLETED_REQUEST_CODE),
+                        canceledIntent = authPendingIntent(AUTH_CANCELED_ACTION, AUTH_CANCELED_REQUEST_CODE),
+                    )
+                }.onFailure { error ->
+                    AppLog.w(TAG, "sign in could not start", error)
+                    if (sessionState.value !is SessionState.SignedIn) {
+                        sessionState.value = SessionState.Error(error.message ?: "Unable to start sign in")
+                    }
                 }
-            }
         }
     }
 
@@ -455,8 +490,8 @@ class MainActivity : ComponentActivity() {
                 return@launchOnMain
             }
             sessionState.value = SessionState.Loading
-            // The dialog decides, or the exchange is awaited.
-            if (deciding || pending.redeeming != null) return@launchOnMain
+            // The dialog decides, or the exchange or the browser is awaited.
+            if (deciding || pending.redeeming != null || pending.starting != null) return@launchOnMain
             // A sign-in whose `/me` failed, or was out when the activity was
             // recreated: Retry, or the new instance, asks again.
             pending.unidentified?.let { tokens ->

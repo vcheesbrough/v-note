@@ -32,8 +32,9 @@ import java.net.InetAddress
  * request the app itself sent to the browser, and what it says about that
  * request — above all where the code is to be exchanged — is not believed.
  *
- * The request is started as the app starts it ([AuthRepository.startAuthorization]:
- * everything `beginLogin` does but open the browser).
+ * The request is started as the app starts it: [AuthRepository.startAuthorization],
+ * then [AuthRepository.launchAuthorization] with a browser that takes it and
+ * does nothing.
  */
 @RunWith(AndroidJUnit4::class)
 class AuthRedirectInstrumentedTest {
@@ -190,11 +191,9 @@ class AuthRedirectInstrumentedTest {
         var sent: AuthorizationRequest? = null
         val failure =
             runCatching {
-                runBlocking {
-                    authRepository.beginLogin { request ->
-                        sent = request
-                        throw ActivityNotFoundException("no browser")
-                    }
+                authRepository.launchAuthorization(discovered()) { request ->
+                    sent = request
+                    throw ActivityNotFoundException("no browser")
                 }
             }.exceptionOrNull()
 
@@ -208,7 +207,7 @@ class AuthRedirectInstrumentedTest {
     fun aSignInWhoseBrowserOpenedIsRemembered() {
         var sent: AuthorizationRequest? = null
 
-        runBlocking { authRepository.beginLogin { request -> sent = request } }
+        authRepository.launchAuthorization(discovered()) { request -> sent = request }
 
         assertEquals(sent?.state, pendingAuthorization().current()?.state)
     }
@@ -246,6 +245,16 @@ class AuthRedirectInstrumentedTest {
         assertEquals(SignInRedirect.Refused, authRepository.receiveRedirect(redirectAnswering(started)))
     }
 
+    // A request no browser has been handed is not out (#679): one built for
+    // a sign-in nobody went on to launch answers nothing.
+    @Test
+    fun aRequestIsNotRememberedUntilItIsLaunched() {
+        val built = discovered()
+
+        assertNull(pendingAuthorization().current())
+        assertEquals(SignInRedirect.Refused, authRepository.receiveRedirect(redirectAnswering(built)))
+    }
+
     // What the app sends to the browser is what it remembers.
     @Test
     fun startingASignInRemembersItsRequest() {
@@ -261,7 +270,11 @@ class AuthRedirectInstrumentedTest {
         assertEquals("v-note-dev", remembered?.clientId)
     }
 
-    private fun startAuthorization(): AuthorizationRequest = runBlocking { authRepository.startAuthorization() }
+    // A sign-in out with the browser, as the app starts one.
+    private fun startAuthorization(): AuthorizationRequest = discovered().also { request -> authRepository.launchAuthorization(request) {} }
+
+    // The request discovery builds, not yet handed to any browser.
+    private fun discovered(): AuthorizationRequest = runBlocking { authRepository.startAuthorization() }
 
     private fun repository(): AuthRepository =
         AuthRepository(
