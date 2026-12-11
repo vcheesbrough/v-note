@@ -22,10 +22,16 @@ internal class LibraryLocal(
         kick()
     }
 
-    // The library channel is open: the server is reachable, so whatever
-    // was waiting out a backoff is tried now.
-    fun onOnline() {
+    // The library channel opened: the library is live again (#688).
+    fun onChannelOpen() {
         status?.reportReachable(libraryChannelOpen = true)
+    }
+
+    // The library channel opened and its list was fetched: the server is
+    // reachable, so whatever was waiting out a backoff is tried now. Leaves
+    // the channel's own problem alone, since it may have failed again since.
+    fun onOnline() {
+        status?.reportReachable()
         retryNow()
     }
 

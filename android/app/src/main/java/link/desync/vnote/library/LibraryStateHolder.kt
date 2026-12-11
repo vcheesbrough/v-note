@@ -346,7 +346,13 @@ internal class LibraryStateHolder(
                     override fun onOpen() {
                         opened.set(true)
                         reconnectScope.launch {
-                            if (generation == connectionGeneration) realtimeDown = false
+                            if (generation == connectionGeneration) {
+                                realtimeDown = false
+                                // Cleared as it opens, not once the list below
+                                // lands: the channel may fail during that fetch,
+                                // and its failure must then stand (#688).
+                                local.onChannelOpen()
+                            }
                             // Any success starts the backoff over.
                             reconnectBackoff.reset()
                             loadSnapshot(generation)

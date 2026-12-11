@@ -2,6 +2,7 @@ package link.desync.vnote
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,6 +38,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -44,6 +46,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -69,6 +72,12 @@ class LibraryChannelProblemInstrumentedTest {
     // The newest library channel's listener, driven by hand.
     private var listener: LibraryEventListener? = null
 
+    // When set, every list waits for it: a list in flight.
+    @Volatile private var listGate: CompletableDeferred<Unit>? = null
+
+    // Each time the library told the sync engine the server is back.
+    private val retries = AtomicInteger()
+
     @Before
     fun setUp() {
         server.start(InetAddress.getByName("127.0.0.1"), 0)
@@ -82,7 +91,10 @@ class LibraryChannelProblemInstrumentedTest {
         // REST answers at once; the page channel is the mock server's.
         apiClient =
             object : ApiClient by OkHttpApiClient(server.url("/").toString().removeSuffix("/"), tokenStore, provider) {
-                override suspend fun listPages(): Result<List<PageSummary>> = Result.success(listOf(page(PAGE_ID)))
+                override suspend fun listPages(): Result<List<PageSummary>> {
+                    listGate?.await()
+                    return Result.success(listOf(page(PAGE_ID)))
+                }
 
                 override suspend fun createPage(
                     title: String?,
@@ -186,15 +198,95 @@ class LibraryChannelProblemInstrumentedTest {
         assertEquals(SyncIndicator.Synced, onMain { status.indicator })
     }
 
+    /**
+     * A channel that opens and fails again while the list it opened with is
+     * in flight (a proxy that accepts the upgrade and drops it): that list
+     * landing does not clear the failure that came after the open.
+     */
+    @Test
+    fun aChannelThatFailsWhileItsListIsInFlightKeepsItsProblem() {
+        startedHolder()
+        val gate = CompletableDeferred<Unit>()
+        listGate = gate
+        onMain { checkNotNull(listener).onOpen() }
+        onMain { checkNotNull(listener).onError("Realtime disconnected") }
+        val channelProblem = checkNotNull(onMain { status.libraryChannelProblem })
+
+        listGate = null
+        onMain { gate.complete(Unit) }
+
+        assertTrue("the list landed and the server is reported back", awaitUntil { retries.get() == 1 })
+        assertSame("the failure after the open stands", channelProblem, onMain { status.libraryChannelProblem })
+        assertEquals(SyncIndicator.Offline, onMain { status.indicator })
+    }
+
+    /**
+     * Back to the library while the channel is down (#638): the refetch
+     * clears what a REST call or a push reported, and only that.
+     */
+    @Test
+    fun aRefetchWhileTheChannelIsDownClearsOnlyWhatOthersReported() {
+        val holder = startedHolderWithTheChannelDown()
+        val channelProblem = checkNotNull(onMain { status.libraryChannelProblem })
+        onMain { status.reportFailure("127.0.0.1", ErrorClass.OFFLINE, null) }
+        assertNotSame("the newer report is shown", channelProblem, onMain { status.problem })
+
+        onMain {
+            holder.openPage(page(PAGE_ID))
+            holder.closePage()
+        }
+
+        assertTrue("the refetch cleared its report", awaitUntil { onMain { status.problem } === channelProblem })
+        assertEquals(SyncIndicator.Offline, onMain { status.indicator })
+    }
+
+    /**
+     * A channel refused before it ever opens (#635) takes a list of its own
+     * before it waits to reconnect: that list clears what others reported,
+     * not the channel's problem.
+     */
+    @Test
+    fun aChannelThatNeverOpensKeepsItsProblemAfterItsFallbackList() {
+        startedHolder()
+        val gate = CompletableDeferred<Unit>()
+        listGate = gate
+        onMain { checkNotNull(listener).onError("Realtime connection failed: HTTP 503") }
+        val channelProblem = checkNotNull(onMain { status.libraryChannelProblem })
+        onMain { status.reportFailure("127.0.0.1", ErrorClass.OFFLINE, null) }
+        assertNotSame("the newer report is shown", channelProblem, onMain { status.problem })
+
+        listGate = null
+        onMain { gate.complete(Unit) }
+
+        assertTrue("the fallback list cleared its report", awaitUntil { onMain { status.problem } === channelProblem })
+        assertEquals(SyncIndicator.Offline, onMain { status.indicator })
+    }
+
     // The library with a sync status, its channel opened once and then failed.
     private fun startedHolderWithTheChannelDown(): LibraryStateHolder {
+        val holder = startedHolder()
+        onMain { checkNotNull(listener).onOpen() }
+        onMain { checkNotNull(listener).onError("Realtime disconnected") }
+        assertNotNull("the channel's failure is reported", onMain { status.libraryChannelProblem })
+        assertEquals(SyncIndicator.Offline, onMain { status.indicator })
+        return holder
+    }
+
+    // The library with a sync status, its channel asked for and not answered.
+    private fun startedHolder(): LibraryStateHolder {
         lateinit var holder: LibraryStateHolder
         onMain {
             status = SyncStatus(store)
             holder =
                 LibraryStateHolder(
                     apiClient = apiClient,
-                    local = LibraryLocal(store = store, status = status, serverHost = "127.0.0.1"),
+                    local =
+                        LibraryLocal(
+                            store = store,
+                            status = status,
+                            serverHost = "127.0.0.1",
+                            retryNow = { retries.incrementAndGet() },
+                        ),
                     reconnectScope = scope,
                     isSignedIn = { true },
                     runOnUiThread = { block -> block() },
@@ -203,10 +295,6 @@ class LibraryChannelProblemInstrumentedTest {
                 )
             holder.start()
         }
-        onMain { checkNotNull(listener).onOpen() }
-        onMain { checkNotNull(listener).onError("Realtime disconnected") }
-        assertNotNull("the channel's failure is reported", onMain { status.libraryChannelProblem })
-        assertEquals(SyncIndicator.Offline, onMain { status.indicator })
         return holder
     }
 
