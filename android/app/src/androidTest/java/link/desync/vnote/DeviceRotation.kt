@@ -25,9 +25,30 @@ import org.junit.rules.ExternalResource
 internal class DeviceRotation : ExternalResource() {
     private val uiAutomation: UiAutomation get() = InstrumentationRegistry.getInstrumentation().uiAutomation
 
-    override fun before() = turn(landscape = false)
+    // Window and transition animations off while the rule holds (#395). The
+    // app's window is still animating when [windowsTurning] goes false, and
+    // the system maps an injected touch through the window's transform while
+    // it runs: on API 29, edge to edge, a sweep injected straight after a
+    // turn landed scaled, over 100 px from where it was aimed, and on the CI
+    // emulator it erased the seed stroke below the one it was aimed at. How
+    // a turn is animated is not what these tests are about.
+    private val savedScales = mutableMapOf<String, String>()
 
-    override fun after() = turn(landscape = false)
+    override fun before() {
+        for (scale in ANIMATION_SCALES) {
+            savedScales[scale] = shell("settings get global $scale").trim()
+            shell("settings put global $scale 0")
+        }
+        turn(landscape = false)
+    }
+
+    override fun after() {
+        turn(landscape = false)
+        for ((scale, value) in savedScales) {
+            if (value == "null" || value.isEmpty()) shell("settings delete global $scale") else shell("settings put global $scale $value")
+        }
+        savedScales.clear()
+    }
 
     fun turn(landscape: Boolean) {
         uiAutomation.setRotation(if (landscape) UiAutomation.ROTATION_FREEZE_90 else UiAutomation.ROTATION_FREEZE_0)
@@ -39,13 +60,16 @@ internal class DeviceRotation : ExternalResource() {
     // waits for this to be false before it touches the screen.
     fun windowsTurning(): Boolean = windowManagerState().contains(TURNING)
 
-    private fun windowManagerState(): String =
-        ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("dumpsys window")).use {
+    private fun windowManagerState(): String = shell("dumpsys window")
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(command)).use {
             it.readBytes().decodeToString()
         }
 
     private companion object {
         // Each window's state in `dumpsys window`, while it is being turned.
         const val TURNING = "mOrientationChanging=true"
+        val ANIMATION_SCALES = listOf("window_animation_scale", "transition_animation_scale")
     }
 }
