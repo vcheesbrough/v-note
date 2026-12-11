@@ -55,6 +55,20 @@ RUN --mount=type=cache,id=v-note-cargo-home,target=/cargo-home \
     cargo fmt --all --check
 
 FROM toolchain AS test
+# Coverage tooling (#338), before `COPY . .` so both layers survive source changes.
+# cargo-llvm-cov drives rustc's own source-based instrumentation and needs the
+# toolchain's llvm-profdata / llvm-cov (the `llvm-tools` component). It is a
+# prebuilt release binary held to a checksum, not a `cargo install`, which would
+# compile it from whatever its dependencies resolve to on the day.
+ARG CARGO_LLVM_COV_VERSION=0.9.4
+ARG CARGO_LLVM_COV_SHA256=d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482
+RUN set -eu; \
+    rustup component add llvm-tools; \
+    curl -fsSL -o /tmp/cargo-llvm-cov.tar.gz \
+      "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v${CARGO_LLVM_COV_VERSION}/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz"; \
+    echo "${CARGO_LLVM_COV_SHA256}  /tmp/cargo-llvm-cov.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/cargo-llvm-cov.tar.gz -C /usr/local/cargo/bin cargo-llvm-cov; \
+    rm /tmp/cargo-llvm-cov.tar.gz
 COPY . .
 # Postgres for the `postgres-tests` feature: `#[sqlx::test]` creates one migrated
 # database per test on the server this URL names. It is a sibling container that
@@ -65,8 +79,29 @@ ARG DATABASE_URL=
 # each resolve features on their own, so every crate they share was compiled once
 # per run. Selecting all three unifies features exactly as the clippy run above
 # does, and the shared dependencies build once.
+#
+# The tests run under `cargo llvm-cov` (#338): `cargo test` built with coverage
+# instrumentation, so one compile both gates the suite and measures it. A
+# failing test still fails the build, and no report is printed for it.
+#
+# One thing `cargo test` did is gone: doctests. cargo-llvm-cov runs them only
+# with `--doctests`, which needs a nightly toolchain. The workspace has no doc
+# examples today; the first one needs `cargo test --doc -p protocol -p server`
+# added below (a second, uninstrumented build of the libraries, which is why it
+# is not here already). scripts/test-coverage-wiring.sh allows exactly that form.
+#
+# The report is the per-file table in this step's log, ending in a TOTAL row;
+# there is no threshold, it is a measurement and never a gate. Files that hold
+# only tests (`tests.rs`, `*_tests.rs`) are excluded, so the figure is about the
+# code the tests exercise. cargo-llvm-cov's defaults already leave them out,
+# with the `tests/` directories; the regex states it here so the figure does
+# not move if a release changes those defaults.
+#
+# The target cache is its own id, not the `v-note-cargo-target-test` this stage
+# used before: instrumented artifacts live in a different directory, and the old
+# cache would have carried the uninstrumented ones along for ever.
 RUN --mount=type=cache,id=v-note-cargo-home,target=/cargo-home \
-    --mount=type=cache,id=v-note-cargo-target-test,target=/app/target \
+    --mount=type=cache,id=v-note-cargo-target-coverage,target=/app/target \
     --mount=type=secret,id=github_token \
     set -eu; \
     if [ -z "$DATABASE_URL" ]; then \
@@ -75,4 +110,6 @@ RUN --mount=type=cache,id=v-note-cargo-home,target=/cargo-home \
     export DATABASE_URL; \
     export CARGO_HOME=/cargo-home; \
     . /app/scripts/docker-git-credential.sh; \
-    cargo test -p protocol -p frontend -p server --features server/postgres-tests
+    cargo llvm-cov --no-report -p protocol -p frontend -p server --features server/postgres-tests; \
+    echo "coverage: Rust unit and integration tests (protocol, frontend, server)"; \
+    cargo llvm-cov report --summary-only --ignore-filename-regex '(^|/)(tests|[a-z0-9_]+_tests)\.rs$'
