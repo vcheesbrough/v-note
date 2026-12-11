@@ -638,7 +638,7 @@ The WebSocket channels carry all the ink traffic, so they get size and latency, 
 
 | Metric | Type | Labels | What it measures |
 | --- | --- | --- | --- |
-| `v_note_api_requests_total` | counter | `api_version` | every `/api` request by the version its path names: a served version (`v9`), `pre-handshake` (the unprefixed routes builds up to `0.102` call), or `unserved` (answered `426`). **Retire a version, or the pre-handshake address, only once its series has stayed flat** |
+| `v_note_api_requests_total` | counter | `api_version` | every `/api` request by the version its path names: a served version (`v9`), `pre-handshake` (the unprefixed routes builds up to `0.102` call), or `unserved` (answered `426`). The handshake and the OpenAPI documents (`/api/openapi.json`, `/api/openapi/<version>.json`, #165) are no version's operations and are not counted, so reading the contract never keeps a series alive. **Retire a version, or the pre-handshake address, only once its series has stayed flat** |
 | `v_note_handshake_client_versions_total` | counter | `api_version` | one increment per version a handshaking client says it speaks: a served name, `unserved` (anything this server does not serve, whatever the client typed), or `none` (no readable list). Shows whether clients already speak a newer version before an old one is deprecated |
 
 The `route` label on `v_note_http_*` and on spans carries **no version** (`/api/v9/pages` is `/api/pages`), so one panel covers every version; split by `api_version` on the counter above when you need to. No dashboard panel yet: with one version served there is nothing to compare, and the first deprecation is when the panel earns its place.

@@ -167,6 +167,14 @@ fn record_stream_end(channel: &'static str) {
     crate::observability::metrics().record_realtime_event(channel, "recv_error");
 }
 
+#[utoipa::path(
+    post,
+    path = "/realtime-ticket",
+    tag = "realtime",
+    summary = "Issue a realtime ticket",
+    description = "A short-lived, one-use ticket that authenticates one WebSocket upgrade as the caller, for clients that cannot send a bearer token on the upgrade itself.",
+    responses((status = 200, description = "The ticket.", body = RealtimeTicketResponse))
+)]
 pub async fn realtime_ticket(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -186,6 +194,21 @@ pub struct RealtimeQuery {
     ticket: Option<String>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/realtime",
+    tag = "realtime",
+    summary = "Open the library channel",
+    description = "A WebSocket upgrade, documented here only as the HTTP request that opens it. The frames it carries are the `library-event` JSON Schema's, not part of this document.",
+    params(("ticket" = Option<String>, Query, description = "A one-use ticket from `POST /realtime-ticket`: how a browser, which cannot set a header on a WebSocket, authenticates. Without it the request must carry a bearer token.")),
+    responses(
+        (status = 101, description = "Switching protocols: the library channel is open."),
+        (status = 400, description = "Not a well-formed WebSocket upgrade."),
+        (status = 401, description = "No ticket or bearer token, or one that is spent, expired or invalid."),
+        (status = 403, description = "The bearer token lacks the required scope."),
+    ),
+    security(("bearer" = []), ("realtime_ticket" = []))
+)]
 #[tracing::instrument(skip_all, fields(permessage_deflate))]
 pub async fn realtime_socket(
     State(state): State<AppState>,
@@ -366,6 +389,26 @@ where
 /// page before upgrading. Bidirectional: gap-fill/snapshot, plus coalesced
 /// stroke-batch, tombstone and paper commits from any session, fanned out to
 /// every session on the page (#630: there is no edit lease).
+#[utoipa::path(
+    get,
+    path = "/pages/{page_id}/realtime",
+    tag = "realtime",
+    summary = "Open a page's ink channel",
+    description = "A WebSocket upgrade, documented here only as the HTTP request that opens it. The frames it carries are the `page-client-message` and `page-server-message` JSON Schemas', not part of this document.",
+    params(
+        ("page_id" = String, Path, description = "The page's id: `page_` and 32 lowercase hex digits."),
+        ("ticket" = Option<String>, Query, description = "A one-use ticket from `POST /realtime-ticket`: how a browser, which cannot set a header on a WebSocket, authenticates. Without it the request must carry a bearer token."),
+    ),
+    responses(
+        (status = 101, description = "Switching protocols: the page channel is open."),
+        (status = 400, description = "Not a well-formed WebSocket upgrade."),
+        (status = 401, description = "No ticket or bearer token, or one that is spent, expired or invalid."),
+        (status = 403, description = "The bearer token lacks the required scope, or there is no such page for this caller: it does not exist or belongs to someone else."),
+        (status = 410, description = "The page was permanently deleted."),
+        (status = 500, description = "The ownership check failed."),
+    ),
+    security(("bearer" = []), ("realtime_ticket" = []))
+)]
 #[tracing::instrument(skip_all, fields(page_id = %page_id, permessage_deflate))]
 pub async fn page_socket(
     State(state): State<AppState>,

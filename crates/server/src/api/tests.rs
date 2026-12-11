@@ -16,16 +16,17 @@ use crate::AppState;
 /// A version that exists only here, registered beside the real ones: protocol
 /// 9's operations at another address, announcing itself as 9000 and as
 /// deprecated.
-const TEST_VERSION: Version = Version {
+pub(super) const TEST_VERSION: Version = Version {
     name: "v9000",
     deprecated_at: Some("2031-01-01T00:00:00Z"),
     shim: |state| v9::operations(state, Mount::new("/api/v9000", 9000)),
+    document: v9::VERSION.document,
 };
 
 /// Every operation of protocol 9, relative to a version's root. All of them
 /// answer something other than "no such route" to a caller with no
 /// credentials, which is all a routing test needs.
-const OPERATIONS: [(Method, &str); 15] = [
+pub(super) const OPERATIONS: [(Method, &str); 15] = [
     (Method::GET, "/meta"),
     (Method::GET, "/me"),
     (Method::GET, "/pages"),
@@ -499,7 +500,7 @@ async fn the_handshake_handler_needs_no_credentials_and_no_state_but_the_list() 
         .body(Body::empty())
         .expect("request should build");
 
-    let Json(response) = super::handshake(axum::extract::State(served), request).await;
+    let Json(response) = super::handshake::handshake(axum::extract::State(served), request).await;
 
     assert_eq!(names(&response), ["v9"]);
 }

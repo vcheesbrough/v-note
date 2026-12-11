@@ -1,0 +1,1003 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "v-note API v9",
+    "description": "The operations of protocol version `v9`, all under `/api/v9/`. A client uses them only after `POST /api/versions` (see `/api/openapi.json`) has listed `v9`; once the version is retired every route here answers `426` `version_not_served`.\n\nProtected operations take the OIDC access token either as a bearer token (the Android app) or in the session cookie the browser sign-in sets (the web app).\n\nThe two realtime routes are WebSocket upgrades and appear here only as the HTTP request that opens them. The frames they carry are specified by the JSON Schemas in the repository's `schemas/` directory, which with the fixtures in `contracts/fixtures/` remain the source of truth for every message's JSON.\n\nAn error response's body is a short `text/plain` message for a person reading a log. It is not part of the contract: clients act on the status alone.",
+    "version": "v9"
+  },
+  "paths": {
+    "/api/v9/bin": {
+      "get": {
+        "tags": [
+          "bin"
+        ],
+        "summary": "List the caller's binned pages",
+        "description": "Most recently binned first, each with its thumbnail and `binned_at`.",
+        "operationId": "list_bin",
+        "responses": {
+          "200": {
+            "description": "The bin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPagesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "The token lacks the scope this deployment requires."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "bin"
+        ],
+        "summary": "Empty the bin",
+        "description": "Permanently deletes the binned pages the body names, which are the ones the user was shown and confirmed. A page binned after that is not named, so it survives; a named page restored meanwhile is live, so it survives too.",
+        "operationId": "empty_bin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ids that were permanently deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageIds"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid JSON."
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "The token lacks the scope this deployment requires."
+          },
+          "415": {
+            "description": "The request is not `Content-Type: application/json`."
+          },
+          "422": {
+            "description": "The JSON does not have the request's shape."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v9/bin/{page_id}": {
+      "delete": {
+        "tags": [
+          "bin"
+        ],
+        "summary": "Permanently delete a binned page",
+        "description": "The only destructive operation, and only from the bin. Idempotent: a page already permanently deleted is a `204`.",
+        "operationId": "purge_page",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "description": "The page's id: `page_` and 32 lowercase hex digits.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page, its ink and everything derived from it are gone."
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists. Also the answer when the token lacks the scope this deployment requires."
+          },
+          "409": {
+            "description": "The page is live, not in the bin."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v9/me": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Who the caller is",
+        "description": "The identity in the caller's token. A `401` here is how a signed-out browser finds out it must sign in.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "The caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "The token lacks the scope this deployment requires."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v9/meta": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "summary": "What this server is",
+        "description": "The product's name, the release this server runs, and the number of the protocol version these routes belong to. Needs no credentials.",
+        "operationId": "meta",
+        "responses": {
+          "200": {
+            "description": "The server's identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v9/pages": {
+      "get": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "List the caller's pages",
+        "description": "The caller's live pages, most recently updated first. Binned pages are not in the library; the bin lists them.",
+        "operationId": "list_pages",
+        "responses": {
+          "200": {
+            "description": "The library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPagesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "The token lacks the scope this deployment requires."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Create a page",
+        "description": "The server picks the id unless the client minted one. A client that creates pages offline mints the id and may replay the create: a repeat by the same owner answers `200` with the page as it stands, so the replay is idempotent.",
+        "operationId": "create_page",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A replayed create: the caller already owns a page with this id. The page as it stands, binned or not, whatever the replayed title and paper say.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The page was created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid JSON, or the client-minted id is not `page_` and 32 lowercase hex digits."
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "The client-minted id belongs to another owner's page. Also the answer when the token lacks the scope this deployment requires."
+          },
+          "410": {
+            "description": "The client-minted id is a page the caller permanently deleted; an id is never reused."
+          },
+          "415": {
+            "description": "The request is not `Content-Type: application/json`."
+          },
+          "422": {
+            "description": "The JSON does not have the request's shape."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v9/pages/{page_id}": {
+      "get": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Read a page",
+        "description": "A binned page is still readable, with `binned_at` set.",
+        "operationId": "get_page",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "description": "The page's id: `page_` and 32 lowercase hex digits.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists. Also the answer when the token lacks the scope this deployment requires."
+          },
+          "410": {
+            "description": "The page was permanently deleted."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Move a page to the bin",
+        "description": "Nothing is destroyed: the page leaves the library with its ink intact and can be restored. Idempotent: binning a binned page changes and announces nothing.",
+        "operationId": "delete_page",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "description": "The page's id: `page_` and 32 lowercase hex digits.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The page is in the bin."
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists. Also the answer when the token lacks the scope this deployment requires."
+          },
+          "410": {
+            "description": "The page was permanently deleted."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v9/pages/{page_id}/realtime": {
+      "get": {
+        "tags": [
+          "realtime"
+        ],
+        "summary": "Open a page's ink channel",
+        "description": "A WebSocket upgrade, documented here only as the HTTP request that opens it. The frames it carries are the `page-client-message` and `page-server-message` JSON Schemas', not part of this document.",
+        "operationId": "page_socket",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "description": "The page's id: `page_` and 32 lowercase hex digits.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "description": "A one-use ticket from `POST /realtime-ticket`: how a browser, which cannot set a header on a WebSocket, authenticates. Without it the request must carry a bearer token.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching protocols: the page channel is open."
+          },
+          "400": {
+            "description": "Not a well-formed WebSocket upgrade."
+          },
+          "401": {
+            "description": "No ticket or bearer token, or one that is spent, expired or invalid."
+          },
+          "403": {
+            "description": "The bearer token lacks the required scope, or there is no such page for this caller: it does not exist or belongs to someone else."
+          },
+          "410": {
+            "description": "The page was permanently deleted."
+          },
+          "500": {
+            "description": "The ownership check failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "realtime_ticket": []
+          }
+        ]
+      }
+    },
+    "/api/v9/pages/{page_id}/restore": {
+      "post": {
+        "tags": [
+          "bin"
+        ],
+        "summary": "Restore a page from the bin",
+        "description": "Brings the page back with all its ink, at its old place in the library. Idempotent: restoring a live page returns it unchanged.",
+        "operationId": "restore_page",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "description": "The page's id: `page_` and 32 lowercase hex digits.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page, live again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists. Also the answer when the token lacks the scope this deployment requires."
+          },
+          "410": {
+            "description": "The page was permanently deleted."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v9/pages/{page_id}/thumbnails/{source_seq}": {
+      "get": {
+        "tags": [
+          "pages"
+        ],
+        "summary": "Fetch a page thumbnail",
+        "description": "One revision of a page's thumbnail, addressed by the `url` of a `ThumbnailMetadata` whose status is `available`. A revision never changes, so the response is cacheable forever.",
+        "operationId": "get_thumbnail",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "description": "The page's id: `page_` and 32 lowercase hex digits.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source_seq",
+            "in": "path",
+            "description": "The page sequence number the thumbnail was rendered from.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The thumbnail, as a PNG.",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "400": {
+            "description": "`source_seq` is not an unsigned integer."
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "No such page for this caller: it does not exist or belongs to someone else. One answer for both, so a stranger never learns a page exists. Also the answer when the token lacks the scope this deployment requires."
+          },
+          "410": {
+            "description": "This revision is no longer available: a newer one replaced it, or it is still being generated."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v9/realtime": {
+      "get": {
+        "tags": [
+          "realtime"
+        ],
+        "summary": "Open the library channel",
+        "description": "A WebSocket upgrade, documented here only as the HTTP request that opens it. The frames it carries are the `library-event` JSON Schema's, not part of this document.",
+        "operationId": "realtime_socket",
+        "parameters": [
+          {
+            "name": "ticket",
+            "in": "query",
+            "description": "A one-use ticket from `POST /realtime-ticket`: how a browser, which cannot set a header on a WebSocket, authenticates. Without it the request must carry a bearer token.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching protocols: the library channel is open."
+          },
+          "400": {
+            "description": "Not a well-formed WebSocket upgrade."
+          },
+          "401": {
+            "description": "No ticket or bearer token, or one that is spent, expired or invalid."
+          },
+          "403": {
+            "description": "The bearer token lacks the required scope."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "realtime_ticket": []
+          }
+        ]
+      }
+    },
+    "/api/v9/realtime-ticket": {
+      "post": {
+        "tags": [
+          "realtime"
+        ],
+        "summary": "Issue a realtime ticket",
+        "description": "A short-lived, one-use ticket that authenticates one WebSocket upgrade as the caller, for clients that cannot send a bearer token on the upgrade itself.",
+        "operationId": "realtime_ticket",
+        "responses": {
+          "200": {
+            "description": "The ticket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeTicketResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "The token lacks the scope this deployment requires."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v9/telemetry/config": {
+      "get": {
+        "tags": [
+          "telemetry"
+        ],
+        "summary": "Where a signed-in client sends its telemetry",
+        "description": "The OTLP ingest for this environment and the bearer token to send with. No configuration means no telemetry: a client treats `204`, like a failed fetch, as never initialising OTLP. The `200` is never cacheable (`Cache-Control: no-store`): its body carries a token.",
+        "operationId": "telemetry_config",
+        "responses": {
+          "200": {
+            "description": "Client telemetry is on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryConfigResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Client telemetry is off in this environment."
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "The token lacks the scope this deployment requires."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CreatePageRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A page id the client minted itself (#159): Android creates pages offline\nand replays the create when it reconnects, possibly more than once.\nAbsent ⇒ the server picks one (the SPA's path). Present, it must be a\n[`is_page_id`] id; a repeat by the same owner answers `200` with the\npage as it stands, so the replay is idempotent."
+          },
+          "paper": {
+            "$ref": "#/components/schemas/Paper",
+            "description": "Paper for the new page. Absent ⇒ `none`. Carrying it on create (rather\nthan a post-create `SetPaper`) is how a client's sticky default lands:\none round trip, no revision bump, page born with its paper."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ListPagesResponse": {
+        "type": "object",
+        "required": [
+          "pages"
+        ],
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageSummary"
+            }
+          }
+        }
+      },
+      "MeResponse": {
+        "type": "object",
+        "required": [
+          "sub"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sub": {
+            "type": "string"
+          }
+        }
+      },
+      "MetaResponse": {
+        "type": "object",
+        "required": [
+          "app_name",
+          "app_version",
+          "protocol_version"
+        ],
+        "properties": {
+          "app_name": {
+            "type": "string"
+          },
+          "app_version": {
+            "type": "string"
+          },
+          "protocol_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "PageIds": {
+        "type": "object",
+        "description": "`DELETE /api/bin` (#631), both ways. The request names the binned pages to\ndelete permanently — the ones the user was shown when they confirmed, so a\npage binned after that is not destroyed unseen. The response names the ones\nthat were: a named page restored meanwhile is not among them.",
+        "required": [
+          "page_ids"
+        ],
+        "properties": {
+          "page_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PageResponse": {
+        "type": "object",
+        "required": [
+          "page"
+        ],
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PageSummary"
+          }
+        }
+      },
+      "PageSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "updated_at",
+          "thumbnail"
+        ],
+        "properties": {
+          "binned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the page was moved to the bin (RFC 3339), or absent for a live\npage (#631, protocol 9). Only the bin listing and `page-binned` carry\nit: the library listing never holds a binned page."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/Paper",
+            "description": "The page's paper (rule lines). Always serialized, but defaulted on read\nso pre-v5 payloads still parse as blank pages."
+          },
+          "thumbnail": {
+            "$ref": "#/components/schemas/ThumbnailMetadata"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "Paper": {
+        "type": "string",
+        "description": "The per-page paper choice. Serialized as its kebab-case wire value; absent\nor legacy JSON defaults to [`Paper::None`].\n\nRe-exported from the crate root by **name** — never glob-export the\nvariants, or `Paper::None` shadows `Option::None` at call sites.",
+        "enum": [
+          "none",
+          "ruled-margin-narrow",
+          "ruled-margin-wide",
+          "ruled-narrow",
+          "ruled-wide",
+          "squared-small",
+          "squared-large"
+        ]
+      },
+      "RealtimeTicketResponse": {
+        "type": "object",
+        "required": [
+          "ticket",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "ticket": {
+            "type": "string"
+          }
+        }
+      },
+      "TelemetryConfigResponse": {
+        "type": "object",
+        "description": "`GET /api/telemetry/config` (#439): where a signed-in client sends its OTLP,\nand the credential to send it with. Only ever a `200` body — an environment\nwith client telemetry off answers `204` with no body, which a client treats\nexactly like a failed fetch: telemetry is never initialised.\n\nAdditive: no protocol bump. A client talking to a server that predates the\nroute gets a `404`, which is \"no configuration\" by the same rule.",
+        "required": [
+          "endpoint",
+          "access_token",
+          "expires_at"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "description": "The OIDC access token the request itself was authenticated with. The\ningest accepts only a bearer, so the SPA — whose session is an `HttpOnly`\ncookie — has no other way to hold one. Android ignores it: it already\nholds its own."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Bare origin of the OTLP ingest; the client appends `/v1/traces` and\n`/v1/logs`. Configured, never derived from the app's own origin."
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The token's `exp`, in Unix seconds, so a client can fetch a fresh one\nbefore it lapses rather than spending a batch on a certain `401`.",
+            "minimum": 0
+          }
+        }
+      },
+      "ThumbnailMetadata": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "empty"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "source_seq",
+              "status"
+            ],
+            "properties": {
+              "source_seq": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "generating"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "source_seq",
+              "url",
+              "status"
+            ],
+            "properties": {
+              "source_seq": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "available"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "source_seq",
+              "status"
+            ],
+            "properties": {
+              "source_seq": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "failed"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "The OIDC access token, carrying the scope this deployment requires."
+      },
+      "realtime_ticket": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "ticket",
+        "description": "A one-use ticket from `POST /realtime-ticket`, for a WebSocket upgrade that cannot carry a header."
+      },
+      "session_cookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "auth",
+        "description": "The same access token, in the `HttpOnly` cookie `/auth/callback` sets."
+      }
+    }
+  }
+}

@@ -25,6 +25,17 @@ use protocol::TelemetryConfigResponse;
 use crate::AppState;
 use crate::auth::{AccessToken, Claims};
 
+#[utoipa::path(
+    get,
+    path = "/telemetry/config",
+    tag = "telemetry",
+    summary = "Where a signed-in client sends its telemetry",
+    description = "The OTLP ingest for this environment and the bearer token to send with. No configuration means no telemetry: a client treats `204`, like a failed fetch, as never initialising OTLP. The `200` is never cacheable (`Cache-Control: no-store`): its body carries a token.",
+    responses(
+        (status = 200, description = "Client telemetry is on.", body = TelemetryConfigResponse),
+        (status = 204, description = "Client telemetry is off in this environment."),
+    )
+)]
 #[tracing::instrument(skip_all, fields(telemetry.enabled = tracing::field::Empty))]
 pub async fn telemetry_config(
     State(state): State<AppState>,

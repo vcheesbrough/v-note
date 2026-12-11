@@ -331,6 +331,20 @@ fn a_versioned_route_is_labelled_as_its_operation() {
     assert_eq!(normalized_route("/api/versions"), "/api/versions");
 }
 
+/// The OpenAPI documents (#165) are labelled as themselves, not as static
+/// files, and the document a caller names never becomes a label.
+#[test]
+fn the_openapi_documents_have_bounded_route_labels() {
+    assert_eq!(normalized_route("/api/openapi.json"), "/api/openapi.json");
+    for path in [
+        "/api/openapi/v9.json",
+        "/api/openapi/v123456789.json",
+        "/api/openapi/anything-a-caller-types",
+    ] {
+        assert_eq!(normalized_route(path), "/api/openapi/{document}", "{path}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // OTLP logs and trace correlation (#417)
 // ---------------------------------------------------------------------------

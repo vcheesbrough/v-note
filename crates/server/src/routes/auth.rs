@@ -78,6 +78,17 @@ fn login_scopes(required_scope: &str) -> String {
     format!("openid profile email {required_scope} {TELEMETRY_SCOPE}")
 }
 
+#[utoipa::path(
+    get,
+    path = "/login",
+    tag = "browser sign-in",
+    summary = "Start the browser sign-in",
+    description = "A browser navigation, not a JSON API: redirects to the identity provider's authorization endpoint (authorization code with PKCE) and sets the flow's short-lived cookies.",
+    responses(
+        (status = 303, description = "To the identity provider."),
+        (status = 500, description = "The identity provider's authorization URL is unusable."),
+    )
+)]
 #[tracing::instrument(skip_all)]
 pub async fn login(State(state): State<AppState>, jar: CookieJar) -> Response {
     let auth = &state.auth;
@@ -156,6 +167,25 @@ fn truncate_for_log(value: &str) -> Cow<'_, str> {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/callback",
+    tag = "browser sign-in",
+    summary = "Finish the browser sign-in",
+    description = "Where the identity provider sends the browser back. Exchanges the code, sets the `auth` session cookie and redirects to the app. Not a JSON API.",
+    params(
+        ("state" = String, Query, description = "The flow's state, as `/auth/login` sent it."),
+        ("code" = Option<String>, Query, description = "The authorization code."),
+        ("error" = Option<String>, Query, description = "Set by the identity provider when it refused the sign-in."),
+        ("error_description" = Option<String>, Query, description = "The identity provider's reason."),
+    ),
+    responses(
+        (status = 303, description = "Signed in: to `/`, with the session cookie set."),
+        (status = 400, description = "The flow is broken: a missing or mismatched state, PKCE verifier or code."),
+        (status = 403, description = "The identity provider refused the sign-in, or the token it issued failed validation."),
+        (status = 502, description = "The token exchange with the identity provider failed."),
+    )
+)]
 #[tracing::instrument(skip_all)]
 pub async fn callback(
     State(state): State<AppState>,
@@ -307,6 +337,14 @@ async fn exchange_code(
     })
 }
 
+#[utoipa::path(
+    get,
+    path = "/logout",
+    tag = "browser sign-in",
+    summary = "Sign the browser out",
+    description = "Clears the session cookie and redirects to the identity provider's end-session endpoint when one is configured, else to `/`. Not a JSON API.",
+    responses((status = 303, description = "Signed out."))
+)]
 #[tracing::instrument(skip_all)]
 pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> Response {
     let clear = Cookie::build((AUTH_COOKIE, ""))
@@ -331,11 +369,27 @@ pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> Response {
     (jar, Redirect::to(&target)).into_response()
 }
 
+#[utoipa::path(
+    get,
+    path = "/me",
+    tag = "session",
+    summary = "Who the caller is",
+    description = "The identity in the caller's token. A `401` here is how a signed-out browser finds out it must sign in.",
+    responses((status = 200, description = "The caller.", body = protocol::MeResponse))
+)]
 #[tracing::instrument(skip_all)]
 pub async fn me(Extension(claims): Extension<Claims>) -> Json<protocol::MeResponse> {
     Json(claims.to_me_response())
 }
 
+#[utoipa::path(
+    get,
+    path = "/mobile/callback",
+    tag = "browser sign-in",
+    summary = "Hand an Android sign-in back to the app",
+    description = "Where the identity provider sends the Android app's browser tab back. Answers a small HTML page that reopens the app with the same query string. Not a JSON API.",
+    responses((status = 200, description = "The hand-off page.", body = String, content_type = "text/html"))
+)]
 #[tracing::instrument(skip_all)]
 pub async fn mobile_callback(OriginalUri(uri): OriginalUri) -> Html<String> {
     let custom_scheme_url = match uri.query() {
@@ -368,6 +422,17 @@ pub async fn mobile_callback(OriginalUri(uri): OriginalUri) -> Html<String> {
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/.well-known/assetlinks.json",
+    tag = "platform",
+    summary = "Android Digital Asset Links",
+    description = "The statement that lets Android verify the app's link to this host. Its shape is Android's, not this API's.",
+    responses(
+        (status = 200, description = "The asset links statement.", content_type = "application/json"),
+        (status = 404, description = "Asset links are not configured in this environment."),
+    )
+)]
 #[tracing::instrument(skip_all)]
 pub async fn assetlinks(State(state): State<AppState>) -> Response {
     match state.assetlinks_json.as_deref() {

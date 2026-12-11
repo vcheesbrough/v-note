@@ -42,7 +42,7 @@ opentelemetry-otlp = { version = "0.32.0", features = ["grpc-tonic", "trace", "l
 opentelemetry-appender-tracing = "0.32.0"
 opentelemetry_sdk = "0.32.1"
 prometheus = "0.14.0"
-protocol = { path = "../protocol" }
+protocol = { path = "../protocol", features = ["openapi"] }
 rand = "0.10"
 tiny-skia = "0.12"
 # 0.13 renamed `rustls-tls` to `rustls` and put `.form()` (the OIDC token exchange)
@@ -69,12 +69,18 @@ tracing = "0.1"
 tracing-opentelemetry = "0.33.0"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = { version = "2", features = ["serde"] }
+# OpenAPI (#165): `#[utoipa::path]` on the handlers, and `utoipa-axum` so one
+# registration both routes a handler and documents it.
+utoipa = "6"
+utoipa-axum = "0.3"
 uuid = { version = "1", features = ["v4"] }
 yawc = { version = "0.4.2", features = ["axum"] }
 
 [dev-dependencies]
 axum-extra = { version = "0.12", features = ["cookie"] }
 flate2 = "1.1.10"
+# Holds the golden fixtures to the OpenAPI component schemas (tests/openapi.rs).
+jsonschema = { version = "0.56.0", default-features = false }
 # Same backend as [dependencies]: enabling a second one makes jsonwebtoken panic.
 jsonwebtoken = { version = "11", features = ["aws_lc_rs"] }
 # `testing` adds the in-memory span and log exporters the tests read back.

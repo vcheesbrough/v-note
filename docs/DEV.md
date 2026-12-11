@@ -29,7 +29,8 @@ just run-compose         # deploy/docker-compose.yml → https://localhost:8443
 just build-android       # host Gradle → devDebug APK
 just build-android-docker # Docker build (no local SDK)
 just android-run         # reverse + install + launch (server must be up)
-just contract-validation # cargo test -p protocol (fixture round-trip + schemas/ gate)
+just contract-validation # cargo test -p protocol (fixture round-trip + schemas/ gate) + the OpenAPI gate
+just openapi-update      # regenerate contracts/openapi/ after an intended contract change
 just e2e                 # Playwright via e2e/docker-compose.test.yml
 ```
 
@@ -42,6 +43,40 @@ cargo run -p server
 curl http://localhost:8080/health
 curl http://localhost:8080/api/v9/meta
 ```
+
+### OpenAPI contract
+
+The server publishes its HTTP contract as OpenAPI 3.1, with no credentials
+needed (#165). There is **one document per protocol version it serves**, and one
+for the routes outside every version:
+
+```bash
+curl http://localhost:8080/api/openapi.json       # handshake, /health, /auth/*, asset links
+curl -X POST http://localhost:8080/api/versions   # which versions are served
+curl http://localhost:8080/api/openapi/v9.json    # v9's operations, under /api/v9/
+```
+
+(`curl -k https://localhost:8443/…` against `just run-compose`.) A version this
+server does not serve answers `426` `version_not_served`, as its routes do.
+
+The same documents are checked in under [`contracts/openapi/`](../contracts/openapi/),
+so they can be read, diffed and fed to a generator without a running server.
+They are **generated, never edited**: each handler carries a `#[utoipa::path]`
+annotation and is registered once with `routes!`, which both routes it and
+documents it. `just contract-validation` (CI: `checks` → `rust-test`) fails when
+a checked-in document is not what the code generates, when a document is not
+well-formed, or when it disagrees with the router or the golden fixtures.
+
+After an **intended** change, run `just openapi-update` and commit the diff. A
+diff in a served version's document (`v9.json`) means that version's contract
+changed: check it against [PLAN.md](PLAN.md) → *Client–server version alignment*
+→ *Lifecycle of a version* before accepting it. Doc comments on the
+`crates/protocol` types are the schemas' descriptions, so editing one changes
+the document too.
+
+The JSON Schemas in `schemas/` and the fixtures in `contracts/fixtures/` remain
+the source of truth for message JSON, including every WebSocket frame, which
+OpenAPI does not model.
 
 Environment:
 

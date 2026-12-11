@@ -28,12 +28,13 @@ just run-spa
 just run-compose
 curl -k https://localhost:8443/health
 curl -k https://localhost:8443/api/v9/meta
+curl -k https://localhost:8443/api/openapi/v9.json   # the HTTP contract (docs/DEV.md → OpenAPI contract)
 
 # Android — Android Studio on Windows; see docs/DEV.md
 just run-server    # terminal 1
 just android-run   # terminal 2: adb reverse + install + launch dev APK
 
-# Contract fixtures
+# Contract fixtures + OpenAPI documents
 just contract-validation
 
 # E2e (build web image first; see .woodpecker/web.yml build-web for the build args)
@@ -49,6 +50,7 @@ just e2e
 | `frontend/` | Leptos/Trunk WASM SPA placeholder |
 | `android/` | Kotlin/Compose capture shell (`dev` / `devLocal` flavors) |
 | `schemas/`, `contracts/fixtures/` | JSON Schema + golden fixtures |
+| `contracts/openapi/` | Generated OpenAPI documents, one per protocol version (pinned; `just openapi-update`) |
 | `deploy/` | Compose (local + deployed Traefik overlay) |
 | `e2e/` | Playwright harness |
 | `.woodpecker/` | Push CI workflows (`checks` ∥ `web` ∥ `android` → `verify-tag-deploy`) + PR review |

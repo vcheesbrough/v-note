@@ -33,12 +33,14 @@ const MAX_VERSION_NAME_LEN: usize = 10;
 /// What a client sends: every version it can speak, most preferred first.
 /// The server keeps it for its usage records and for nothing else — the answer
 /// is the same whatever is listed.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct VersionsRequest {
     pub versions: Vec<String>,
 }
 
 /// One protocol version a server serves.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ServedVersion {
     pub version: String,
@@ -50,6 +52,7 @@ pub struct ServedVersion {
 }
 
 /// Every version the server serves, most preferred first.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct VersionsResponse {
     pub versions: Vec<ServedVersion>,
@@ -58,6 +61,7 @@ pub struct VersionsResponse {
 /// Body of the version-not-served error ([`VERSION_NOT_SERVED_STATUS`]): the
 /// request named a version this server does not serve — retired, or never
 /// served. The request was not executed.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct VersionNotServed {
     /// [`VERSION_NOT_SERVED_ERROR`].

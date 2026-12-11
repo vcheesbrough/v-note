@@ -17,6 +17,9 @@
 //! - [`version_gate`] answers every version-shaped route no shim owns.
 //!   Retiring a version is deleting its entry in [`served_versions`]: its
 //!   routes fall to the gate.
+//! - [`openapi`] serves one OpenAPI document per served version, and one for
+//!   what is outside every version. Like the handshake it is unversioned: it
+//!   describes the versions, it is not an operation of one.
 //!
 //! The handlers in `routes` and `realtime` are the adapter code every served
 //! version shares, and the `protocol` types they pass through are identical
@@ -26,6 +29,7 @@
 
 mod gate;
 mod handshake;
+pub(crate) mod openapi;
 pub(crate) mod v9;
 
 #[cfg(test)]
@@ -38,7 +42,7 @@ use protocol::{LibraryEvent, PageSummary, ThumbnailMetadata};
 use crate::AppState;
 
 pub(crate) use gate::version_gate;
-pub(crate) use handshake::handshake;
+pub(crate) use handshake::routes as handshake_routes;
 
 /// One protocol version this server serves.
 #[derive(Clone, Copy)]
@@ -50,6 +54,9 @@ pub(crate) struct Version {
     pub deprecated_at: Option<&'static str>,
     /// Builds the version's routes, relative to `/api/<name>`.
     pub shim: fn(&AppState) -> Router,
+    /// The version's OpenAPI document (#165), its paths relative to
+    /// `/api/<name>` like the routes they describe.
+    pub document: fn() -> utoipa::openapi::OpenApi,
 }
 
 /// Every version served, **most preferred first** — the order the handshake

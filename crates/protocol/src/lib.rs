@@ -27,11 +27,13 @@ pub const PROTOCOL_VERSION: u32 = 9;
 /// case-insensitive and the server builds its `HeaderName` from this literal.
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HealthResponse {
     pub status: String,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MetaResponse {
     pub app_name: String,
@@ -39,6 +41,7 @@ pub struct MetaResponse {
     pub protocol_version: u32,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MeResponse {
     pub sub: String,
@@ -53,6 +56,7 @@ pub struct MeResponse {
 ///
 /// Additive: no protocol bump. A client talking to a server that predates the
 /// route gets a `404`, which is "no configuration" by the same rule.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TelemetryConfigResponse {
     /// Bare origin of the OTLP ingest; the client appends `/v1/traces` and
@@ -68,6 +72,7 @@ pub struct TelemetryConfigResponse {
     pub expires_at: u64,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PageSummary {
     pub id: String,
@@ -86,6 +91,7 @@ pub struct PageSummary {
     pub binned_at: Option<String>,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum ThumbnailMetadata {
@@ -95,16 +101,19 @@ pub enum ThumbnailMetadata {
     Failed { source_seq: u64 },
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ListPagesResponse {
     pub pages: Vec<PageSummary>,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PageResponse {
     pub page: PageSummary,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CreatePageRequest {
     /// A page id the client minted itself (#159): Android creates pages offline
@@ -139,11 +148,13 @@ pub fn is_page_id(id: &str) -> bool {
 /// delete permanently — the ones the user was shown when they confirmed, so a
 /// page binned after that is not destroyed unseen. The response names the ones
 /// that were: a named page restored meanwhile is not among them.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PageIds {
     pub page_ids: Vec<String>,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RealtimeTicketResponse {
     pub ticket: String,
