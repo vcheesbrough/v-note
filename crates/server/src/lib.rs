@@ -16,7 +16,7 @@ use axum::http::header::CONTENT_SECURITY_POLICY;
 use axum::middleware;
 use axum::{Json, Router};
 use protocol::HealthResponse;
-use protocol::versioning::{API_ROOT, version_root};
+use protocol::versioning::version_root;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tower_http::services::{ServeDir, ServeFile};
@@ -275,11 +275,7 @@ fn router_serving(
     let mut router = Router::from(health_routes())
         .merge(Router::from(sign_in_routes()).with_state(state.clone()))
         .merge(Router::from(api::handshake_routes()).with_state(served.clone()))
-        .merge(Router::from(api::openapi::routes()).with_state(documents))
-        .nest(
-            API_ROOT,
-            api::v9::operations(&state, api::Mount::PRE_HANDSHAKE),
-        );
+        .merge(Router::from(api::openapi::routes()).with_state(documents));
     for version in served.iter() {
         router = router.nest(&version_root(version.name), (version.shim)(&state));
     }

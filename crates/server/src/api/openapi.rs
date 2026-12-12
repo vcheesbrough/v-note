@@ -60,8 +60,8 @@ const ERROR_BODIES: &str = "An error response's body is a short `text/plain` mes
      person reading a log. It is not part of the contract: clients act on the status alone.";
 
 /// Whether `path` is one of the document routes. They sit under `/api` without
-/// being an operation of any version, the pre-handshake one included, so the
-/// gate must not count a fetch of one as a pre-handshake client.
+/// being an operation of any version, so the gate must not refuse a fetch of
+/// one for naming no version.
 pub(crate) fn is_document_route(path: &str) -> bool {
     path == UNVERSIONED_PATH || path.starts_with(VERSION_DOCUMENTS_ROOT)
 }

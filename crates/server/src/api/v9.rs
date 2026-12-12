@@ -2,8 +2,7 @@
 //!
 //! Every operation's wire shape is the one `routes` and `realtime` already
 //! speak, so the shim is the route table and its [`Mount`] — there is nothing
-//! to translate yet. The table is also mounted at v9's pre-handshake address
-//! (`/api`, [`Mount::PRE_HANDSHAKE`]).
+//! to translate yet.
 //!
 //! Each operation is registered once, with `routes!`, which both routes the
 //! handler and documents it (#165): the route table and the version's OpenAPI
@@ -30,8 +29,11 @@ pub(crate) const VERSION: Version = Version {
     document,
 };
 
+/// Where v9's operations answer, and what they say about themselves there.
+pub(crate) const MOUNT: Mount = Mount::new("/api/v9", protocol::PROTOCOL_VERSION);
+
 fn shim(state: &AppState) -> Router {
-    operations(state, Mount::new("/api/v9", protocol::PROTOCOL_VERSION))
+    operations(state, MOUNT)
 }
 
 /// Protocol 9's operations, relative to wherever `mount` says they answer.

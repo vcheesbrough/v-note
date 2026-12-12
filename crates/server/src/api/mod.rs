@@ -7,6 +7,8 @@
 //! /api/v9/… ─── v9 shim ────────► routes::*, realtime::*   (shared)
 //!
 //! /api/v<N>/… not served ───────► 426 version_not_served   (gate)
+//!
+//! /api/… naming no version ──────► 404                      (gate)
 //! ```
 //!
 //! - [`handshake`] is unversioned and outside every shim: it reports
@@ -16,7 +18,9 @@
 //!   that the handlers behind it do not is carried by its [`Mount`].
 //! - [`version_gate`] answers every version-shaped route no shim owns.
 //!   Retiring a version is deleting its entry in [`served_versions`]: its
-//!   routes fall to the gate.
+//!   routes fall to the gate. The gate answers `404` to an operation path
+//!   that names no version (`/api/pages`): a client that does not handshake
+//!   is not supported.
 //! - [`openapi`] serves one OpenAPI document per served version, and one for
 //!   what is outside every version. Like the handshake it is unversioned: it
 //!   describes the versions, it is not an operation of one.
@@ -113,15 +117,6 @@ pub(crate) struct Mount {
 }
 
 impl Mount {
-    /// The routes as they were before versions had their own: `/api/pages`.
-    /// Builds that predate the handshake (0.102 and earlier) know no other
-    /// address, so v9 answers here too until none of them is left —
-    /// `docs/PLAN.md` → Client–server version alignment.
-    pub(crate) const PRE_HANDSHAKE: Self = Self {
-        root: protocol::versioning::API_ROOT,
-        protocol_version: protocol::PROTOCOL_VERSION,
-    };
-
     pub(crate) const fn new(root: &'static str, protocol_version: u32) -> Self {
         Self {
             root,
