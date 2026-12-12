@@ -14,7 +14,6 @@ use tokio::sync::Semaphore;
 use tracing::Instrument as _;
 
 use crate::AppState;
-use crate::api::Mount;
 use crate::observability::{db_query_span, metered};
 
 const WIDTH: u32 = 240;
@@ -172,7 +171,7 @@ pub fn enqueue(state: AppState, page_id: String, owner_id: String, source_seq: u
                     .record_thumbnail_generation("success", started.elapsed().as_secs_f64());
                 ThumbnailMetadata::Available {
                     source_seq,
-                    url: thumbnail_url(&page_id, source_seq),
+                    url: UNADDRESSED_THUMBNAIL_URL.to_string(),
                 }
             }
             Err(error) => {
@@ -199,14 +198,12 @@ pub fn enqueue(state: AppState, page_id: String, owner_id: String, source_seq: u
     }.instrument(span));
 }
 
-/// A thumbnail's URL as it is stored in a [`ThumbnailMetadata`] before any
-/// route has sent it: nothing here knows which version's routes will. Every
-/// response and library socket re-addresses it to its own ([`Mount::page`]),
-/// so this form reaches a client only at the pre-handshake address, which is
-/// what it names.
-pub fn thumbnail_url(page_id: &str, source_seq: u64) -> String {
-    Mount::PRE_HANDSHAKE.thumbnail_url(page_id, source_seq)
-}
+/// A thumbnail's URL as it is held in a [`ThumbnailMetadata`] before any route
+/// has sent it: nothing here knows which version's routes will, so it names
+/// none. Every response and library socket addresses it to its own routes
+/// ([`crate::api::Mount::page`]); a client handed this empty URL would mean a
+/// send path that skipped its mount.
+pub(crate) const UNADDRESSED_THUMBNAIL_URL: &str = "";
 
 /// Process-wide bound on concurrent rasterizations, sized to the machine but
 /// capped: past a handful of renders the work is CPU-bound anyway, and the

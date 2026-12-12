@@ -58,26 +58,26 @@ test.describe('version handshake', () => {
     expect((await request.get('/api/v9/no-such-operation')).status()).toBe(404);
   });
 
-  // Builds from before the handshake (the Android app up to 0.102) call the
-  // API with no version in the path. That address keeps serving protocol 9
-  // until no such build is left.
-  test('the pre-handshake address still serves protocol 9', async ({ request }) => {
-    const versioned = await (await request.get('/api/v9/meta')).json();
-    const unversioned = await request.get('/api/meta');
-    expect(unversioned.status()).toBe(200);
-    expect(await unversioned.json()).toEqual(versioned);
-    expect(versioned.protocol_version).toBe(9);
-
-    const created = await request.post('/api/pages', { data: { title: `pre-handshake-${Date.now()}` } });
-    expect(created.status()).toBe(201);
-    const pageId = (await created.json()).page.id;
-    try {
-      // The same page, whichever address asks.
-      expect((await (await request.get(`/api/v9/pages/${pageId}`)).json()).page.id).toBe(pageId);
-      expect((await (await request.get(`/api/pages/${pageId}`)).json()).page.id).toBe(pageId);
-    } finally {
-      await request.delete(`/api/v9/pages/${pageId}`);
-      await request.delete(`/api/v9/bin/${pageId}`);
+  // Builds from before the handshake (the Android app up to 0.102) called the
+  // API with no version in the path. They are unsupported (#690): that
+  // address is no route at all — a 404, not the 426 that would tell them to
+  // negotiate — while what a client reads before it has a version still
+  // answers under `/api`.
+  test('an operation path that names no version is not served', async ({ request }) => {
+    for (const [method, path] of [
+      ['GET', '/api/meta'],
+      ['GET', '/api/pages'],
+      ['POST', '/api/pages'],
+      ['GET', '/api/bin'],
+      ['POST', '/api/realtime-ticket'],
+    ] as const) {
+      const res = await request.fetch(path, { method, data: method === 'POST' ? {} : undefined });
+      expect(res.status(), `${method} ${path}`).toBe(404);
+    }
+    expect((await request.get('/api/v9/meta')).status()).toBe(200);
+    expect((await request.post(HANDSHAKE, { data: { versions: ['v9'] } })).status()).toBe(200);
+    for (const path of ['/api/openapi.json', '/api/openapi/v9.json']) {
+      expect((await request.get(path)).status(), path).toBe(200);
     }
   });
 });

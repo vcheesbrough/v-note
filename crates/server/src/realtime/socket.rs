@@ -840,8 +840,8 @@ mod tests {
         let hub = Arc::clone(&state.realtime);
         let at_answer: Arc<Mutex<Option<usize>>> = Arc::default();
         let app = axum::Router::new()
-            .route("/api/realtime", axum::routing::get(realtime_socket))
-            .layer(Extension(Mount::PRE_HANDSHAKE))
+            .route("/api/v9/realtime", axum::routing::get(realtime_socket))
+            .layer(Extension(crate::api::v9::MOUNT))
             .with_state(state)
             .layer(axum::middleware::map_response({
                 let hub = Arc::clone(&hub);
@@ -870,7 +870,7 @@ mod tests {
             .await
             .expect("connects");
         let socket = yawc::WebSocket::handshake(
-            format!("ws://{address}/api/realtime?ticket={ticket}")
+            format!("ws://{address}/api/v9/realtime?ticket={ticket}")
                 .parse()
                 .expect("url"),
             stream,
@@ -950,7 +950,7 @@ mod tests {
         let mut sink: Vec<Frame> = Vec::new();
         let outcome = forward_library_fanout(
             receiver.recv().await,
-            Mount::PRE_HANDSHAKE,
+            crate::api::v9::MOUNT,
             &mut sink,
             "owner_1",
         )
@@ -978,22 +978,22 @@ mod tests {
     async fn a_library_event_is_addressed_to_the_routes_its_socket_was_opened_on() {
         let hub = RealtimeHub::default();
         let mut on_v9 = hub.subscribe_library("owner_1");
-        let mut pre_handshake = hub.subscribe_library("owner_1");
+        let mut on_v9000 = hub.subscribe_library("owner_1");
         hub.publish_library_event(
             "owner_1",
             LibraryEvent::PageThumbnailUpdated {
                 page_id: "page_1".to_string(),
                 thumbnail: protocol::ThumbnailMetadata::Available {
                     source_seq: 3,
-                    url: crate::thumbnails::thumbnail_url("page_1", 3),
+                    url: crate::thumbnails::UNADDRESSED_THUMBNAIL_URL.to_string(),
                 },
             },
         );
 
         let mut sent = Vec::new();
         for (receiver, mount) in [
-            (&mut on_v9, Mount::new("/api/v9", 9)),
-            (&mut pre_handshake, Mount::PRE_HANDSHAKE),
+            (&mut on_v9, crate::api::v9::MOUNT),
+            (&mut on_v9000, Mount::new("/api/v9000", 9000)),
         ] {
             let mut sink: Vec<Frame> = Vec::new();
             forward_library_fanout(receiver.recv().await, mount, &mut sink, "owner_1")
@@ -1011,7 +1011,7 @@ mod tests {
             sent,
             [
                 Some("/api/v9/pages/page_1/thumbnails/3".to_string()),
-                Some("/api/pages/page_1/thumbnails/3".to_string()),
+                Some("/api/v9000/pages/page_1/thumbnails/3".to_string()),
             ]
         );
     }

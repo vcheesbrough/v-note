@@ -171,7 +171,7 @@ async fn a_thumbnail_is_served_immutable_while_available_and_gone_otherwise(pool
 
 /// A thumbnail URL is one of the routes of the version that handed it out
 /// (#404): a client follows it as given, and must stay on the version it
-/// negotiated. The pre-handshake address keeps handing out its own.
+/// negotiated.
 #[sqlx::test(migrations = "./migrations")]
 async fn a_thumbnail_url_leads_back_to_the_version_that_reported_it(pool: PgPool) {
     let id = create_page(&pool, None, Paper::None).await.page.id;
@@ -184,36 +184,34 @@ async fn a_thumbnail_url_leads_back_to_the_version_that_reported_it(pool: PgPool
     .await
     .expect("thumbnail row should insert");
 
-    for root in ["/api/v9", "/api"] {
-        let expected = ThumbnailMetadata::Available {
-            source_seq: 1,
-            url: format!("{root}/pages/{id}/thumbnails/1"),
-        };
+    let root = "/api/v9";
+    let expected = ThumbnailMetadata::Available {
+        source_seq: 1,
+        url: format!("{root}/pages/{id}/thumbnails/1"),
+    };
 
-        let (status, _, body) =
-            send(&pool, OWNER, Method::GET, &format!("{root}/pages"), None).await;
-        assert_eq!(status, StatusCode::OK);
-        let listed: ListPagesResponse = serde_json::from_slice(&body).expect("a page list");
-        assert_eq!(listed.pages[0].thumbnail, expected, "listed under {root}");
+    let (status, _, body) = send(&pool, OWNER, Method::GET, &format!("{root}/pages"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let listed: ListPagesResponse = serde_json::from_slice(&body).expect("a page list");
+    assert_eq!(listed.pages[0].thumbnail, expected, "listed under {root}");
 
-        let (_, _, body) = send(
-            &pool,
-            OWNER,
-            Method::GET,
-            &format!("{root}/pages/{id}"),
-            None,
-        )
-        .await;
-        let read: PageResponse = serde_json::from_slice(&body).expect("a page response");
-        assert_eq!(read.page.thumbnail, expected, "read under {root}");
+    let (_, _, body) = send(
+        &pool,
+        OWNER,
+        Method::GET,
+        &format!("{root}/pages/{id}"),
+        None,
+    )
+    .await;
+    let read: PageResponse = serde_json::from_slice(&body).expect("a page response");
+    assert_eq!(read.page.thumbnail, expected, "read under {root}");
 
-        let ThumbnailMetadata::Available { url, .. } = read.page.thumbnail else {
-            unreachable!("asserted above");
-        };
-        let (status, _, body) = send(&pool, OWNER, Method::GET, &url, None).await;
-        assert_eq!(status, StatusCode::OK, "{url}");
-        assert_eq!(body, b"png-bytes");
-    }
+    let ThumbnailMetadata::Available { url, .. } = read.page.thumbnail else {
+        unreachable!("asserted above");
+    };
+    let (status, _, body) = send(&pool, OWNER, Method::GET, &url, None).await;
+    assert_eq!(status, StatusCode::OK, "{url}");
+    assert_eq!(body, b"png-bytes");
 
     // The bin and a restore answer with pages too.
     let (status, _, _) = send(

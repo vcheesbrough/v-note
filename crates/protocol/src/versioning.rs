@@ -107,8 +107,8 @@ pub fn version_root(version: &str) -> String {
 }
 
 /// The version a request path names — `v9` for `/api/v9/pages` — or `None` for
-/// a path that is not version-shaped: the handshake, a pre-handshake route
-/// such as `/api/pages`, or anything outside `/api`.
+/// a path that is not version-shaped: the handshake, an unversioned path such
+/// as `/api/pages`, or anything outside `/api`.
 pub fn route_version(path: &str) -> Option<&str> {
     let segment = path
         .strip_prefix(API_ROOT)?

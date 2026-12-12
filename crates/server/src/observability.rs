@@ -76,8 +76,8 @@ pub struct Metrics {
     http: HttpMetrics,
     auth_failures_total: IntCounterVec,
     /// `/api` requests by the version their route named (#404): a served
-    /// version's name, `pre-handshake` for the unprefixed routes, `unserved`
-    /// for any other version. Says when a version has no callers left.
+    /// version's name, or `unserved` for any other version. A path naming no
+    /// version is not counted. Says when a version has no callers left.
     api_requests_total: IntCounterVec,
     /// Versions clients listed in the handshake (#404), in the same buckets
     /// plus `none` for a handshake that listed nothing usable.
