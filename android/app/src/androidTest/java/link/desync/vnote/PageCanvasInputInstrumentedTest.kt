@@ -26,6 +26,7 @@ import link.desync.vnote.api.ApiClient
 import link.desync.vnote.api.OkHttpApiClient
 import link.desync.vnote.auth.TokenStore
 import link.desync.vnote.ink.DrawingToolPreferences
+import link.desync.vnote.ink.PEN_HANDOFF_MILLIS
 import link.desync.vnote.model.SOLID_ROUND_PRESSURE_STYLE_VERSION
 import link.desync.vnote.model.SolidRoundParameters
 import link.desync.vnote.model.StrokeStyle
@@ -223,6 +224,75 @@ class PageCanvasInputInstrumentedTest {
         )
         composeRule.onNodeWithTag("drawing-tool").assertIsSelected()
         composeRule.onNodeWithTag("eraser-tool").assertIsNotSelected()
+    }
+
+    /**
+     * #691: erase with the side button held, lift, take the pen out of range
+     * and let go of the button there, where the canvas cannot see it. A finger
+     * dragging the page afterwards pans it: it does not carry on erasing as
+     * the pen did. Sent through the window manager, as the pen's and the
+     * finger's events reach the canvas on a device.
+     */
+    @Test
+    fun aFingerAfterTheSideButtonIsLetGoOutOfRangePansInsteadOfErasing() {
+        openEditor()
+        composeRule.onNodeWithTag("drawing-tool").assertIsSelected()
+        composeRule.waitForIdle()
+
+        val penDown = android.os.SystemClock.uptimeMillis()
+
+        fun pen(
+            action: Int,
+            y: Float,
+        ) = injectThroughWindowManager(
+            action,
+            canvasToScreen(300f, y),
+            MotionEvent.TOOL_TYPE_STYLUS,
+            InputDevice.SOURCE_STYLUS,
+            penDown,
+            buttonState = SPEN_BUTTON_STATE,
+        )
+        pen(MotionEvent.ACTION_HOVER_ENTER, FIRST_STROKE_Y - 40f)
+        pen(MotionEvent.ACTION_HOVER_MOVE, FIRST_STROKE_Y - 20f)
+        pen(MotionEvent.ACTION_DOWN, FIRST_STROKE_Y)
+        assertTombstoneBeforeLift("seed-first")
+        pen(MotionEvent.ACTION_UP, FIRST_STROKE_Y)
+        pen(MotionEvent.ACTION_HOVER_ENTER, FIRST_STROKE_Y - 20f)
+        pen(MotionEvent.ACTION_HOVER_MOVE, FIRST_STROKE_Y - 40f)
+        pen(MotionEvent.ACTION_HOVER_EXIT, FIRST_STROKE_Y - 40f)
+        // The button is let go out of range: no event says so. Then the hand
+        // moves to the page, which takes longer than a pen takes to land.
+        android.os.SystemClock.sleep(PEN_HANDOFF_MILLIS + 200L)
+
+        val fingerDown = android.os.SystemClock.uptimeMillis()
+
+        fun finger(
+            action: Int,
+            y: Float,
+        ) = injectThroughWindowManager(
+            action,
+            canvasToScreen(300f, y),
+            MotionEvent.TOOL_TYPE_FINGER,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            fingerDown,
+        )
+        finger(MotionEvent.ACTION_DOWN, SECOND_STROKE_Y - 50f)
+        for (step in 1..10) {
+            finger(MotionEvent.ACTION_MOVE, SECOND_STROKE_Y - 50f + step * 10f)
+        }
+        finger(MotionEvent.ACTION_UP, SECOND_STROKE_Y + 50f)
+
+        assertNull("the finger does not erase", awaitMutation("commit-tombstones", 500))
+        val panned =
+            composeRule.awaitInkPixels {
+                !hasInkAt(it, SEED_ASSERTION_X, SECOND_STROKE_Y.toInt()) &&
+                    (SECOND_STROKE_Y.toInt() + 20 until it.height).any { y -> hasInkAt(it, SEED_ASSERTION_X, y) }
+            }
+        assertTrue(
+            "the finger moved the page: the second stroke is drawn lower down",
+            (SECOND_STROKE_Y.toInt() + 20 until panned.height).any { y -> hasInkAt(panned, SEED_ASSERTION_X, y) },
+        )
+        composeRule.onNodeWithTag("drawing-tool").assertIsSelected()
     }
 
     @Test
@@ -704,6 +774,7 @@ class PageCanvasInputInstrumentedTest {
         toolType: Int,
         source: Int,
         downTime: Long,
+        buttonState: Int = 0,
     ) {
         val event =
             MotionEvent.obtain(
@@ -726,7 +797,7 @@ class PageCanvasInputInstrumentedTest {
                     },
                 ),
                 0,
-                0,
+                buttonState,
                 1f,
                 1f,
                 0,
