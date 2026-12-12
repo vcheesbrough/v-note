@@ -372,7 +372,8 @@ fn outside_versions_document() -> utoipa::openapi::OpenApi {
     description = "Answers as soon as the server is accepting requests. Needs no credentials.",
     responses((status = 200, description = "The server is up.", body = HealthResponse))
 )]
-#[tracing::instrument(skip_all)]
+// Deliberately not `#[tracing::instrument]`: the probe is not traced (#693,
+// `observability::request_observability_middleware`).
 async fn health() -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok".to_string(),
