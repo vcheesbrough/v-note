@@ -788,16 +788,18 @@ mod otlp_logs {
         assert_eq!(line["route"], "/api/meta");
     }
 
-    /// #693: the liveness probe is not traced. Through the production router,
-    /// a `/health` request exports no span (neither `http.request` nor one from
-    /// its handler) and writes no request-completed line on either log path,
-    /// even when it carries a `traceparent`; a request on any other route in
-    /// the same run still exports its `http.request` span, so the empty result
-    /// is not a harness that captured nothing.
+    /// #693: a liveness probe outside any trace (the container healthcheck's
+    /// curl) is not traced. Through the production router, such a `/health`
+    /// request exports no span (neither `http.request` nor one from its
+    /// handler) and writes no request-completed line on either log path. A
+    /// `/health` request carrying a valid `traceparent` (the Android app's
+    /// server-health check, #186) is still traced, as is any other route, so
+    /// the missing probes are not a harness that captured nothing.
     #[test]
-    fn a_health_probe_exports_no_span_and_no_request_line() {
+    fn a_health_probe_outside_a_trace_exports_no_span_and_no_request_line() {
         use tower::ServiceExt as _;
 
+        const TRACEPARENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
         let harness = Harness::new(default_filters());
         harness.run(|| {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -806,21 +808,22 @@ mod otlp_logs {
                 .expect("runtime should build");
             runtime.block_on(async {
                 let app = crate::router(crate::AppState::for_tests(), None);
-                for (method, uri) in [
-                    (axum::http::Method::GET, "/health"),
-                    (axum::http::Method::HEAD, "/health"),
-                    (axum::http::Method::GET, "/api/openapi.json"),
+                for (method, uri, traceparent) in [
+                    (axum::http::Method::GET, "/health", None),
+                    (axum::http::Method::HEAD, "/health", None),
+                    // Not valid W3C trace context, so still outside any trace.
+                    (axum::http::Method::GET, "/health", Some("garbage")),
+                    (axum::http::Method::GET, "/health", Some(TRACEPARENT)),
+                    (axum::http::Method::GET, "/api/openapi.json", None),
                 ] {
+                    let mut request = axum::http::Request::builder().method(method).uri(uri);
+                    if let Some(traceparent) = traceparent {
+                        request = request.header("traceparent", traceparent);
+                    }
                     let response = app
                         .clone()
                         .oneshot(
-                            axum::http::Request::builder()
-                                .method(method)
-                                .uri(uri)
-                                .header(
-                                    "traceparent",
-                                    "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-                                )
+                            request
                                 .body(axum::body::Body::empty())
                                 .expect("request should build"),
                         )
@@ -850,8 +853,19 @@ mod otlp_logs {
             .collect();
         assert_eq!(
             routes,
-            ["/api/openapi.json"],
-            "only the non-health request should export a span"
+            ["/health", "/api/openapi.json"],
+            "only the traced probe and the other route should export a span"
+        );
+        let health = spans
+            .iter()
+            .zip(&routes)
+            .find_map(|(span, route)| (route == "/health").then_some(span))
+            .expect("the traced probe's http.request span");
+        assert_eq!(health.name, "http.request");
+        assert_eq!(
+            health.span_context.trace_id().to_string(),
+            super::TRACEPARENT_TRACE_ID,
+            "the traced probe joins its caller's trace"
         );
 
         let completed: Vec<serde_json::Value> = harness
@@ -861,13 +875,13 @@ mod otlp_logs {
             .filter(|line| line["message"] == "http request completed")
             .map(|line| line["route"].clone())
             .collect();
-        assert_eq!(completed, ["/api/openapi.json"]);
+        assert_eq!(completed, ["/health", "/api/openapi.json"]);
         let exported_completed = harness
             .exported_bodies()
             .into_iter()
             .filter(|body| *body == text("http request completed"))
             .count();
-        assert_eq!(exported_completed, 1);
+        assert_eq!(exported_completed, 2);
     }
 
     #[test]

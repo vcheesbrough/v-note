@@ -577,7 +577,7 @@ pub async fn request_observability_middleware(mut req: Request, next: Next) -> R
     let request_id = request_id_from_headers(req.headers()).unwrap_or_else(generate_request_id);
     req.extensions_mut().insert(RequestId(request_id.clone()));
 
-    let traced = is_traced_route(&route);
+    let traced = is_traced(&route, req.headers());
     let span = if traced {
         request_span(&method, &route, &request_id, req.headers())
     } else {
@@ -617,13 +617,22 @@ pub async fn request_observability_middleware(mut req: Request, next: Next) -> R
 }
 
 /// Whether a request on `route` (a [`normalized_route`] label) gets an
-/// `http.request` span and a request-completed line. Everything does except the
-/// liveness probe (#693): the container's healthcheck calls `/health` every 30s
-/// on every deployment, so a trace and a log line per probe is noise in Tempo
-/// and Loki that says nothing a request counter does not. Its RED metrics stay,
-/// so a probe that starts failing or slowing still shows.
-fn is_traced_route(route: &str) -> bool {
+/// `http.request` span and a request-completed line. Everything does except a
+/// liveness probe that is not part of a trace (#693): the container's
+/// healthcheck curls `/health` every 30s on every deployment with no
+/// `traceparent`, so a trace and a log line per probe is noise in Tempo and
+/// Loki that says nothing a request counter does not. A `/health` request that
+/// does carry a valid `traceparent` is someone's traced call — the Android
+/// app's server-health check (#186) sends one so its failure log leads to the
+/// server side — and is traced like any other request. Either way its RED
+/// metrics stay, so a probe that starts failing or slowing still shows.
+fn is_traced(route: &str, headers: &axum::http::HeaderMap) -> bool {
     route != HEALTH_ROUTE
+        || TraceContextPropagator::new()
+            .extract(&HeaderExtractor(headers))
+            .span()
+            .span_context()
+            .is_valid()
 }
 
 /// The liveness probe's path, which is also its route label.
