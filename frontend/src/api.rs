@@ -191,7 +191,7 @@ async fn handshake(parent: Parent) -> Result<Transport, ConnectError> {
     match version::negotiate(&served.versions) {
         Ok(negotiated) => {
             let name = negotiated.transport.version().name();
-            span.attr("vnote.api_version", name).end();
+            span.attr("sovereign_notes.api_version", name).end();
             if let Some(deprecated_at) = negotiated.deprecated_at {
                 // The page works; whoever runs it should know it will not for
                 // ever. The console is where the operator of a web page looks.
@@ -560,7 +560,8 @@ pub(crate) async fn load_pages(
         }
     };
     // A count, not the pages: titles are the user's content.
-    span.attr("vnote.page_count", body.pages.len() as i64).end();
+    span.attr("sovereign_notes.page_count", body.pages.len() as i64)
+        .end();
     pages.set(body.pages);
     pages_loaded.set(true);
     Ok(())
@@ -580,7 +581,7 @@ pub(crate) async fn delete_page(parent: Parent, page_id: &str) -> Result<(), Str
     let ctx = span.context();
     // The page id is an opaque identifier, not user content, and it is the one
     // thing that makes this span answerable ("which delete failed?").
-    let span = span.attr("vnote.page_id", page_id.to_string());
+    let span = span.attr("sovereign_notes.page_id", page_id.to_string());
     if !response.ok() {
         let message = format!("deleting page failed: HTTP {}", response.status());
         span.fail(message.clone());

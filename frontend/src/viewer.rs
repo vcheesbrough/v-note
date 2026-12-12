@@ -381,8 +381,8 @@ pub(crate) fn apply_page_event(
                 crate::telemetry::Severity::Error,
                 "page channel reported an error",
                 vec![
-                    crate::telemetry::attr("vnote.server_code", code.clone()),
-                    crate::telemetry::attr("vnote.server_message", message.clone()),
+                    crate::telemetry::attr("sovereign_notes.server_code", code.clone()),
+                    crate::telemetry::attr("sovereign_notes.server_message", message.clone()),
                 ],
             );
             return Err(ChannelError::Server(format!(
@@ -428,17 +428,25 @@ fn insert_batch(items: &mut Vec<StrokeBatch>, batch: StrokeBatch) {
     }
 }
 
-/// Expose paint counts and cost to e2e, alongside `__vNoteLastInkAppliedAt`.
+/// Expose paint counts and cost to e2e, alongside `__sovereignNotesLastInkAppliedAt`.
 fn mark_ink_drawn(duration_ms: f64) {
     let Some(window) = web_sys::window() else {
         return;
     };
-    let draws = Reflect::get(&window, &"__vNoteInkDraws".into())
+    let draws = Reflect::get(&window, &"__sovereignNotesInkDraws".into())
         .ok()
         .and_then(|value| value.as_f64())
         .unwrap_or(0.0);
-    let _ = Reflect::set(&window, &"__vNoteInkDraws".into(), &(draws + 1.0).into());
-    let _ = Reflect::set(&window, &"__vNoteInkLastDrawMs".into(), &duration_ms.into());
+    let _ = Reflect::set(
+        &window,
+        &"__sovereignNotesInkDraws".into(),
+        &(draws + 1.0).into(),
+    );
+    let _ = Reflect::set(
+        &window,
+        &"__sovereignNotesInkLastDrawMs".into(),
+        &duration_ms.into(),
+    );
 }
 
 /// Expose what the viewer is showing — its stroke count and paper — so e2e can
@@ -451,12 +459,12 @@ fn mark_ink_state(batches: &[StrokeBatch], paper: Paper) {
     let strokes: usize = batches.iter().map(|batch| batch.strokes.len()).sum();
     let _ = Reflect::set(
         &window,
-        &"__vNoteInkStrokeCount".into(),
+        &"__sovereignNotesInkStrokeCount".into(),
         &(strokes as f64).into(),
     );
     let _ = Reflect::set(
         &window,
-        &"__vNoteInkPaper".into(),
+        &"__sovereignNotesInkPaper".into(),
         &paper.wire_value().into(),
     );
 }
@@ -468,11 +476,15 @@ fn mark_ink_applied(seq: u64) {
     if let Some(performance) = window.performance() {
         let _ = Reflect::set(
             &window,
-            &"__vNoteLastInkAppliedAt".into(),
+            &"__sovereignNotesLastInkAppliedAt".into(),
             &performance.now().into(),
         );
     }
-    let _ = Reflect::set(&window, &"__vNoteLastInkSeq".into(), &(seq as f64).into());
+    let _ = Reflect::set(
+        &window,
+        &"__sovereignNotesLastInkSeq".into(),
+        &(seq as f64).into(),
+    );
 }
 
 #[cfg(test)]

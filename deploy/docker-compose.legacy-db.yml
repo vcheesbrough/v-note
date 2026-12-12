@@ -1,0 +1,74 @@
+# One-off import of the pre-rename database (#658). TEMPORARY: listed in dev's
+# COMPOSE_FILE until the old stack is removed, then deleted with the import
+# code (crates/server/src/migrate.rs) by a chore card.
+#
+# The product was renamed, and with it the database, its owning role and the
+# Docker volume. A volume cannot be renamed, so the renamed stack starts a
+# Postgres on a NEW, empty volume (DB_VOLUME) under the new names, and this
+# overlay adds the one-shot `migrate` step that copies the old database into it
+# before the server starts (agent-shared `migrations` contract: same image,
+# `restart: "no"`, the server waits on it, credentials as secret files).
+#
+# The old stack is a separate compose project, left exactly as it is: it is the
+# rollback target. `migrate` reaches its Postgres over that project's network,
+# reads it inside one read-only snapshot, and never writes to it. The copy
+# happens once: a later deploy finds the import marker in the new database and
+# does not contact the old one.
+#
+# This file and scripts/test-no-old-name.sh's allowlist are the only places the
+# old names are spelled out. They are dev's, the only environment that ever ran
+# under the old name (there is no prod, #392).
+
+services:
+  migrate:
+    image: registry.desync.link/sovereign-notes:${SOVEREIGN_NOTES_IMAGE_TAG:-local}
+    command: ["./sovereign-notes-server", "migrate"]
+    restart: "no"
+    # The image's HEALTHCHECK probes the server's listener, which a one-shot
+    # step never opens.
+    healthcheck:
+      disable: true
+    environment:
+      # The NEW database's coordinates come from sovereign-config, exactly as
+      # the server reads them.
+      SOVEREIGN_CONFIG_ACCESS_URL_FILE: /run/secrets/SOVEREIGN_CONFIG_ACCESS_URL_FILE
+      # ...except the host. This container sits on both projects' networks, and
+      # both have a service called `postgres`, so that name is ambiguous here.
+      # The container name is not.
+      SOVEREIGN_NOTES__DATABASE__HOST: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required}-postgres-1
+      # The OLD database. Its password is the old stack's POSTGRES_PASSWORD,
+      # mounted as a file and held by this container only.
+      SOVEREIGN_NOTES__LEGACY_DATABASE__HOST: v-note-dev-postgres-1
+      SOVEREIGN_NOTES__LEGACY_DATABASE__NAME: v_note
+      SOVEREIGN_NOTES__LEGACY_DATABASE__USER: v_note
+      SOVEREIGN_NOTES__LEGACY_DATABASE__PASSWORD_FILE: /run/secrets/LEGACY_POSTGRES_PASSWORD
+    secrets:
+      - SOVEREIGN_CONFIG_ACCESS_URL_FILE
+      - LEGACY_POSTGRES_PASSWORD
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sovereign-notes-net
+      - legacy-db
+      # For the step's own spans and logs (monitor-alloy), like the server's.
+      - proxy-backend
+
+  sovereign-notes:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+secrets:
+  # Rendered from /sovereign-notes/devops/<env>/compose/LEGACY_POSTGRES_PASSWORD.
+  # deploy-sovereign-notes.sh requires it whenever this file is in COMPOSE_FILE.
+  LEGACY_POSTGRES_PASSWORD:
+    environment: LEGACY_POSTGRES_PASSWORD
+
+networks:
+  # The old project's network. External: this project must never create or
+  # remove it. A deploy with this overlay fails before changing anything if the
+  # old stack (and so this network) is gone, which is the cue to drop the overlay.
+  legacy-db:
+    name: v-note-net
+    external: true

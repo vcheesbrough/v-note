@@ -26,7 +26,7 @@
 # the URL shape it uses in production — no test-only parameters threaded through
 # it.
 #
-# Mirrors scripts/test-deploy-v-note.sh and scripts/test-grafana-dashboard.sh: a
+# Mirrors scripts/test-deploy-sovereign-notes.sh and scripts/test-grafana-dashboard.sh: a
 # repo-owned script CI points at shared infrastructure gets a test that runs
 # without that infrastructure.
 
@@ -86,7 +86,7 @@ def make_handler(mode, base):
                     target = f"{base}/not-the-idp/"
                 else:
                     params = (
-                        "response_type=code&client_id=v-note-test"
+                        "response_type=code&client_id=sovereign-notes-test"
                         "&redirect_uri=http%3A%2F%2F127.0.0.1%2Fauth%2Fcallback"
                         "&state=smoke"
                     )
@@ -172,7 +172,7 @@ run_case() {
   set +e
   output=$(
     SMOKE_SCHEME=http \
-    V_NOTE_HOST="127.0.0.1:$(port_for "$mode")" \
+    SOVEREIGN_NOTES_HOST="127.0.0.1:$(port_for "$mode")" \
     SMOKE_ATTEMPTS=2 SMOKE_DELAY=0 \
     ./scripts/smoke-oidc-login.sh 2>&1
   )

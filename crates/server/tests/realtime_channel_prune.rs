@@ -3,7 +3,7 @@
 //! opening N page and library sockets and closing them — cleanly or by just
 //! dropping the connection — leaves no channel in memory.
 //!
-//! What is observed is `v_note_realtime_channels`, the gauge the hub moves as
+//! What is observed is `sovereign_notes_realtime_channels`, the gauge the hub moves as
 //! it creates and prunes channels. It is process-wide, so this binary holds
 //! this one test and nothing else moves it. Compiled only with the
 //! `postgres-tests` feature; `scripts/rust-ci-test.sh` provides `DATABASE_URL`.
@@ -106,7 +106,7 @@ async fn channels(kind: &str) -> i64 {
         .await
         .expect("metrics body reads");
     let text = String::from_utf8(body.to_vec()).expect("metrics are UTF-8");
-    let series = format!("v_note_realtime_channels{{channel=\"{kind}\"}} ");
+    let series = format!("sovereign_notes_realtime_channels{{channel=\"{kind}\"}} ");
     text.lines()
         .find_map(|line| line.strip_prefix(series.as_str()))
         .unwrap_or_else(|| panic!("{series} is exported"))

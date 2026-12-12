@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/stroke-point.schema.json",
+  "$id": "https://sovereign-notes/schemas/stroke-point.schema.json",
   "title": "StrokePoint",
   "type": "object",
   "additionalProperties": false,

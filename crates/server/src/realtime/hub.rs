@@ -19,7 +19,7 @@ pub(super) const LIBRARY_CHANNEL_CAPACITY: usize = 64;
 /// buffer only delays the close while every retained message — a stroke batch
 /// is up to ~1 MiB inbound — is held per page. Recovery is a reconnect and a
 /// gap-filling `subscribe`, which costs the same however far behind it was.
-/// `v_note_realtime_events_total{result="lagged"}` is the signal for revisiting
+/// `sovereign_notes_realtime_events_total{result="lagged"}` is the signal for revisiting
 /// this; the lag log line carries how many messages were skipped.
 pub(super) const PAGE_CHANNEL_CAPACITY: usize = 256;
 

@@ -199,13 +199,13 @@ fn realtime_message_bytes_are_bucketed_by_channel_and_message_type() {
 
     let text = metrics.render().expect("metrics should render");
     assert!(text.contains(
-        r#"v_note_realtime_message_bytes_bucket{channel="page",message_type="synced",le="128"} 1"#
+        r#"sovereign_notes_realtime_message_bytes_bucket{channel="page",message_type="synced",le="128"} 1"#
     ));
     assert!(text.contains(
-        r#"v_note_realtime_message_bytes_bucket{channel="page",message_type="stroke-batch",le="2048"} 0"#
+        r#"sovereign_notes_realtime_message_bytes_bucket{channel="page",message_type="stroke-batch",le="2048"} 0"#
     ));
     assert!(text.contains(
-        r#"v_note_realtime_message_bytes_bucket{channel="page",message_type="stroke-batch",le="8192"} 1"#
+        r#"sovereign_notes_realtime_message_bytes_bucket{channel="page",message_type="stroke-batch",le="8192"} 1"#
     ));
 }
 
@@ -228,10 +228,10 @@ fn replay_cost_is_one_observation_per_replay() {
     // Today's dense replay lands below the top bucket, so its p95 is a real
     // number rather than +Inf — the before-number #323 needs.
     let text = metrics.render().expect("metrics should render");
-    assert!(text.contains(r#"v_note_realtime_replay_bytes_bucket{le="2097152"} 0"#));
-    assert!(text.contains(r#"v_note_realtime_replay_bytes_bucket{le="8388608"} 1"#));
-    assert!(text.contains(r#"v_note_realtime_replay_frames_bucket{le="1000"} 0"#));
-    assert!(text.contains(r#"v_note_realtime_replay_frames_bucket{le="2500"} 1"#));
+    assert!(text.contains(r#"sovereign_notes_realtime_replay_bytes_bucket{le="2097152"} 0"#));
+    assert!(text.contains(r#"sovereign_notes_realtime_replay_bytes_bucket{le="8388608"} 1"#));
+    assert!(text.contains(r#"sovereign_notes_realtime_replay_frames_bucket{le="1000"} 0"#));
+    assert!(text.contains(r#"sovereign_notes_realtime_replay_frames_bucket{le="2500"} 1"#));
 }
 
 /// After #323 every replay is one frame, so the `frames` histogram must be able
@@ -244,10 +244,10 @@ fn a_coalesced_replay_is_one_frame_in_the_bottom_bucket() {
 
     assert_eq!(metrics.realtime.replay_frames.get_sample_sum(), 1.0);
     let text = metrics.render().expect("metrics should render");
-    assert!(text.contains(r#"v_note_realtime_replay_frames_bucket{le="1"} 1"#));
+    assert!(text.contains(r#"sovereign_notes_realtime_replay_frames_bucket{le="1"} 1"#));
     // The bytes are unchanged by coalescing — the same ink, one envelope.
-    assert!(text.contains(r#"v_note_realtime_replay_bytes_bucket{le="2097152"} 0"#));
-    assert!(text.contains(r#"v_note_realtime_replay_bytes_bucket{le="8388608"} 1"#));
+    assert!(text.contains(r#"sovereign_notes_realtime_replay_bytes_bucket{le="2097152"} 0"#));
+    assert!(text.contains(r#"sovereign_notes_realtime_replay_bytes_bucket{le="8388608"} 1"#));
 }
 
 #[test]
@@ -265,11 +265,9 @@ fn message_handling_is_labelled_by_inbound_type_only() {
     assert!((commit_batch.get_sample_sum() - 0.015).abs() < 1e-9);
 
     let text = metrics.render().expect("metrics should render");
-    assert!(
-        text.contains(
-            r#"v_note_realtime_message_handling_seconds_count{message_type="subscribe"} 1"#
-        )
-    );
+    assert!(text.contains(
+        r#"sovereign_notes_realtime_message_handling_seconds_count{message_type="subscribe"} 1"#
+    ));
 }
 
 #[test]
@@ -287,7 +285,11 @@ fn lagged_is_a_recorded_realtime_result() {
         1
     );
     let text = metrics.render().expect("metrics should render");
-    assert!(text.contains(r#"v_note_realtime_events_total{channel="library",result="lagged"} 1"#));
+    assert!(
+        text.contains(
+            r#"sovereign_notes_realtime_events_total{channel="library",result="lagged"} 1"#
+        )
+    );
 }
 
 /// The `route` label is taken before routing, from the raw path. The `/otlp`
@@ -375,7 +377,7 @@ mod otlp_logs {
             otlp_endpoint: endpoint.map(|value| Url::parse(value).expect("test endpoint")),
             otlp_protocol: "grpc".to_string(),
             otlp_timeout_ms: 2000,
-            service_name: "v-note".to_string(),
+            service_name: "sovereign-notes".to_string(),
             metrics_addr: "disabled".to_string(),
             otlp_log_filter: None,
         }
@@ -707,10 +709,10 @@ mod otlp_logs {
                 .unwrap_or_else(|| panic!("missing resource attribute {key}"))
                 .to_string()
         };
-        assert_eq!(attribute("service.name"), "v-note");
+        assert_eq!(attribute("service.name"), "sovereign-notes");
         assert_eq!(attribute("service.version"), crate::app_version());
         assert_eq!(attribute("deployment.environment"), "unit-test");
-        assert_eq!(attribute("vnote.protocol"), PROTOCOL_VERSION);
+        assert_eq!(attribute("sovereign_notes.protocol"), PROTOCOL_VERSION);
         // The path marker: the shared Alloy copies it into the indexed
         // `log_source`, and sets none of its own.
         assert_eq!(attribute("telemetry_source"), "otlp");

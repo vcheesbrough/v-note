@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/realtime-ticket.schema.json",
+  "$id": "https://sovereign-notes/schemas/realtime-ticket.schema.json",
   "title": "RealtimeTicketResponse",
   "type": "object",
   "additionalProperties": false,

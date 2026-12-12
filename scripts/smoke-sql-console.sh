@@ -23,11 +23,11 @@
 # No credentials and no session: this stops at the redirect rather than
 # authenticating, so it needs no test user and is safe against any environment.
 #
-# Usage: V_NOTE_HOST=v-notes-dev.desync.link ./scripts/smoke-sql-console.sh
+# Usage: SOVEREIGN_NOTES_HOST=sovereign-notes-dev.desync.link ./scripts/smoke-sql-console.sh
 
 set -euo pipefail
 
-HOST="${V_NOTE_HOST:?V_NOTE_HOST must be set (e.g. v-notes-dev.desync.link)}"
+HOST="${SOVEREIGN_NOTES_HOST:?SOVEREIGN_NOTES_HOST must be set (e.g. sovereign-notes-dev.desync.link)}"
 
 # Nothing to check when the console is not deployed — and checking anyway would
 # be actively harmful. With the profile off, /dbconsole stops matching the
@@ -39,7 +39,7 @@ HOST="${V_NOTE_HOST:?V_NOTE_HOST must be set (e.g. v-notes-dev.desync.link)}"
 #
 # The value is shared with the deploy step through a YAML anchor in
 # .woodpecker/verify-tag-deploy.yml, so enabling and disabling stays a single edit.
-# Exact comma-separated match, as compose does it and as deploy-v-note.sh does
+# Exact comma-separated match, as compose does it and as deploy-sovereign-notes.sh does
 # it — the two must agree about whether the console is deployed, or this check
 # runs against a stack that has none (or skips one that does).
 case ",${COMPOSE_PROFILES:-}," in
@@ -101,7 +101,7 @@ case "$status" in
   404)
     fail "/dbconsole/ returned 404 — the proxy provider is not attached to the outpost,
        so the console is unreachable. Run scripts/attach-sqltool-outpost.sh, or check
-       that the blueprint apply created v-note-sql-console-dev."
+       that the blueprint apply created sovereign-notes-sql-console-dev."
     ;;
   302 | 303) ;;
   401)

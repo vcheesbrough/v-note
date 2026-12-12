@@ -37,11 +37,11 @@ steps:
     commands:
       - |
         RELEASE_TAG=$$(cat .release-tag)
-        IMAGE=registry.desync.link/v-note:$$RELEASE_TAG
+        IMAGE=registry.desync.link/sovereign-notes:$$RELEASE_TAG
         START=$$(date +%s)
         docker build -f Dockerfile.web \
           --secret id=github_token,env=GITHUB_TOKEN \
-          --build-arg V_NOTE_RELEASE="$$RELEASE_TAG" \
+          --build-arg SOVEREIGN_NOTES_RELEASE="$$RELEASE_TAG" \
           --build-arg OCI_IMAGE_VERSION="$$RELEASE_TAG" \
           --build-arg OCI_IMAGE_REVISION="$$CI_COMMIT_SHA" \
           --build-arg OCI_IMAGE_CREATED="$$(git -c safe.directory='*' log -1 --format=%cI)" \
@@ -90,19 +90,19 @@ steps:
         # recreated and removed each other's containers mid-test (#417,
         # pipeline 422). Exported rather than `-p` so the file can interpolate
         # it: monitor-alloy narrows its Docker scrape to this project.
-        export COMPOSE_PROJECT_NAME="v-note-e2e-$$CI_PIPELINE_NUMBER"
+        export COMPOSE_PROJECT_NAME="sovereign-notes-e2e-$$CI_PIPELINE_NUMBER"
         export OCI_IMAGE_VERSION="$$RELEASE_TAG"
         export OCI_IMAGE_REVISION="$$CI_COMMIT_SHA"
         export OCI_IMAGE_CREATED="$$(git -c safe.directory='*' log -1 --format=%cI)"
-        REPORT=/srv/dev/playwright-reports/v-note-$$CI_PIPELINE_NUMBER--$(echo $$CI_COMMIT_BRANCH | tr '/' '-')--$(echo $$CI_COMMIT_SHA | cut -c1-7)
+        REPORT=/srv/dev/playwright-reports/sovereign-notes-$$CI_PIPELINE_NUMBER--$(echo $$CI_COMMIT_BRANCH | tr '/' '-')--$(echo $$CI_COMMIT_SHA | cut -c1-7)
         START=$$(date +%s)
-        TEST_IMAGE="registry.desync.link/v-note:$$RELEASE_TAG" docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml build playwright v-note-android-apk legacy-migration-fixture monitor-alloy tempo loki
+        TEST_IMAGE="registry.desync.link/sovereign-notes:$$RELEASE_TAG" docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml build playwright sovereign-notes-android-apk legacy-migration-fixture monitor-alloy tempo loki
         echo "timing: e2e support image build took $$(( $$(date +%s) - $$START ))s"
-        ./scripts/check-image-metadata.sh "v-note-e2e-playwright:$$RELEASE_TAG" "$$RELEASE_TAG" "$$CI_COMMIT_SHA"
+        ./scripts/check-image-metadata.sh "sovereign-notes-e2e-playwright:$$RELEASE_TAG" "$$RELEASE_TAG" "$$CI_COMMIT_SHA"
         START=$$(date +%s)
-        REPORT_DIR=$$REPORT TEST_IMAGE=registry.desync.link/v-note:$$RELEASE_TAG docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml up --force-recreate --abort-on-container-exit --exit-code-from playwright && RC=0 || RC=$$?
+        REPORT_DIR=$$REPORT TEST_IMAGE=registry.desync.link/sovereign-notes:$$RELEASE_TAG docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml up --force-recreate --abort-on-container-exit --exit-code-from playwright && RC=0 || RC=$$?
         echo "timing: e2e compose up took $$(( $$(date +%s) - $$START ))s"
-        REPORT_DIR=$$REPORT TEST_IMAGE=registry.desync.link/v-note:$$RELEASE_TAG docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml down --volumes
+        REPORT_DIR=$$REPORT TEST_IMAGE=registry.desync.link/sovereign-notes:$$RELEASE_TAG docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml down --volumes
         echo "Test report: $$REPORT/index.html"
         exit $$RC
 

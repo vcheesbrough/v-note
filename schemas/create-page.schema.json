@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/create-page.schema.json",
+  "$id": "https://sovereign-notes/schemas/create-page.schema.json",
   "title": "CreatePageRequest",
   "type": "object",
   "additionalProperties": false,

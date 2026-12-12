@@ -17,7 +17,7 @@
 # concurrently, and a shared target dir would serialise them on cargo's
 # build-directory lock.
 #
-# The crate cache is the whole CARGO_HOME (`v-note-cargo-home`), not just its
+# The crate cache is the whole CARGO_HOME (`sovereign-notes-cargo-home`), not just its
 # registry/ and git/ subdirs. Cargo's download lock lives at the CARGO_HOME root; with
 # only the subdirs shared, each build held a private lock over shared files, and two
 # builds checking out the same git dep collided ("… exists and is not an empty
@@ -45,8 +45,8 @@ COPY . .
 # keystroke fixes — better to mask the cheap signal than the expensive one.
 # CARGO_HOME is exported per RUN, not set with ENV, so the image's own
 # /usr/local/cargo (the rustup proxies on PATH) is left alone.
-RUN --mount=type=cache,id=v-note-cargo-home,target=/cargo-home \
-    --mount=type=cache,id=v-note-cargo-target-lint,target=/app/target \
+RUN --mount=type=cache,id=sovereign-notes-cargo-home,target=/cargo-home \
+    --mount=type=cache,id=sovereign-notes-cargo-target-lint,target=/app/target \
     --mount=type=secret,id=github_token \
     set -eu; \
     export CARGO_HOME=/cargo-home; \
@@ -65,8 +65,8 @@ ARG DATABASE_URL=
 # each resolve features on their own, so every crate they share was compiled once
 # per run. Selecting all three unifies features exactly as the clippy run above
 # does, and the shared dependencies build once.
-RUN --mount=type=cache,id=v-note-cargo-home,target=/cargo-home \
-    --mount=type=cache,id=v-note-cargo-target-test,target=/app/target \
+RUN --mount=type=cache,id=sovereign-notes-cargo-home,target=/cargo-home \
+    --mount=type=cache,id=sovereign-notes-cargo-target-test,target=/app/target \
     --mount=type=secret,id=github_token \
     set -eu; \
     if [ -z "$DATABASE_URL" ]; then \

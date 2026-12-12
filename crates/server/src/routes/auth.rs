@@ -394,9 +394,9 @@ pub async fn me(Extension(claims): Extension<Claims>) -> Json<protocol::MeRespon
 pub async fn mobile_callback(OriginalUri(uri): OriginalUri) -> Html<String> {
     let custom_scheme_url = match uri.query() {
         Some(query) if !query.is_empty() => {
-            format!("link.desync.vnote:/oauth2redirect?{query}")
+            format!("link.desync.sovereignnotes:/oauth2redirect?{query}")
         }
-        _ => "link.desync.vnote:/oauth2redirect".to_string(),
+        _ => "link.desync.sovereignnotes:/oauth2redirect".to_string(),
     };
     let escaped_custom_scheme_url = escape_html(&custom_scheme_url);
     let js_custom_scheme_url = escape_js_string(&custom_scheme_url);
@@ -407,10 +407,10 @@ pub async fn mobile_callback(OriginalUri(uri): OriginalUri) -> Html<String> {
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>v-note mobile auth callback</title>
+    <title>sovereign-notes mobile auth callback</title>
   </head>
   <body style="font-family: system-ui, sans-serif; padding: 2rem; line-height: 1.5;">
-    <p>Returning to v-note…</p>
+    <p>Returning to sovereign-notes…</p>
     <p><a href="{escaped_custom_scheme_url}">Open the app</a></p>
     <script>
       const appUrl = '{js_custom_scheme_url}';

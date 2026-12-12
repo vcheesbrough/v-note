@@ -34,7 +34,7 @@ if (!TEMPO_URL || !LOKI_URL) {
   );
 }
 
-/** The `app` service's `VNOTE__OBSERVABILITY__ENVIRONMENT`. */
+/** The `app` service's `SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT`. */
 const EXPECTED_ENV = 'test';
 
 type Labels = Record<string, string>;
@@ -154,7 +154,7 @@ test.describe('the server exports its own logs, trace-correlated', () => {
 
     // --- the OTLP path ---------------------------------------------------
     const [otlp] = await lokiStreams(
-      `{service_name="v-note", log_source="otlp"} | page_id="${pageId}" |= "page created"`,
+      `{service_name="sovereign-notes", log_source="otlp"} | page_id="${pageId}" |= "page created"`,
     );
     expect(otlp.values[0][1]).toBe('page created');
     // The server marks its own push; the collector only copies the marker into
@@ -179,7 +179,7 @@ test.describe('the server exports its own logs, trace-correlated', () => {
 
     // --- the stdout path: same line, same correlation, as body fields -----
     const docker = await lokiStreams(
-      `{service_name="v-note", log_source="docker"} |= "${pageId}" |= "page created"`,
+      `{service_name="sovereign-notes", log_source="docker"} |= "${pageId}" |= "page created"`,
     );
     const lines = docker
       .flatMap((stream) => stream.values.map(([, line]) => line))
@@ -204,7 +204,7 @@ test.describe('the server exports its own logs, trace-correlated', () => {
     expect(echoed, 'the batch was committed and fanned back').toBeTruthy();
 
     const [otlp] = await lokiStreams(
-      `{service_name="v-note", log_source="otlp"} | client_batch_id="${clientBatchId}" |= "stroke batch committed"`,
+      `{service_name="sovereign-notes", log_source="otlp"} | client_batch_id="${clientBatchId}" |= "stroke batch committed"`,
     );
     expect(otlp.stream.submitted).toBe('1');
     expect(otlp.stream.visible).toBe('1');

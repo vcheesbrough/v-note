@@ -7,7 +7,7 @@
 # repo-agnostic in the same way: the folder is an input.
 #
 # Environment:
-#   GRAFANA_FOLDER_UID  folder the rule group lives in (v-note: `v-note`)
+#   GRAFANA_FOLDER_UID  folder the rule group lives in (sovereign-notes: `sovereign-notes`)
 #   GRAFANA_URL         e.g. https://grafana.desync.link   (not read by --dry-run)
 #   GRAFANA_TOKEN       token with Edit on the folder      (not read by --dry-run)
 #

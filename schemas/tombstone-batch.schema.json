@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/tombstone-batch.schema.json",
+  "$id": "https://sovereign-notes/schemas/tombstone-batch.schema.json",
   "title": "TombstoneBatch",
   "type": "object",
   "additionalProperties": false,

@@ -3,7 +3,7 @@ import { expect, test, type Page } from '../csp-guard';
 test('spa loads and renders metadata', async ({ page, request }) => {
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: 'v-note' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sovereign Notes' })).toBeVisible();
   // Derived from /api/v10/meta rather than pinned, so a `PROTOCOL_VERSION` bump
   // does not have to be remembered here too — the constant itself is pinned by
   // the Rust and Kotlin fixture tests. What this asserts is that the SPA
@@ -33,7 +33,7 @@ for (const viewport of [
     const downloadLink = page.getByRole('link', { name: 'Download Android app (.apk)' });
     const release = (await page.locator('.version-watermark').innerText()).replace(/^v/, '');
     await expect(downloadLink).toBeVisible();
-    await expect(downloadLink).toHaveAttribute('download', `v-note-${release}-dev-debug.apk`);
+    await expect(downloadLink).toHaveAttribute('download', `sovereign-notes-${release}-dev-debug.apk`);
     await expect(downloadLink).toHaveAttribute('href', `/dl/apk?release=${release}`);
   });
 }
@@ -46,7 +46,7 @@ test.describe('spa top bar menu dismissal', () => {
 
     // The brand sits in the same bar but outside the disclosure — the nearest
     // thing to "clicked next to the menu" a user would do.
-    await page.getByRole('heading', { name: 'v-note' }).click();
+    await page.getByRole('heading', { name: 'Sovereign Notes' }).click();
 
     await expect(panel).toBeHidden();
   });
@@ -65,7 +65,7 @@ test.describe('spa top bar menu dismissal', () => {
     await page.getByRole('link', { name: 'Download Android app (.apk)' }).click();
 
     await expect(panel).toBeHidden();
-    expect((await download).suggestedFilename()).toMatch(/^v-note-.+\.apk$/);
+    expect((await download).suggestedFilename()).toMatch(/^sovereign-notes-.+\.apk$/);
   });
 
   test('Escape closes the menu and returns focus to the summary', async ({ page }) => {
@@ -119,7 +119,7 @@ test('signed out shows the library with no pages and a sign-in control', async (
 
     // The same shell the signed-in library uses — brand, menu, library region —
     // just without any pages in it.
-    await expect(page.getByRole('heading', { name: 'v-note' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sovereign Notes' })).toBeVisible();
     await expect(page.getByLabel('Page library')).toBeVisible();
     await expect(page.locator('summary[aria-label="Open main menu"]')).toBeVisible();
     await expect(

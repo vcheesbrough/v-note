@@ -1,5 +1,5 @@
 #!/bin/sh
-# Assert required OCI image labels on v-note-built images (web, android, instrumented, e2e playwright).
+# Assert required OCI image labels on sovereign-notes-built images (web, android, instrumented, e2e playwright).
 set -eu
 
 IMAGE="${1:?usage: check-image-metadata.sh <image-ref>}"

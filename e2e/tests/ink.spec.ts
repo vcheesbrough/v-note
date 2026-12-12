@@ -681,20 +681,20 @@ test.describe('ink page channel', () => {
     // opening this page moved the counters rather than pinning absolute values.
     const pageFrame = (messageType: string) => ({ channel: 'page', message_type: messageType });
     await expect
-      .poll(async () => metricValue(await scrapeMetrics(request), 'v_note_realtime_replay_frames_count'))
-      .toBeGreaterThan(metricValue(before, 'v_note_realtime_replay_frames_count'));
+      .poll(async () => metricValue(await scrapeMetrics(request), 'sovereign_notes_realtime_replay_frames_count'))
+      .toBeGreaterThan(metricValue(before, 'sovereign_notes_realtime_replay_frames_count'));
     const after = await scrapeMetrics(request);
     for (const messageType of ['welcome', COALESCED_REPLAY ? 'page-replay' : 'synced']) {
-      const name = 'v_note_realtime_message_bytes_count';
+      const name = 'sovereign_notes_realtime_message_bytes_count';
       expect(metricValue(after, name, pageFrame(messageType)), `${messageType} frames counted`).toBeGreaterThan(
         metricValue(before, name, pageFrame(messageType)),
       );
-      expect(metricValue(after, 'v_note_realtime_message_bytes_sum', pageFrame(messageType))).toBeGreaterThan(0);
+      expect(metricValue(after, 'sovereign_notes_realtime_message_bytes_sum', pageFrame(messageType))).toBeGreaterThan(0);
     }
-    expect(metricValue(after, 'v_note_realtime_replay_bytes_sum')).toBeGreaterThan(0);
+    expect(metricValue(after, 'sovereign_notes_realtime_replay_bytes_sum')).toBeGreaterThan(0);
     expect(
-      metricValue(after, 'v_note_realtime_message_handling_seconds_count', { message_type: 'subscribe' }),
-    ).toBeGreaterThan(metricValue(before, 'v_note_realtime_message_handling_seconds_count', { message_type: 'subscribe' }));
+      metricValue(after, 'sovereign_notes_realtime_message_handling_seconds_count', { message_type: 'subscribe' }),
+    ).toBeGreaterThan(metricValue(before, 'sovereign_notes_realtime_message_handling_seconds_count', { message_type: 'subscribe' }));
   });
 
   // #342. Two things have to be true and neither implies the other: that the
@@ -705,7 +705,7 @@ test.describe('ink page channel', () => {
   // WebSocket API exposes neither the negotiated extensions nor the compressed
   // byte count; the second is asserted from the page channel itself.
   //
-  // This test is why `VNOTE__REALTIME__COMPRESSION` is on in the e2e compose.
+  // This test is why `SOVEREIGN_NOTES__REALTIME__COMPRESSION` is on in the e2e compose.
   // If it starts failing with `compressed` flat at zero, suspect something
   // between the browser and the server stripping `Sec-WebSocket-Extensions`
   // before suspecting the server.
@@ -714,7 +714,7 @@ test.describe('ink page channel', () => {
     const ticket = await realtimeTicket(request);
     const before = await scrapeMetrics(request);
     const compressed = (body: string) =>
-      metricValue(body, 'v_note_realtime_events_total', { channel: 'page', result: 'compressed' });
+      metricValue(body, 'sovereign_notes_realtime_events_total', { channel: 'page', result: 'compressed' });
 
     const snapshot = await driveSocket(page, {
       pageId,
@@ -806,8 +806,8 @@ test.describe('ink page channel', () => {
       return greenPixels > 5;
     }, null, { timeout: 1_000 });
     const timing = await page.evaluate(() => ({
-      appliedAt: (window as any).__vNoteLastInkAppliedAt as number | undefined,
-      seq: (window as any).__vNoteLastInkSeq as number | undefined,
+      appliedAt: (window as any).__sovereignNotesLastInkAppliedAt as number | undefined,
+      seq: (window as any).__sovereignNotesLastInkSeq as number | undefined,
     }));
     expect(timing.seq).toBe(1);
     expect(timing.appliedAt).toBeGreaterThan(result.commitSentAt!);
@@ -1126,7 +1126,7 @@ test.describe('ink page channel', () => {
     const visible = batches.flatMap((batch: any) => batch.strokes.map((s: any) => s.id)).filter((id: string) => !erasedIds.has(id));
     expect(visible.sort()).toEqual([strokeA.id, strokeB.id].sort());
     // …and so is what the open SPA viewer drew, live.
-    await expect.poll(() => page.evaluate(() => (window as any).__vNoteInkStrokeCount)).toBe(2);
+    await expect.poll(() => page.evaluate(() => (window as any).__sovereignNotesInkStrokeCount)).toBe(2);
   });
 
   // #279. The SPA viewer is made a genuinely slow subscriber: its renderer's
@@ -1169,10 +1169,10 @@ test.describe('ink page channel', () => {
     });
     expect(seeded.messages.some((m) => m.type === 'stroke-batch' && m.client_batch_id === 'lag-seed')).toBeTruthy();
     await expect(page.getByText(/Live · seq 1/)).toBeVisible({ timeout: 5_000 });
-    await expect.poll(() => page.evaluate(() => (window as any).__vNoteInkStrokeCount)).toBe(1);
+    await expect.poll(() => page.evaluate(() => (window as any).__sovereignNotesInkStrokeCount)).toBe(1);
 
     const before = await scrapeMetrics(request);
-    const laggedBefore = metricValue(before, 'v_note_realtime_events_total', { channel: 'page', result: 'lagged' });
+    const laggedBefore = metricValue(before, 'sovereign_notes_realtime_events_total', { channel: 'page', result: 'lagged' });
 
     // Freeze the viewer. `setTimeout` so this evaluate returns before the
     // loop starts; nothing below touches `page` until the loop is over.
@@ -1271,8 +1271,8 @@ test.describe('ink page channel', () => {
       .poll(
         () =>
           page.evaluate(() => ({
-            strokes: (window as any).__vNoteInkStrokeCount,
-            paper: (window as any).__vNoteInkPaper,
+            strokes: (window as any).__sovereignNotesInkStrokeCount,
+            paper: (window as any).__sovereignNotesInkPaper,
             status: document.querySelector('.live-status')?.textContent ?? '',
           })),
         { timeout: BLOCK_MS + 60_000, intervals: [1_000] },
@@ -1281,7 +1281,7 @@ test.describe('ink page channel', () => {
 
     const after = await scrapeMetrics(request);
     expect(
-      metricValue(after, 'v_note_realtime_events_total', { channel: 'page', result: 'lagged' }),
+      metricValue(after, 'sovereign_notes_realtime_events_total', { channel: 'page', result: 'lagged' }),
       'the viewer lagged, and the server counted it',
     ).toBeGreaterThan(laggedBefore);
   });
@@ -1502,9 +1502,9 @@ async function otherOwnerContext(): Promise<APIRequestContext> {
     const res = await ctx.post(tokenUrl, {
       form: {
         grant_type: 'client_credentials',
-        client_id: 'v-note-other-test',
+        client_id: 'sovereign-notes-other-test',
         client_secret: process.env.MOCK_OIDC_CLIENT_SECRET ?? '',
-        scope: 'openid profile email v-note:test:access',
+        scope: 'openid profile email sovereign-notes:test:access',
       },
     });
     expect(res.ok()).toBeTruthy();

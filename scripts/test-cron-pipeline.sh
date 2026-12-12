@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Validate the cron side of .woodpecker/ without running it (#469).
 #
-# v-note's first cron (prune-lane-markers) fires every workflow whose `when`
+# Sovereign Notes' first cron (prune-lane-markers) fires every workflow whose `when`
 # admits the `cron` event, so this enforces both sides:
 #   1. prune-lane-markers.yml runs on that cron only, and does nothing but
 #      prune lane markers: one lane-skip step in mode `prune`, with a whole

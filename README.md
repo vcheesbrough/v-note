@@ -1,4 +1,4 @@
-# v-note
+# Sovereign Notes
 
 
 
@@ -6,7 +6,7 @@ Self-hosted ink note capture and sync: native Android stylus authoring, owner-on
 
 ## Status
 
-**Iteration 2 (#146) merged** — `master` at **`0.2.0`**. MVP authentication: Authentik OIDC for **SPA** (cookie session), **Android** (PKCE + Keystore), and **API** (`GET /api/me`). Next: **#147** owner page library. **Task queue:** [v-notes Kanban board](https://bored.desync.link/boards/v-notes).
+**Iteration 2 (#146) merged** — `master` at **`0.2.0`**. MVP authentication: Authentik OIDC for **SPA** (cookie session), **Android** (PKCE + Keystore), and **API** (`GET /api/me`). Next: **#147** owner page library. **Task queue:** [sovereign-notes Kanban board](https://bored.desync.link/boards/v-notes).
 
 ## Quick start
 
@@ -17,7 +17,7 @@ Prerequisites: **Rust** (pinned by `rust-toolchain.toml`), **Docker**, **Trunk**
 just run-server
 curl http://localhost:8080/health
 curl http://localhost:8080/api/v10/meta
-# Runtime config comes from sovereign-config, overridable via VNOTE__* env vars.
+# Runtime config comes from sovereign-config, overridable via SOVEREIGN_NOTES__* env vars.
 # A bare run needs the database and OIDC groups set — see docs/DEV.md, or use
 # `just run-compose` for a ready-made local stack with mock OIDC.
 

@@ -12,26 +12,26 @@
 # reach anything declared here.
 version: 1
 metadata:
-  name: v-note OIDC (dev)
+  name: Sovereign Notes OIDC (dev)
   labels:
-    blueprints.goauthentik.io/description: "v-note OAuth2 provider and access scope — dev"
+    blueprints.goauthentik.io/description: "Sovereign Notes OAuth2 provider and access scope — dev"
 
 entries:
   - model: authentik_core.group
     state: present
     identifiers:
-      name: v-note-dev-users
+      name: sovereign-notes-dev-users
     attrs:
-      name: v-note-dev-users
+      name: sovereign-notes-dev-users
 
   - model: authentik_providers_oauth2.scopemapping
     state: present
     identifiers:
-      name: "v-note:dev:access"
+      name: "sovereign-notes:dev:access"
     attrs:
-      name: "v-note:dev:access"
-      scope_name: "v-note:dev:access"
-      description: "Grants access to v-note dev"
+      name: "sovereign-notes:dev:access"
+      scope_name: "sovereign-notes:dev:access"
+      description: "Grants access to Sovereign Notes dev"
       expression: |
         return {}
 
@@ -40,7 +40,7 @@ entries:
   # is the permission. Named exactly as the image's own blueprint
   # (docs/providers/authentik/otlp-collector-oidc.yaml upstream) names it, so the
   # estate has one `telemetry:write` mapping however many products attach it —
-  # which also means it is not v-note's alone to delete.
+  # which also means it is not Sovereign Notes' alone to delete.
   #
   # Per user or group? No: an authentik scope mapping is granted to every token
   # the provider mints for a client that asks for it — its expression can add
@@ -67,14 +67,14 @@ entries:
   # and `iss`, which let the server drop its dual-audience logic.
   #
   # The issuer derives from the **application slug**, so keeping the slug
-  # `v-note-dev` leaves the browser issuer unchanged and moves only Android.
+  # `sovereign-notes-dev` leaves the browser issuer unchanged and moves only Android.
   - model: authentik_providers_oauth2.oauth2provider
     state: present
     identifiers:
-      name: v-note-dev
+      name: sovereign-notes-dev
     attrs:
-      name: v-note-dev
-      client_id: v-note-dev
+      name: sovereign-notes-dev
+      client_id: sovereign-notes-dev
       client_type: public
       # Must be declared explicitly. A blueprint-created provider defaults to an
       # empty grant list, which makes Authentik reject every authorize request
@@ -85,9 +85,9 @@ entries:
         - authorization_code
         - refresh_token
       redirect_uris:
-        - url: "https://v-notes-dev.desync.link/auth/callback"
+        - url: "https://sovereign-notes-dev.desync.link/auth/callback"
           matching_mode: strict
-        - url: "https://v-notes-dev.desync.link/auth/mobile/callback"
+        - url: "https://sovereign-notes-dev.desync.link/auth/mobile/callback"
           matching_mode: strict
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, "authentik Self-signed Certificate"]]
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
@@ -108,7 +108,7 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
-        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "v-note:dev:access"]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, "sovereign-notes:dev:access"]]
         # #439: the ingest refuses a token without it. `profile` above is what
         # puts `preferred_username` in the access token, which the ingest also
         # requires — removing it would stop all client telemetry.
@@ -117,25 +117,25 @@ entries:
   - model: authentik_core.application
     state: present
     identifiers:
-      slug: v-note-dev
+      slug: sovereign-notes-dev
     attrs:
-      name: v-note (dev)
-      slug: v-note-dev
-      provider: !Find [authentik_providers_oauth2.oauth2provider, [name, v-note-dev]]
+      name: Sovereign Notes (dev)
+      slug: sovereign-notes-dev
+      provider: !Find [authentik_providers_oauth2.oauth2provider, [name, sovereign-notes-dev]]
 
   - model: authentik_policies.policybinding
     state: present
     identifiers:
       order: 0
-      target: !Find [authentik_core.application, [slug, v-note-dev]]
-      group: !Find [authentik_core.group, [name, v-note-dev-users]]
+      target: !Find [authentik_core.application, [slug, sovereign-notes-dev]]
+      group: !Find [authentik_core.group, [name, sovereign-notes-dev-users]]
     attrs:
       order: 0
       enabled: true
       negate: false
       timeout: 30
-      target: !Find [authentik_core.application, [slug, v-note-dev]]
-      group: !Find [authentik_core.group, [name, v-note-dev-users]]
+      target: !Find [authentik_core.application, [slug, sovereign-notes-dev]]
+      group: !Find [authentik_core.group, [name, sovereign-notes-dev-users]]
 
   # -------------------------------------------------------------------------
   # Live post-deploy smoke user (#179). The account smoke-web-live-* in
@@ -146,15 +146,15 @@ entries:
   # Least privilege, and each property is load-bearing:
   #   - `external`: no access to the authentik user or admin interfaces, only
   #     to applications its groups allow;
-  #   - `groups` is set wholesale to v-note-dev-users ONLY — never
-  #     v-note-dev-admins (the SQL console) or anything outside v-note;
+  #   - `groups` is set wholesale to sovereign-notes-dev-users ONLY — never
+  #     sovereign-notes-dev-admins (the SQL console) or anything outside Sovereign Notes;
   #   - its pages are disposable: the smoke deletes what it creates and sweeps
   #     abandoned `live-smoke-*` leftovers, and no human uses this account.
   # `email` is what the smoke asserts /api/me returns, so it must match
-  # V_NOTE_SMOKE_EMAIL in verify-tag-deploy.yml (scripts/test-authentik-blueprints.sh
+  # SOVEREIGN_NOTES_SMOKE_EMAIL in verify-tag-deploy.yml (scripts/test-authentik-blueprints.sh
   # checks both names match). `.invalid` so no mail can ever be delivered.
   #
-  # The password is the Woodpecker secret v_note_dev_smoke_password (a broker
+  # The password is the Woodpecker secret sovereign_notes_dev_smoke_password (a broker
   # leaf in sovereign-config, docs/DEPLOY.md → Secrets), substituted by the
   # plugin's `vars` at apply time — this file holds only the placeholder.
   # Rotate it by rewriting the leaf and pushing: the next apply sets it.
@@ -162,37 +162,37 @@ entries:
   - model: authentik_core.user
     state: present
     identifiers:
-      username: v-note-smoke-dev
+      username: sovereign-notes-smoke-dev
     attrs:
-      username: v-note-smoke-dev
-      name: v-note live smoke (dev)
-      email: v-note-smoke-dev@smoke.invalid
+      username: sovereign-notes-smoke-dev
+      name: Sovereign Notes live smoke (dev)
+      email: sovereign-notes-smoke-dev@smoke.invalid
       type: external
-      path: v-note/smoke
+      path: sovereign-notes/smoke
       is_active: true
       attributes:
-        v-note/smoke-user: true
+        sovereign-notes/smoke-user: true
       groups:
-        - !Find [authentik_core.group, [name, v-note-dev-users]]
-      password: "${V_NOTE_DEV_SMOKE_PASSWORD}"
+        - !Find [authentik_core.group, [name, sovereign-notes-dev-users]]
+      password: "${SOVEREIGN_NOTES_DEV_SMOKE_PASSWORD}"
 
   # -------------------------------------------------------------------------
   # SQL console (#299) — a *separate* application with its own provider and its
-  # own group, so that "can use v-note" and "can read every row of everyone's
+  # own group, so that "can use Sovereign Notes" and "can read every row of everyone's
   # notes" stay different facts. Nothing above is affected.
   #
   # Note #214 §3's "admins must be in both groups" does NOT apply here: that
-  # described an admin surface inside the v-note application, where the
-  # v-note-dev-users binding was evaluated first. This is its own application
-  # with its own binding, so membership of v-note-dev-admins alone is enough.
+  # described an admin surface inside the Sovereign Notes application, where the
+  # sovereign-notes-dev-users binding was evaluated first. This is its own application
+  # with its own binding, so membership of sovereign-notes-dev-admins alone is enough.
   # -------------------------------------------------------------------------
 
   - model: authentik_core.group
     state: present
     identifiers:
-      name: v-note-dev-admins
+      name: sovereign-notes-dev-admins
     attrs:
-      name: v-note-dev-admins
+      name: sovereign-notes-dev-admins
 
   # The first proxy provider declared by a blueprint in either repo — every one
   # of the eleven live ones was made by hand in the UI. If this entry does not
@@ -207,10 +207,10 @@ entries:
   - model: authentik_providers_proxy.proxyprovider
     state: present
     identifiers:
-      name: v-note-sql-console-dev
+      name: sovereign-notes-sql-console-dev
     attrs:
-      name: v-note-sql-console-dev
-      external_host: "https://v-notes-dev.desync.link"
+      name: sovereign-notes-sql-console-dev
+      external_host: "https://sovereign-notes-dev.desync.link"
       mode: forward_single
       authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
       invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
@@ -218,25 +218,25 @@ entries:
   - model: authentik_core.application
     state: present
     identifiers:
-      slug: v-note-sql-console-dev
+      slug: sovereign-notes-sql-console-dev
     attrs:
-      name: v-note SQL console (dev)
-      slug: v-note-sql-console-dev
-      provider: !Find [authentik_providers_proxy.proxyprovider, [name, v-note-sql-console-dev]]
+      name: Sovereign Notes SQL console (dev)
+      slug: sovereign-notes-sql-console-dev
+      provider: !Find [authentik_providers_proxy.proxyprovider, [name, sovereign-notes-sql-console-dev]]
 
   - model: authentik_policies.policybinding
     state: present
     identifiers:
       order: 0
-      target: !Find [authentik_core.application, [slug, v-note-sql-console-dev]]
-      group: !Find [authentik_core.group, [name, v-note-dev-admins]]
+      target: !Find [authentik_core.application, [slug, sovereign-notes-sql-console-dev]]
+      group: !Find [authentik_core.group, [name, sovereign-notes-dev-admins]]
     attrs:
       order: 0
       enabled: true
       negate: false
       timeout: 30
-      target: !Find [authentik_core.application, [slug, v-note-sql-console-dev]]
-      group: !Find [authentik_core.group, [name, v-note-dev-admins]]
+      target: !Find [authentik_core.application, [slug, sovereign-notes-sql-console-dev]]
+      group: !Find [authentik_core.group, [name, sovereign-notes-dev-admins]]
 
   # 🚫 There is deliberately NO `authentik_outposts.outpost` entry here, and
   # adding one would be a LAN-wide outage waiting to happen.
@@ -257,7 +257,7 @@ entries:
   # already repointed at the unified provider before these are deleted.
   #
   # Blueprint identity is `name`/`slug`, so the browser provider is *renamed*
-  # (v-note-browser-dev → v-note-dev) rather than edited in place; without
+  # (sovereign-notes-browser-dev → sovereign-notes-dev) rather than edited in place; without
   # this the old confidential object would survive as an orphan, still holding a
   # usable client secret.
   # -------------------------------------------------------------------------
@@ -265,14 +265,14 @@ entries:
   - model: authentik_core.application
     state: absent
     identifiers:
-      slug: v-note-android-dev
+      slug: sovereign-notes-android-dev
 
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers:
-      name: v-note-android-dev
+      name: sovereign-notes-android-dev
 
   - model: authentik_providers_oauth2.oauth2provider
     state: absent
     identifiers:
-      name: v-note-browser-dev
+      name: sovereign-notes-browser-dev

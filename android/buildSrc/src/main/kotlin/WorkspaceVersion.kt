@@ -18,7 +18,7 @@ object WorkspaceVersion {
             ?.takeIf { it.isNotEmpty() }
 
     /**
-     * CI injects the computed release tag (e.g. 0.4.1) via `V_NOTE_RELEASE` so versionName
+     * CI injects the computed release tag (e.g. 0.4.1) via `SOVEREIGN_NOTES_RELEASE` so versionName
      * matches the deployed image; otherwise the cargo version is used. Fails loudly rather
      * than shipping a placeholder version.
      */
@@ -29,7 +29,7 @@ object WorkspaceVersion {
         injectedRelease?.trim()?.takeIf { it.isNotEmpty() }
             ?: cargoToml?.let(::cargoVersion)
             ?: throw IllegalStateException(
-                "Cannot determine the app version: V_NOTE_RELEASE is unset and no " +
+                "Cannot determine the app version: SOVEREIGN_NOTES_RELEASE is unset and no " +
                     "`version = \"…\"` line was found in the root Cargo.toml.",
             )
 

@@ -1,4 +1,4 @@
-//! What `permessage-deflate` (#342) is actually worth on a v-note replay, and
+//! What `permessage-deflate` (#342) is actually worth on a Sovereign Notes replay, and
 //! whether the level this server ships is the right one.
 //!
 //! #342 predicts **~4.2x** on a coalesced replay frame, but its table does not

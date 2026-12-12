@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/drawing-settings-update.schema.json",
+  "$id": "https://sovereign-notes/schemas/drawing-settings-update.schema.json",
   "title": "DrawingSettingsUpdate",
   "description": "PATCH /settings/drawing (#260, protocol 10): a change to some of the user's drawing settings. What it does not name is left as it is. `crates/protocol::DrawingSettingsUpdate` is the source of truth.",
   "type": "object",

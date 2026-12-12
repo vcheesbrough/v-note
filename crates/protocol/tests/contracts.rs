@@ -36,7 +36,7 @@ fn deserializes_health_fixture() {
 fn deserializes_meta_fixture() {
     let parsed: MetaResponse =
         serde_json::from_str(&fixture("meta.json")).expect("meta fixture should parse");
-    assert_eq!(parsed.app_name, "v-note");
+    assert_eq!(parsed.app_name, "sovereign-notes");
     assert_eq!(parsed.protocol_version, PROTOCOL_VERSION);
 }
 
@@ -44,7 +44,7 @@ fn deserializes_meta_fixture() {
 fn deserializes_me_fixture() {
     let parsed: MeResponse =
         serde_json::from_str(&fixture("me.json")).expect("me fixture should parse");
-    assert_eq!(parsed.sub, "v-note-test-service-account");
+    assert_eq!(parsed.sub, "sovereign-notes-test-service-account");
     assert_eq!(parsed.email.as_deref(), Some("test@example.com"));
 }
 
@@ -52,7 +52,7 @@ fn deserializes_me_fixture() {
 fn deserializes_telemetry_config_fixture() {
     let parsed: TelemetryConfigResponse = serde_json::from_str(&fixture("telemetry-config.json"))
         .expect("telemetry config fixture should parse");
-    assert_eq!(parsed.endpoint, "https://v-notes-dev.desync.link");
+    assert_eq!(parsed.endpoint, "https://sovereign-notes-dev.desync.link");
     assert!(!parsed.access_token.is_empty());
     assert_eq!(parsed.expires_at, 1_790_000_000);
 }

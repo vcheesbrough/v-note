@@ -8,22 +8,22 @@
       "requestMappings": [
         {
           "requestParam": "client_id",
-          "match": "v-note-test",
+          "match": "sovereign-notes-test",
           "claims": {
             "sub": "local-test-user",
-            "aud": ["v-note-test"],
-            "scope": "openid profile email v-note:test:access",
+            "aud": ["sovereign-notes-test"],
+            "scope": "openid profile email sovereign-notes:test:access",
             "preferred_username": "local-test-user",
             "email": "test@example.com"
           }
         },
         {
           "requestParam": "client_id",
-          "match": "v-note-android-test",
+          "match": "sovereign-notes-android-test",
           "claims": {
             "sub": "local-android-user",
-            "aud": ["v-note-android-test"],
-            "scope": "openid profile email v-note:test:access",
+            "aud": ["sovereign-notes-android-test"],
+            "scope": "openid profile email sovereign-notes:test:access",
             "preferred_username": "local-android-user",
             "email": "android@example.com"
           }

@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "v-note API: outside the protocol versions",
+    "title": "sovereign-notes API: outside the protocol versions",
     "description": "What a client can call before it has negotiated a protocol version, and what never belongs to one: the version handshake, the liveness probe, the browser's sign-in redirects, Android's asset links, and these OpenAPI documents. None of it needs credentials, and none of it changes shape.\n\nEverything else is an operation of a protocol version. `POST /api/versions` lists the versions this server serves; a version `vN` owns the routes under `/api/vN/` and is described by its own document, `/api/openapi/vN.json`.\n\nA request on a route of a version this server does not serve, retired or never served, is answered `426` with a `VersionNotServed` body before anything else is looked at. The request was not executed: handshake again and repeat it on a served version.\n\nAn error response's body is a short `text/plain` message for a person reading a log. It is not part of the contract: clients act on the status alone.",
     "version": "unversioned"
   },

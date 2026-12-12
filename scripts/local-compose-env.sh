@@ -48,7 +48,7 @@ else
   # password the existing volume rejects with a bare auth failure. When docker
   # is absent or unreachable there is nothing to check, and generation goes on.
   DB_VOLUME=$(sed -n 's/^DB_VOLUME=//p' "$COMPOSE_ENV" | tail -n 1)
-  DB_VOLUME=${DB_VOLUME:-v-note-local-db}
+  DB_VOLUME=${DB_VOLUME:-sovereign-notes-local-db}
   if command -v docker >/dev/null 2>&1 \
     && docker volume inspect "$DB_VOLUME" >/dev/null 2>&1; then
     echo "ERROR: volume $DB_VOLUME exists but deploy/.env has no POSTGRES_PASSWORD." >&2

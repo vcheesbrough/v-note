@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/stroke-style.schema.json",
+  "$id": "https://sovereign-notes/schemas/stroke-style.schema.json",
   "title": "StrokeStyle",
   "description": "A drawing style (`crates/protocol::StrokeStyle`): what a stroke snapshots at stylus-down, and what a tool preset in the user's drawing settings holds.",
   "type": "object",

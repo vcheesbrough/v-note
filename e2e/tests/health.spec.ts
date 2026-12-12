@@ -12,8 +12,8 @@ test('metrics endpoint exposes Prometheus scrape output', async ({ request }) =>
   expect(res.headers()['content-type']).toContain('text/plain');
 
   const body = await res.text();
-  expect(body).toContain('v_note_build_info');
-  expect(body).toContain('v_note_http_requests_total');
+  expect(body).toContain('sovereign_notes_build_info');
+  expect(body).toContain('sovereign_notes_http_requests_total');
 });
 
 test('request id is echoed as correlation metadata', async ({ request }) => {

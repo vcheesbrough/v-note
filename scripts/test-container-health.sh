@@ -3,7 +3,7 @@
 # command it runs and the HEALTHCHECK.
 #
 # Three things depend on that healthcheck and none of them can tell you it is
-# wrong: the deploy gate (scripts/deploy-v-note.sh polls the container's status
+# wrong: the deploy gate (scripts/deploy-sovereign-notes.sh polls the container's status
 # instead of probing the app itself), the e2e stack's `service_healthy`
 # conditions, and whoever reads `docker ps` on mini. A healthcheck that silently
 # stopped working would make all three report green — the deploy gate would wait
@@ -24,8 +24,8 @@ EXPECTED_TIMEOUT=3000000000        #  3s
 EXPECTED_START_PERIOD=60000000000  # 60s
 EXPECTED_RETRIES=3
 # The process name is what shows in `ps` / `docker top` on mini (#379).
-EXPECTED_CMD='[./v-note-server]'
-EXPECTED_BINARY=/app/v-note-server
+EXPECTED_CMD='[./sovereign-notes-server]'
+EXPECTED_BINARY=/app/sovereign-notes-server
 
 FAILURES=0
 pass() { echo "  ok   — $1"; }
@@ -60,7 +60,7 @@ json_field() {
 
 echo "==> command on $IMAGE"
 
-assert_eq "runs the server as ./v-note-server" "$(field '.Config.Cmd')" "$EXPECTED_CMD"
+assert_eq "runs the server as ./sovereign-notes-server" "$(field '.Config.Cmd')" "$EXPECTED_CMD"
 # The command naming a file the image does not have would only surface as a
 # container that exits at start, so check the binary itself is there. Run with
 # `test` as the entrypoint: the server never starts, and no config is needed.

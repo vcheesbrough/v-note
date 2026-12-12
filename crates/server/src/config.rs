@@ -5,7 +5,7 @@
 //!   2. the managed [`sovereign-config`] subtree — added **only** when the access
 //!      URL is present (`SOVEREIGN_CONFIG_ACCESS_URL_FILE` / `SOVEREIGN_CONFIG_ACCESS_URL`),
 //!      so local dev and e2e (which have no sovereign-config server) fall back to plain env;
-//!   3. environment overrides under the `VNOTE__` prefix with a `__` nesting separator.
+//!   3. environment overrides under the `SOVEREIGN_NOTES__` prefix with a `__` nesting separator.
 //!
 //! Each top-level group is its own self-contained DTO deserialized from its own
 //! sub-branch (`database`, `oidc`, `observability`, `android`, `realtime`,
@@ -33,10 +33,10 @@ const SOVEREIGN_ACCESS_URL: &str = "SOVEREIGN_CONFIG_ACCESS_URL";
 
 /// Prefix + separator for the environment override layer.
 ///
-/// `VNOTE__OIDC__CLIENT-ID=…` maps to the `oidc.client-id` leaf. Multi-word leaf
+/// `SOVEREIGN_NOTES__OIDC__CLIENT-ID=…` maps to the `oidc.client-id` leaf. Multi-word leaf
 /// segments are kebab-case to match sovereign-config path segments (which forbid
 /// `_`), so the same key overrides across every layer.
-const ENV_PREFIX: &str = "VNOTE";
+const ENV_PREFIX: &str = "SOVEREIGN_NOTES";
 const ENV_SEPARATOR: &str = "__";
 
 /// A configuration failure, carrying enough to locate the offending group/field
@@ -175,10 +175,10 @@ pub fn log_sovereign_protocol(version: Option<&str>) {
     }
 }
 
-/// The environment override layer. `VNOTE__OIDC__CLIENT-ID` → `oidc.client-id`.
+/// The environment override layer. `SOVEREIGN_NOTES__OIDC__CLIENT-ID` → `oidc.client-id`.
 ///
-/// Also accepts the snake_case spelling (`VNOTE__OIDC__CLIENT_ID`), because `-` is
-/// not legal in a POSIX shell variable name — `VNOTE__A__B-C=x` is parsed as a
+/// Also accepts the snake_case spelling (`SOVEREIGN_NOTES__OIDC__CLIENT_ID`), because `-` is
+/// not legal in a POSIX shell variable name — `SOVEREIGN_NOTES__A__B-C=x` is parsed as a
 /// command, not an assignment, so the kebab form is unusable from a plain shell.
 fn env_source() -> KebabCaseEnvironment {
     KebabCaseEnvironment(
@@ -282,7 +282,7 @@ fn apply_defaults(
         ("database.port", "5432"),
         ("observability.otlp-protocol", "grpc"),
         ("observability.otlp-timeout-ms", "2000"),
-        ("observability.service-name", "v-note"),
+        ("observability.service-name", "sovereign-notes"),
         ("observability.metrics-addr", "0.0.0.0:9090"),
         // Plain-HTTP fallback port; TLS (when configured) always binds :443.
         ("server.http-port", "8080"),
@@ -297,6 +297,10 @@ fn apply_defaults(
         // Client telemetry (#439). Blank is "off"; present so the
         // `client-telemetry` sub-branch always exists.
         ("client-telemetry.endpoint", ""),
+        // The one-off import from the pre-rename database (#658). Blank is
+        // "nothing to import"; present so the sub-branch always exists.
+        ("legacy-database.host", ""),
+        ("legacy-database.port", "5432"),
     ];
     let mut builder = builder;
     for (key, value) in defaults {
@@ -367,6 +371,73 @@ impl ValidatedConfig for DatabaseConfig {
         require_non_empty("database.name", &self.name)?;
         require_non_empty("database.user", &self.user)?;
         require_non_empty("database.password", &self.password)?;
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// legacy-database
+// ---------------------------------------------------------------------------
+
+/// Where `migrate` copies the pre-rename database from (#658). Read by the
+/// `migrate` subcommand only; the server never loads this group.
+///
+/// A blank `host` means there is nothing to import, which is every environment
+/// that never ran under the old name. The password is a **file** (a compose
+/// secret), never a leaf: it belongs to the old database, and only the one-shot
+/// `migrate` container may hold it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct LegacyDatabaseConfig {
+    #[serde(default, deserialize_with = "blank_as_none")]
+    pub host: Option<String>,
+    pub port: u16,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub user: String,
+    #[serde(default, deserialize_with = "blank_as_none")]
+    pub password_file: Option<PathBuf>,
+}
+
+/// A configured legacy database: every field [`LegacyDatabaseConfig`] needs
+/// once `host` is set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegacyDatabase {
+    pub host: String,
+    pub port: u16,
+    pub name: String,
+    pub user: String,
+    pub password_file: PathBuf,
+}
+
+impl LegacyDatabaseConfig {
+    /// The database to import from, or `None` when no import is configured.
+    pub fn source(&self) -> Option<LegacyDatabase> {
+        let host = self.host.clone()?;
+        Some(LegacyDatabase {
+            host,
+            port: self.port,
+            name: self.name.clone(),
+            user: self.user.clone(),
+            password_file: self.password_file.clone()?,
+        })
+    }
+}
+
+impl ValidatedConfig for LegacyDatabaseConfig {
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.host.is_none() {
+            return Ok(());
+        }
+        require_non_empty("legacy-database.name", &self.name)?;
+        require_non_empty("legacy-database.user", &self.user)?;
+        if self.password_file.is_none() {
+            return Err(ConfigError::invalid(
+                "legacy-database.password-file",
+                "must be set when legacy-database.host is",
+            ));
+        }
         Ok(())
     }
 }
@@ -665,12 +736,12 @@ impl ValidatedConfig for ClientTelemetryConfig {
 // ---------------------------------------------------------------------------
 
 /// How the process exposes itself. These are image-internal (identical across
-/// deployments), so they come from config defaults or `VNOTE__SERVER__*` overrides
+/// deployments), so they come from config defaults or `SOVEREIGN_NOTES__SERVER__*` overrides
 /// set by the image.
 ///
 /// **Do not put a `server/*` leaf in sovereign-config.** That is a convention, not
 /// an enforced boundary: the sovereign layer is merged wholesale, so a `server/*`
-/// leaf would be picked up like any other. The image's `VNOTE__SERVER__*` env vars
+/// leaf would be picked up like any other. The image's `SOVEREIGN_NOTES__SERVER__*` env vars
 /// out-rank it for `tls-cert`, `tls-key` and `static-dir` (env is the top layer),
 /// but `http-port` has no such override and a remote value would win over the
 /// default. Deliberately unenforced: no `server` branch exists in either env

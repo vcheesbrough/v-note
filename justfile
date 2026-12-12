@@ -15,9 +15,9 @@ run-spa:
 run-compose:
     ./scripts/local-compose-env.sh
     VERSION="$(git describe --tags --always --dirty)" && \
-    docker build -f Dockerfile.web -t registry.desync.link/v-note:local \
+    docker build -f Dockerfile.web -t registry.desync.link/sovereign-notes:local \
       --secret id=github_token,env=GITHUB_TOKEN \
-      --build-arg V_NOTE_RELEASE="$VERSION" \
+      --build-arg SOVEREIGN_NOTES_RELEASE="$VERSION" \
       --build-arg OCI_IMAGE_VERSION="$VERSION" \
       --build-arg OCI_IMAGE_REVISION="$(git rev-parse HEAD)" \
       --build-arg OCI_IMAGE_CREATED="$(git log -1 --format=%cI)" \
@@ -54,28 +54,28 @@ android-instrumented-docker api="36":
       --build-arg OCI_IMAGE_VERSION="$(git describe --tags --always --dirty)" \
       --build-arg OCI_IMAGE_REVISION="$(git rev-parse HEAD)" \
       --build-arg OCI_IMAGE_CREATED="$(git log -1 --format=%cI)" \
-      -t v-note-android-instrumented:local-api{{api}} .
+      -t sovereign-notes-android-instrumented:local-api{{api}} .
     if [ -c /dev/kvm ]; then
-      docker run --rm --privileged --device=/dev/kvm v-note-android-instrumented:local-api{{api}}
+      docker run --rm --privileged --device=/dev/kvm sovereign-notes-android-instrumented:local-api{{api}}
     else
-      docker run --rm --privileged v-note-android-instrumented:local-api{{api}}
+      docker run --rm --privileged sovereign-notes-android-instrumented:local-api{{api}}
     fi
 
 # The post-deploy Android smoke (#457) as CI runs it: install the APK a deployed
 # host serves on an emulator, start it, wait for its /health verdict. `release`
 # defaults to whatever the host says it runs. Read-only against the host.
-android-live-smoke host="v-notes-dev.desync.link" release="" api="36":
+android-live-smoke host="sovereign-notes-dev.desync.link" release="" api="36":
     REF='{{android_build_box_image}}' && \
     docker build -f Dockerfile.android --target emulator \
       --build-arg BUILD_BOX_IMAGE_NAME="${REF%@*}" \
       --build-arg BUILD_BOX_IMAGE_DIGEST="${REF#*@}" \
       --build-arg ANDROID_API_LEVEL={{api}} \
-      -t v-note-android-emulator:local-api{{api}} .
+      -t sovereign-notes-android-emulator:local-api{{api}} .
     RELEASE='{{release}}' && \
     RELEASE="${RELEASE:-$(curl -fsS https://{{host}}/api/v10/meta | sed -E 's/.*"app_version":"([^"]*)".*/\1/')}" && \
     docker run --rm -i --privileged $([ -c /dev/kvm ] && echo --device=/dev/kvm) \
-      -e V_NOTE_HOST={{host}} -e V_NOTE_RELEASE="$RELEASE" \
-      v-note-android-emulator:local-api{{api}} \
+      -e SOVEREIGN_NOTES_HOST={{host}} -e SOVEREIGN_NOTES_RELEASE="$RELEASE" \
+      sovereign-notes-android-emulator:local-api{{api}} \
       bash -c 'cat > /tmp/smoke-android-live.sh && exec bash /tmp/smoke-android-live.sh < /dev/null' \
       < scripts/smoke-android-live.sh
 
@@ -91,11 +91,11 @@ android-install: build-android android-reverse
 # Server must be running: `just run-server` in another terminal.
 android-run: android-install
     source scripts/android-env.sh
-    adb shell am start -n link.desync.vnote.dev/link.desync.vnote.MainActivity
+    adb shell am start -n link.desync.sovereignnotes.dev/link.desync.sovereignnotes.MainActivity
 
 e2e:
     export OCI_IMAGE_VERSION=local OCI_IMAGE_REVISION="$(git rev-parse HEAD)" OCI_IMAGE_CREATED="$(git log -1 --format=%cI)" && \
-    TEST_IMAGE=v-note:local docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml up --build --force-recreate --abort-on-container-exit --exit-code-from playwright
+    TEST_IMAGE=sovereign-notes:local docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml up --build --force-recreate --abort-on-container-exit --exit-code-from playwright
 
 # The golden fixtures and JSON Schemas against the wire types, then the OpenAPI
 # documents (#165): pinned copies current, well-formed, and true to the router.

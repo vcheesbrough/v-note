@@ -18,7 +18,7 @@
         errorLine1="    var stylusStartTime by remember { mutableStateOf(0L) }"
         errorLine2="                                      ~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/link/desync/vnote/ink/InkCanvas.kt"
+            file="src/main/java/link/desync/sovereignnotes/ink/InkCanvas.kt"
             line="71"
             column="39"/>
     </issue>
@@ -29,7 +29,7 @@
         errorLine1="                Uri.parse(config.issuerUrl),"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/link/desync/vnote/auth/AuthRepository.kt"
+            file="src/main/java/link/desync/sovereignnotes/auth/AuthRepository.kt"
             line="39"
             column="17"/>
     </issue>
@@ -40,7 +40,7 @@
         errorLine1="                    Uri.parse(config.redirectUri),"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/link/desync/vnote/auth/AuthRepository.kt"
+            file="src/main/java/link/desync/sovereignnotes/auth/AuthRepository.kt"
             line="65"
             column="21"/>
     </issue>
@@ -51,7 +51,7 @@
         errorLine1="            Intent(Intent.ACTION_VIEW, Uri.parse(config.endSessionUrl))"
         errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/link/desync/vnote/auth/AuthRepository.kt"
+            file="src/main/java/link/desync/sovereignnotes/auth/AuthRepository.kt"
             line="152"
             column="40"/>
     </issue>
@@ -62,7 +62,7 @@
         errorLine1="        prefs"
         errorLine2="        ^">
         <location
-            file="src/main/java/link/desync/vnote/auth/TokenStore.kt"
+            file="src/main/java/link/desync/sovereignnotes/auth/TokenStore.kt"
             line="24"
             column="9"/>
     </issue>
@@ -73,7 +73,7 @@
         errorLine1="        prefs.edit().clear().apply()"
         errorLine2="        ~~~~~~~~~~~~">
         <location
-            file="src/main/java/link/desync/vnote/auth/TokenStore.kt"
+            file="src/main/java/link/desync/sovereignnotes/auth/TokenStore.kt"
             line="44"
             column="9"/>
     </issue>
@@ -84,7 +84,7 @@
         errorLine1="internal fun parseColor(value: String): Color = Color(android.graphics.Color.parseColor(value))"
         errorLine2="                                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/link/desync/vnote/ink/ToolPalette.kt"
+            file="src/main/java/link/desync/sovereignnotes/ink/ToolPalette.kt"
             line="198"
             column="55"/>
     </issue>

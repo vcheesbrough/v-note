@@ -108,9 +108,9 @@ test.describe('auth — rejection', () => {
     const tokenRes = await ctx.post(tokenUrl!, {
       form: {
         grant_type: 'client_credentials',
-        client_id: 'v-note-other-test',
+        client_id: 'sovereign-notes-other-test',
         client_secret: process.env.MOCK_OIDC_CLIENT_SECRET,
-        scope: 'openid profile email v-note:test:access',
+        scope: 'openid profile email sovereign-notes:test:access',
       },
     });
     expect(tokenRes.ok()).toBeTruthy();
@@ -125,7 +125,7 @@ test.describe('auth — rejection', () => {
     const res = await apiCtx.get('/api/v10/me');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.sub).toBe('v-note-other-test-user');
+    expect(body.sub).toBe('sovereign-notes-other-test-user');
     await apiCtx.dispose();
     await ctx.dispose();
   });
@@ -140,9 +140,9 @@ test.describe('auth — rejection', () => {
     const tokenRes = await ctx.post(tokenUrl!, {
       form: {
         grant_type: 'client_credentials',
-        client_id: 'v-note-legacy-android-test',
+        client_id: 'sovereign-notes-legacy-android-test',
         client_secret: process.env.MOCK_OIDC_CLIENT_SECRET,
-        scope: 'openid profile email v-note:test:access',
+        scope: 'openid profile email sovereign-notes:test:access',
       },
     });
     expect(tokenRes.ok()).toBeTruthy();
@@ -168,9 +168,9 @@ test.describe('auth — rejection', () => {
     const tokenRes = await ctx.post(tokenUrl!, {
       form: {
         grant_type: 'client_credentials',
-        client_id: 'v-note-test-wrong',
+        client_id: 'sovereign-notes-test-wrong',
         client_secret: process.env.MOCK_OIDC_CLIENT_SECRET,
-        scope: 'openid profile email v-note:wrong:access',
+        scope: 'openid profile email sovereign-notes:wrong:access',
       },
     });
     expect(tokenRes.ok()).toBeTruthy();

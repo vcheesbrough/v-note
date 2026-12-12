@@ -18,7 +18,7 @@ import {
 
 export * from '@playwright/test';
 
-const BINDING = '__vnoteCspViolation';
+const BINDING = '__sovereignNotesCspViolation';
 
 const watched = new WeakSet<BrowserContext>();
 

@@ -218,10 +218,10 @@ async fn metrics_text() -> String {
     .expect("utf-8")
 }
 
-/// The value of `v_note_settings_updates_total{result="…"}`; 0 before its
+/// The value of `sovereign_notes_settings_updates_total{result="…"}`; 0 before its
 /// first increment.
 async fn updates_counted(result: &str) -> u64 {
-    let series = format!("v_note_settings_updates_total{{result=\"{result}\"}} ");
+    let series = format!("sovereign_notes_settings_updates_total{{result=\"{result}\"}} ");
     metrics_text()
         .await
         .lines()

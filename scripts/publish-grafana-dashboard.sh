@@ -7,7 +7,7 @@
 # inputs, so another application repo can copy this unchanged.
 #
 # Environment:
-#   GRAFANA_FOLDER_UID      folder to publish into (v-note: `v-note`, under Applications)
+#   GRAFANA_FOLDER_UID      folder to publish into (sovereign-notes: `sovereign-notes`, under Applications)
 #   RELEASE_TAG             release being deployed — goes into the version message
 #   COMMIT_SHA              commit being deployed — goes into the version message
 #   GRAFANA_MESSAGE_PREFIX  optional version-message prefix; defaults to GRAFANA_FOLDER_UID

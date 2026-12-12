@@ -73,8 +73,11 @@ mod tests {
 
     #[test]
     fn endpoint_is_handed_out_without_a_trailing_slash() {
-        let url = url::Url::parse("https://v-notes-dev.desync.link").expect("url");
-        assert_eq!(client_endpoint(&url), "https://v-notes-dev.desync.link");
+        let url = url::Url::parse("https://sovereign-notes-dev.desync.link").expect("url");
+        assert_eq!(
+            client_endpoint(&url),
+            "https://sovereign-notes-dev.desync.link"
+        );
         let url = url::Url::parse("https://localhost:4318/").expect("url");
         assert_eq!(client_endpoint(&url), "https://localhost:4318");
     }

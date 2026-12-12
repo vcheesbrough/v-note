@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/versions-request.schema.json",
+  "$id": "https://sovereign-notes/schemas/versions-request.schema.json",
   "title": "VersionsRequest",
   "description": "Request of the handshake, POST /api/versions: every protocol version the client speaks, most preferred first. The handshake is unversioned, so this shape is frozen.",
   "type": "object",

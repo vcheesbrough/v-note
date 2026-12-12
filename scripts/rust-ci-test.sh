@@ -24,15 +24,15 @@ if [ -z "${GITHUB_TOKEN:-}" ]; then
   exit 1
 fi
 
-name="v-note-rust-ci-pg-${CI_PIPELINE_NUMBER:-local}-$$"
+name="sovereign-notes-rust-ci-pg-${CI_PIPELINE_NUMBER:-local}-$$"
 started=$(date +%s)
 
 # The traps below cannot run if the step is SIGKILLed (a Woodpecker cancel or
 # timeout), which would leave this container running on the CI host. Reap any
 # labelled sidecar more than an hour old first; a live run is never that old,
 # so concurrent pipelines are safe.
-docker ps --filter label=v-note.rust-ci-test=true \
-  --format '{{.ID}} {{.Label "v-note.rust-ci-test.started"}}' |
+docker ps --filter label=sovereign-notes.rust-ci-test=true \
+  --format '{{.ID}} {{.Label "sovereign-notes.rust-ci-test.started"}}' |
   while read -r id since; do
     # No start stamp: not a sidecar this reaper can age, so leave it alone.
     case "$since" in '' | *[!0-9]*) continue ;; esac
@@ -48,15 +48,15 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 docker run -d --rm --name "$name" \
-  --label v-note.rust-ci-test=true --label v-note.rust-ci-test.started="$started" \
-  -e POSTGRES_USER=v_note -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" -e POSTGRES_DB=v_note \
+  --label sovereign-notes.rust-ci-test=true --label sovereign-notes.rust-ci-test.started="$started" \
+  -e POSTGRES_USER=sovereign_notes -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" -e POSTGRES_DB=sovereign_notes \
   "$POSTGRES_IMAGE" >/dev/null
 
 # Probe over TCP on purpose: the image's first-boot init runs a temporary server
 # on the Unix socket only, so a socket probe can pass just before that restarts.
 ready=""
 for _ in $(seq 1 60); do
-  if docker exec "$name" pg_isready -h 127.0.0.1 -U v_note -d v_note >/dev/null 2>&1; then
+  if docker exec "$name" pg_isready -h 127.0.0.1 -U sovereign_notes -d sovereign_notes >/dev/null 2>&1; then
     ready=yes
     break
   fi
@@ -76,5 +76,5 @@ fi
 
 docker build -f Dockerfile.rust-ci --target test --output type=cacheonly \
   --secret id=github_token,env=GITHUB_TOKEN \
-  --build-arg DATABASE_URL="postgres://v_note:${POSTGRES_PASSWORD}@${ip}:5432/v_note" \
+  --build-arg DATABASE_URL="postgres://sovereign_notes:${POSTGRES_PASSWORD}@${ip}:5432/sovereign_notes" \
   .

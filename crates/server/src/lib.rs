@@ -2,6 +2,7 @@ mod api;
 pub mod auth;
 pub mod config;
 pub mod csp;
+pub mod migrate;
 pub mod observability;
 #[cfg(all(test, feature = "postgres-tests"))]
 mod paper_check_tests;
@@ -54,11 +55,11 @@ pub struct AppState {
     pub telemetry_endpoint: Option<Arc<str>>,
 }
 
-/// The build version: the release tag baked in at compile time (`V_NOTE_RELEASE`,
+/// The build version: the release tag baked in at compile time (`SOVEREIGN_NOTES_RELEASE`,
 /// injected by `Dockerfile.web`), falling back to the crate version for local builds.
 /// A build constant, not runtime config — mirrors how the SPA sources its version.
 pub fn app_version() -> &'static str {
-    match option_env!("V_NOTE_RELEASE") {
+    match option_env!("SOVEREIGN_NOTES_RELEASE") {
         Some(release) if !release.is_empty() => release,
         _ => env!("CARGO_PKG_VERSION"),
     }
@@ -134,7 +135,7 @@ pub async fn build_app_router(
         .connect_with(database_connect_options(database))
         .await
         .map_err(StartupError::DatabaseConnect)?;
-    sqlx::migrate!("./migrations")
+    migrate::migrator()
         .run(&pool)
         .await
         .map_err(StartupError::DatabaseMigrate)?;
@@ -174,7 +175,7 @@ fn telemetry_endpoint(endpoint: Option<&url::Url>) -> Option<Arc<str>> {
     }
 }
 
-fn database_connect_options(database: &DatabaseConfig) -> PgConnectOptions {
+pub(crate) fn database_connect_options(database: &DatabaseConfig) -> PgConnectOptions {
     PgConnectOptions::new()
         .host(&database.host)
         .port(database.port)
@@ -399,9 +400,9 @@ impl AppState {
             app_version: "test".to_string(),
             auth: Arc::new(AuthConfig {
                 issuer_url: "http://mock-oidc:8080/default".to_string(),
-                client_id: "v-note-test".to_string(),
+                client_id: "sovereign-notes-test".to_string(),
                 redirect_uri: "https://app:443/auth/callback".to_string(),
-                required_scope: "v-note:test:access".to_string(),
+                required_scope: "sovereign-notes:test:access".to_string(),
                 end_session_url: None,
                 authorize_endpoint: "http://mock-oidc:8080/default/authorize".to_string(),
                 token_endpoint: "http://mock-oidc:8080/default/token".to_string(),

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/health.schema.json",
+  "$id": "https://sovereign-notes/schemas/health.schema.json",
   "title": "HealthResponse",
   "type": "object",
   "additionalProperties": false,

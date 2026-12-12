@@ -46,7 +46,7 @@ steps:
         ./scripts/rust-ci-test.sh
         echo "timing: rust-ci test took $$(( $$(date +%s) - $$START ))s"
 
-  # deploy-v-note.sh takes no arguments: every environment-specific value is a
+  # deploy-sovereign-notes.sh takes no arguments: every environment-specific value is a
   # parameter set by the deploy steps in verify-tag-deploy.yml, so a missing one is not a
   # crash but a silently wrong deploy (a container mislabelled with the wrong env,
   # a parallel compose project, an app with no runtime config). The deploy steps
@@ -62,7 +62,7 @@ steps:
     depends_on: []
     image: *docker-image
     commands:
-      - ./scripts/test-deploy-v-note.sh
+      - ./scripts/test-deploy-sovereign-notes.sh
       - ./scripts/test-local-compose-env.sh
 
   # The blueprint is applied by CI to the shared Authentik, so a typo in it takes
@@ -96,13 +96,17 @@ steps:
       # the skip guard first, mark only after a pass. Workflow shape too,
       # checked here for the python+yaml.
       - ./scripts/test-lane-wiring.sh
-      # v-note's first cron (#469): prune-lane-markers runs on its cron only
+      # Sovereign Notes' first cron (#469): prune-lane-markers runs on its cron only
       # and only prunes, and no other workflow admits the cron event.
       - ./scripts/test-cron-pipeline.sh
       # code-vitals.yml (code-vitals #498, plugin form #569) runs on master
       # push/manual only and can never block a build: one `failure: ignore`
       # plugin step that nothing waits on.
       - ./scripts/test-code-vitals-workflow.sh
+      # The rename guard (#658): the old product name in no path and no file,
+      # outside the legacy database import and the bored board's slug. Here for
+      # the git this step already installs.
+      - ./scripts/test-no-old-name.sh
 
   # scripts/smoke-oidc-login.sh is the post-deploy gate #372 was missing, and it
   # runs only against live infrastructure — so a broken assertion in it would be
@@ -149,7 +153,7 @@ steps:
 
   # verify-tag-deploy.yml publishes the Grafana dashboard on every dev deployment, from any
   # branch, so a broken one would otherwise land straight on the shared dashboard. This
-  # validates deploy/grafana/v-note-overview.json and the publish script's payload
+  # validates deploy/grafana/sovereign-notes-overview.json and the publish script's payload
   # without Grafana or a token. Its own step: the docker CLI image has no jq.
   # jq is unpinned for the reason given on publish-grafana-dashboard in verify-tag-deploy.yml.
   grafana-dashboard-validation:
@@ -172,7 +176,7 @@ steps:
   # The lane keys decide whether e2e-web and the emulator lanes run at all, so
   # a key that misses an input is a green that never tested the change. The
   # lane-skip plugin owns the key, its .dockerignore matcher and the markers,
-  # and tests them in its own repo (#475). What stays here is v-note's policy
+  # and tests them in its own repo (#475). What stays here is Sovereign Notes' policy
   # over lanes.yml: `verify` fails on a declared input HEAD lacks,
   # and the same pinned image lists each lane's covered files (`files` mode)
   # for lane-key-validation to check every path the workflows and e2e compose

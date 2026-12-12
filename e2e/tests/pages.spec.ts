@@ -152,9 +152,9 @@ async function fetchOtherOwnerToken(): Promise<string> {
     const res = await ctx.post(tokenUrl, {
       form: {
         grant_type: 'client_credentials',
-        client_id: 'v-note-other-test',
+        client_id: 'sovereign-notes-other-test',
         client_secret: process.env.MOCK_OIDC_CLIENT_SECRET,
-        scope: 'openid profile email v-note:test:access',
+        scope: 'openid profile email sovereign-notes:test:access',
       },
     });
     expect(res.ok()).toBeTruthy();

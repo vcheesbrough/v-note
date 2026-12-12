@@ -117,7 +117,7 @@ async fn meta(
     Extension(mount): Extension<Mount>,
 ) -> Json<MetaResponse> {
     Json(MetaResponse {
-        app_name: "v-note".to_string(),
+        app_name: "sovereign-notes".to_string(),
         app_version: state.app_version,
         protocol_version: mount.protocol_version(),
     })

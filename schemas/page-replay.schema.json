@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/page-replay.schema.json",
+  "$id": "https://sovereign-notes/schemas/page-replay.schema.json",
   "title": "PageReplay",
   "type": "object",
   "additionalProperties": false,

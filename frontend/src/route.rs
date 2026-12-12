@@ -1,7 +1,7 @@
 //! The SPA's navigation state, which is the address bar. `/` is the library and
 //! `/p/{page_id}` the open page, so a page can be linked, bookmarked and
 //! reloaded — and, because opening one pushes a history entry, the browser's
-//! Back button has something of ours to pop instead of leaving v-note (#189).
+//! Back button has something of ours to pop instead of leaving Sovereign Notes (#189).
 //!
 //! `route_from_path` / `path_for_route` are pure so the scheme is unit-tested
 //! without a browser; everything below them touches `window.history`.
@@ -17,12 +17,12 @@ const PAGE_PREFIX: &str = "/p/";
 /// Where a signed-out deep link parks the path it was aiming at. `/auth/callback`
 /// always returns the browser to `/`, so without this the sign-in round trip
 /// would quietly swallow the link the user actually followed.
-const RETURN_TO_KEY: &str = "v-note:return-to";
+const RETURN_TO_KEY: &str = "sovereign-notes:return-to";
 
 thread_local! {
     /// Whether the app has moved within its own history yet. A cold load
     /// straight into `/p/{id}` starts `false`: that entry is the document's
-    /// first, so `history.back()` would leave v-note rather than reveal the
+    /// first, so `history.back()` would leave Sovereign Notes rather than reveal the
     /// library behind it.
     static NAVIGATED: Cell<bool> = const { Cell::new(false) };
 }
@@ -129,7 +129,7 @@ pub(crate) fn note_popstate() {
 /// Leave the viewer from the app's own back control. Pops the entry we pushed so
 /// the stack does not grow by two on every open/close; falls back to rewriting
 /// the URL when the viewer *is* the first entry of the document, where `back()`
-/// would take the user off v-note entirely.
+/// would take the user off Sovereign Notes entirely.
 pub(crate) fn leave_page() -> Leave {
     if NAVIGATED.with(Cell::get)
         && let Some(history) = history()

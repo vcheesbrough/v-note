@@ -1,10 +1,10 @@
 # code-vitals: record this repo's trunk commits (vcheesbrough/code-vitals).
 #
 # One code-vitals plugin step, configured here (code-vitals README § Measuring
-# a repo). Its `settings:` are v-note's measurement config: code-vitals' own
+# a repo). Its `settings:` are Sovereign Notes' measurement config: code-vitals' own
 # deployments re-read them from this file at master's head, so this is the
-# only place they live. Keep them as they are unless v-note's layout changes:
-# changing `areas.rules` needs a new `areas.version`, which re-measures v-note's
+# only place they live. Keep them as they are unless Sovereign Notes' layout changes:
+# changing `areas.rules` needs a new `areas.version`, which re-measures Sovereign Notes'
 # whole history at the next code-vitals deploy.
 #
 # A workflow of its own, so it never blocks or slows this repo's build: its

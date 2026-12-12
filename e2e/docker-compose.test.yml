@@ -2,11 +2,11 @@ services:
   postgres:
     image: postgres:16-alpine@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229
     environment:
-      POSTGRES_DB: v_note
-      POSTGRES_USER: v_note
+      POSTGRES_DB: sovereign_notes
+      POSTGRES_USER: sovereign_notes
       POSTGRES_PASSWORD: test-password
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U v_note -d v_note"]
+      test: ["CMD-SHELL", "pg_isready -U sovereign_notes -d sovereign_notes"]
       interval: 2s
       timeout: 5s
       retries: 20
@@ -28,11 +28,11 @@ services:
               "requestMappings": [
                 {
                   "requestParam": "client_id",
-                  "match": "v-note-test",
+                  "match": "sovereign-notes-test",
                   "claims": {
-                    "sub": "v-note-test-service-account",
-                    "aud": ["v-note-test"],
-                    "scope": "openid profile email v-note:test:access telemetry:write",
+                    "sub": "sovereign-notes-test-service-account",
+                    "aud": ["sovereign-notes-test"],
+                    "scope": "openid profile email sovereign-notes:test:access telemetry:write",
                     "preferred_username": "test-user",
                     "email": "test@example.com",
                     "name": "Test User"
@@ -40,17 +40,17 @@ services:
                 },
                 {
                   "requestParam": "client_id",
-                  "match": "v-note-no-telemetry-test",
+                  "match": "sovereign-notes-no-telemetry-test",
                   "claims": {
                     "sub": "no-telemetry-user",
-                    "aud": ["v-note-test"],
-                    "scope": "openid profile email v-note:test:access",
+                    "aud": ["sovereign-notes-test"],
+                    "scope": "openid profile email sovereign-notes:test:access",
                     "preferred_username": "no-telemetry-user"
                   }
                 },
                 {
                   "requestParam": "client_id",
-                  "match": "v-note-other-app-test",
+                  "match": "sovereign-notes-other-app-test",
                   "claims": {
                     "sub": "other-app-user",
                     "aud": ["some-other-app"],
@@ -60,64 +60,64 @@ services:
                 },
                 {
                   "requestParam": "client_id",
-                  "match": "v-note-wrong-issuer-test",
+                  "match": "sovereign-notes-wrong-issuer-test",
                   "claims": {
                     "sub": "wrong-issuer-user",
-                    "aud": ["v-note-test"],
+                    "aud": ["sovereign-notes-test"],
                     "iss": "http://mock-oidc:8080/other",
-                    "scope": "openid profile email v-note:test:access telemetry:write",
+                    "scope": "openid profile email sovereign-notes:test:access telemetry:write",
                     "preferred_username": "wrong-issuer-user"
                   }
                 },
                 {
                   "requestParam": "client_id",
-                  "match": "v-note-expired-test",
+                  "match": "sovereign-notes-expired-test",
                   "claims": {
                     "sub": "expired-user",
-                    "aud": ["v-note-test"],
-                    "scope": "openid profile email v-note:test:access telemetry:write",
+                    "aud": ["sovereign-notes-test"],
+                    "scope": "openid profile email sovereign-notes:test:access telemetry:write",
                     "preferred_username": "expired-user",
                     "exp": 1000000000
                   }
                 },
                 {
                   "requestParam": "client_id",
-                  "match": "v-note-no-username-test",
+                  "match": "sovereign-notes-no-username-test",
                   "claims": {
                     "sub": "no-username-user",
-                    "aud": ["v-note-test"],
-                    "scope": "openid email v-note:test:access telemetry:write"
+                    "aud": ["sovereign-notes-test"],
+                    "scope": "openid email sovereign-notes:test:access telemetry:write"
                   }
                 },
                 {
                   "requestParam": "client_id",
-                  "match": "v-note-other-test",
+                  "match": "sovereign-notes-other-test",
                   "claims": {
-                    "sub": "v-note-other-test-user",
-                    "aud": ["v-note-test"],
-                    "scope": "openid profile email v-note:test:access",
+                    "sub": "sovereign-notes-other-test-user",
+                    "aud": ["sovereign-notes-test"],
+                    "scope": "openid profile email sovereign-notes:test:access",
                     "preferred_username": "other-test-user",
                     "email": "other@example.com"
                   }
                 },
                 {
                   "requestParam": "client_id",
-                  "match": "v-note-legacy-android-test",
+                  "match": "sovereign-notes-legacy-android-test",
                   "claims": {
                     "sub": "legacy-android-user",
-                    "aud": ["v-note-android-test"],
-                    "scope": "openid profile email v-note:test:access",
+                    "aud": ["sovereign-notes-android-test"],
+                    "scope": "openid profile email sovereign-notes:test:access",
                     "preferred_username": "legacy-android-user",
                     "email": "legacy-android@example.com"
                   }
                 },
                 {
                   "requestParam": "client_id",
-                  "match": "v-note-test-wrong",
+                  "match": "sovereign-notes-test-wrong",
                   "claims": {
                     "sub": "wrong-scope-user",
-                    "aud": ["v-note-test"],
-                    "scope": "openid profile email v-note:wrong:access",
+                    "aud": ["sovereign-notes-test"],
+                    "scope": "openid profile email sovereign-notes:wrong:access",
                     "preferred_username": "wrong-scope-user",
                     "email": "wrong@example.com"
                   }
@@ -133,19 +133,19 @@ services:
     image: ${TEST_IMAGE:?TEST_IMAGE must be set}
     environment:
       # No sovereign-config server in e2e: the access URL is left unset so that
-      # layer is skipped and every group is supplied from the VNOTE__* env layer.
+      # layer is skipped and every group is supplied from the SOVEREIGN_NOTES__* env layer.
       # Multi-word leaf segments are kebab-case to match sovereign-config paths.
       # (server group — tls/static/port — comes from the image's own ENV defaults.)
-      VNOTE__OBSERVABILITY__ENVIRONMENT: test
-      VNOTE__OIDC__ISSUER-URL: http://mock-oidc:8080/default
-      VNOTE__OIDC__CLIENT-ID: v-note-test
-      VNOTE__OIDC__REDIRECT-URI: https://app:443/auth/callback
-      VNOTE__OIDC__REQUIRED-SCOPE: v-note:test:access
-      VNOTE__DATABASE__HOST: postgres
-      VNOTE__DATABASE__PORT: "5432"
-      VNOTE__DATABASE__USER: v_note
-      VNOTE__DATABASE__PASSWORD: test-password
-      VNOTE__DATABASE__NAME: v_note
+      SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT: test
+      SOVEREIGN_NOTES__OIDC__ISSUER-URL: http://mock-oidc:8080/default
+      SOVEREIGN_NOTES__OIDC__CLIENT-ID: sovereign-notes-test
+      SOVEREIGN_NOTES__OIDC__REDIRECT-URI: https://app:443/auth/callback
+      SOVEREIGN_NOTES__OIDC__REQUIRED-SCOPE: sovereign-notes:test:access
+      SOVEREIGN_NOTES__DATABASE__HOST: postgres
+      SOVEREIGN_NOTES__DATABASE__PORT: "5432"
+      SOVEREIGN_NOTES__DATABASE__USER: sovereign_notes
+      SOVEREIGN_NOTES__DATABASE__PASSWORD: test-password
+      SOVEREIGN_NOTES__DATABASE__NAME: sovereign_notes
       # #342: the whole realtime suite runs with `permessage-deflate` offered,
       # so every WebSocket test below exercises the compressed path through a
       # real browser rather than only the dedicated negotiation test. The leaf
@@ -153,7 +153,7 @@ services:
       # runs the target state, not the shipping default, because the acceptance
       # for #342 is that a real browser negotiates and then works. The off path
       # is the pre-#342 wire and is covered by the config unit tests.
-      VNOTE__REALTIME__COMPRESSION: "true"
+      SOVEREIGN_NOTES__REALTIME__COMPRESSION: "true"
       # #439: clients are told to send to the otlp-collector-oidc service
       # below. Unset ships "off" (the config route answers 204); e2e runs it on
       # because the acceptance is that the real path works. The off path is
@@ -165,18 +165,18 @@ services:
       # the SPA's export is cross-origin here (the ingest's CORS_ALLOWED_ORIGINS
       # admits it) where it is same-origin in dev. The client code is the same
       # either way; the routing is checked on dev.
-      VNOTE__CLIENT-TELEMETRY__ENDPOINT: https://otlp-collector-oidc:4318
+      SOVEREIGN_NOTES__CLIENT-TELEMETRY__ENDPOINT: https://otlp-collector-oidc:4318
       # The server's OWN spans and, from #417, its logs — exported to the
       # shared-Alloy stand-in below, as a deployed server exports to
       # monitor-alloy. Without spans the browser's trace would arrive with
       # nothing beneath it; without the stand-in's logs pipeline Tempo would be
       # the only receiver, and it does not take logs.
-      VNOTE__OBSERVABILITY__OTLP-ENDPOINT: http://monitor-alloy:4317
+      SOVEREIGN_NOTES__OBSERVABILITY__OTLP-ENDPOINT: http://monitor-alloy:4317
     # What the deployed stack sets (deploy/docker-compose.yml), and what the
     # stand-in's Docker scrape reads, as the shared Alloy does: `service_name`
     # and `deployment_environment` on the stdout copy of every line.
     labels:
-      observability.service.name: v-note
+      observability.service.name: sovereign-notes
       observability.deployment.environment: test
     # `test` is deliberately absent: the probe command is inherited from the
     # image (Dockerfile.web), so there is still exactly one definition of what
@@ -200,7 +200,7 @@ services:
       - e2e-net
 
   legacy-migration-fixture:
-    image: v-note-e2e-legacy-migration-fixture:${OCI_IMAGE_VERSION:-local}
+    image: sovereign-notes-e2e-legacy-migration-fixture:${OCI_IMAGE_VERSION:-local}
     build:
       context: .
       additional_contexts:
@@ -217,34 +217,34 @@ services:
       - sh
       - -ec
       - |
-        until psql -h postgres -U v_note -d v_note -tAc "SELECT COALESCE((SELECT success FROM _sqlx_migrations WHERE version = 20260718011500), false)" | grep -q t; do sleep 1; done
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note -c "ALTER TABLE stroke_batches ALTER COLUMN revision DROP NOT NULL"
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note -f /fixtures/legacy-stroke.sql
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note -f /migrations/20260716003000_backfill_legacy_strokes.sql
-        first_id="$$(psql -h postgres -U v_note -d v_note -tAc "SELECT strokes->0->>'id' FROM stroke_batches WHERE page_id = 'page_legacy_v2'")"
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note -f /migrations/20260716003000_backfill_legacy_strokes.sql
-        second_id="$$(psql -h postgres -U v_note -d v_note -tAc "SELECT strokes->0->>'id' FROM stroke_batches WHERE page_id = 'page_legacy_v2'")"
+        until psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT COALESCE((SELECT success FROM _sqlx_migrations WHERE version = 20260718011500), false)" | grep -q t; do sleep 1; done
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes -c "ALTER TABLE stroke_batches ALTER COLUMN revision DROP NOT NULL"
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes -f /fixtures/legacy-stroke.sql
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes -f /migrations/20260716003000_backfill_legacy_strokes.sql
+        first_id="$$(psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT strokes->0->>'id' FROM stroke_batches WHERE page_id = 'page_legacy_v2'")"
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes -f /migrations/20260716003000_backfill_legacy_strokes.sql
+        second_id="$$(psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT strokes->0->>'id' FROM stroke_batches WHERE page_id = 'page_legacy_v2'")"
         test -n "$$first_id" && test "$$first_id" = "$$second_id"
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note -f /migrations/20260718011500_add_stroke_batch_revisions.sql
-        first_revision="$$(psql -h postgres -U v_note -d v_note -tAc "SELECT revision FROM stroke_batches WHERE page_id = 'page_legacy_v2'")"
-        history_revisions="$$(psql -h postgres -U v_note -d v_note -tAc "SELECT string_agg(revision::text, ',' ORDER BY seq) FROM stroke_batches WHERE page_id = 'page_revision_history'")"
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note -f /migrations/20260718011500_add_stroke_batch_revisions.sql
-        second_revision="$$(psql -h postgres -U v_note -d v_note -tAc "SELECT revision FROM stroke_batches WHERE page_id = 'page_legacy_v2'")"
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes -f /migrations/20260718011500_add_stroke_batch_revisions.sql
+        first_revision="$$(psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT revision FROM stroke_batches WHERE page_id = 'page_legacy_v2'")"
+        history_revisions="$$(psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT string_agg(revision::text, ',' ORDER BY seq) FROM stroke_batches WHERE page_id = 'page_revision_history'")"
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes -f /migrations/20260718011500_add_stroke_batch_revisions.sql
+        second_revision="$$(psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT revision FROM stroke_batches WHERE page_id = 'page_legacy_v2'")"
         test "$$first_revision" = "1" && test "$$first_revision" = "$$second_revision"
         test "$$history_revisions" = "1,3"
-        legacy_versions="$$(psql -h postgres -U v_note -d v_note -tAc "SELECT string_agg(DISTINCT stroke #>> '{style,style_version}', ',') FROM stroke_batches, jsonb_array_elements(strokes) AS s(stroke) WHERE page_id = 'page_legacy_v2'")"
+        legacy_versions="$$(psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT string_agg(DISTINCT stroke #>> '{style,style_version}', ',') FROM stroke_batches, jsonb_array_elements(strokes) AS s(stroke) WHERE page_id = 'page_legacy_v2'")"
         test "$$legacy_versions" = "1"
         # Pre-state is asserted only on page_legacy_v2: it is seeded `DO UPDATE
         # SET strokes`, so it genuinely resets to the pre-style shape on every
         # run. page_revision_history is `DO NOTHING` and would still be v2 from a
         # previous run against a reused postgres volume — it stays in the
         # post-migration checks below, which are before-vs-after and re-run safe.
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note -f /migrations/20260920120000_retire_v1_stroke_style.sql
-        first_styles="$$(psql -h postgres -U v_note -d v_note -tAc "SELECT string_agg(stroke #>> '{style,style_version}', ',' ORDER BY page_id, seq) FROM stroke_batches, jsonb_array_elements(strokes) AS s(stroke) WHERE page_id IN ('page_legacy_v2', 'page_revision_history')")"
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note -f /migrations/20260920120000_retire_v1_stroke_style.sql
-        second_styles="$$(psql -h postgres -U v_note -d v_note -tAc "SELECT string_agg(stroke #>> '{style,style_version}', ',' ORDER BY page_id, seq) FROM stroke_batches, jsonb_array_elements(strokes) AS s(stroke) WHERE page_id IN ('page_legacy_v2', 'page_revision_history')")"
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes -f /migrations/20260920120000_retire_v1_stroke_style.sql
+        first_styles="$$(psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT string_agg(stroke #>> '{style,style_version}', ',' ORDER BY page_id, seq) FROM stroke_batches, jsonb_array_elements(strokes) AS s(stroke) WHERE page_id IN ('page_legacy_v2', 'page_revision_history')")"
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes -f /migrations/20260920120000_retire_v1_stroke_style.sql
+        second_styles="$$(psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT string_agg(stroke #>> '{style,style_version}', ',' ORDER BY page_id, seq) FROM stroke_batches, jsonb_array_elements(strokes) AS s(stroke) WHERE page_id IN ('page_legacy_v2', 'page_revision_history')")"
         test "$$first_styles" = "2,2,2" && test "$$first_styles" = "$$second_styles"
-        pressure_points="$$(psql -h postgres -U v_note -d v_note -tAc "SELECT count(*) FROM stroke_batches, jsonb_array_elements(strokes) AS s(stroke), jsonb_array_elements(s.stroke -> 'points') AS p(point) WHERE page_id IN ('page_legacy_v2', 'page_revision_history') AND point ? 'pressure'")"
+        pressure_points="$$(psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT count(*) FROM stroke_batches, jsonb_array_elements(strokes) AS s(stroke), jsonb_array_elements(s.stroke -> 'points') AS p(point) WHERE page_id IN ('page_legacy_v2', 'page_revision_history') AND point ? 'pressure'")"
         test "$$pressure_points" = "0"
         touch /tmp/fixture-ready
         exec tail -f /dev/null
@@ -266,7 +266,7 @@ services:
   # here there is nothing to toggle — the console is part of what this stack
   # exists to test, and profiling it would mean threading COMPOSE_PROFILES
   # through every documented e2e invocation to no benefit. The toggle itself is
-  # covered by scripts/test-deploy-v-note.sh.
+  # covered by scripts/test-deploy-sovereign-notes.sh.
   #
   # This stack has no Traefik and no Authentik, so it cannot test the network
   # boundary (that is scripts/smoke-sql-console.sh, post-deploy). What it tests
@@ -284,24 +284,24 @@ services:
     # The role is created by the migration, which the *app* runs at startup, so
     # this waits for that specific migration rather than for the app's health —
     # same pattern as legacy-migration-fixture above. Only the password is set
-    # here, exactly as deploy-v-note.sh does it in a real environment.
+    # here, exactly as deploy-sovereign-notes.sh does it in a real environment.
     command:
       - sh
       - -ec
       - |
-        until psql -h postgres -U v_note -d v_note -tAc "SELECT COALESCE((SELECT success FROM _sqlx_migrations WHERE version = 20260920140000), false)" | grep -q t; do sleep 1; done
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note <<'SQL'
+        until psql -h postgres -U sovereign_notes -d sovereign_notes -tAc "SELECT COALESCE((SELECT success FROM _sqlx_migrations WHERE version = 20260920140000), false)" | grep -q t; do sleep 1; done
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes <<'SQL'
         \getenv pgweb_pw PGWEB_NEW_PASSWORD
-        ALTER ROLE v_note_pgweb WITH LOGIN PASSWORD :'pgweb_pw';
+        ALTER ROLE sovereign_notes_pgweb WITH LOGIN PASSWORD :'pgweb_pw';
         SQL
-        # Created as v_note *after* the migration ran its GRANTs, so the console
+        # Created as sovereign_notes *after* the migration ran its GRANTs, so the console
         # can only read it if ALTER DEFAULT PRIVILEGES took. That is the
         # difference between "this role was granted the tables that existed in
         # September" and "this role can read what later migrations add" — and
         # the second one is the claim the card makes. Asserting it against an
         # existing table would prove nothing, since the blanket
         # GRANT ... ON ALL TABLES already covers those.
-        psql -v ON_ERROR_STOP=1 -h postgres -U v_note -d v_note \
+        psql -v ON_ERROR_STOP=1 -h postgres -U sovereign_notes -d sovereign_notes \
           -c "CREATE TABLE IF NOT EXISTS e2e_default_privileges_probe (i int)"
         touch /tmp/provisioned
         exec tail -f /dev/null
@@ -321,8 +321,8 @@ services:
   sqltool:
     image: sosedoff/pgweb@sha256:a5256d416e2e8b92d69a4459058e3eca33a9f075d8325491644411d0bc3bd70b
     environment:
-      # Same shape as the deployed service: the read-only role, never v_note.
-      PGWEB_DATABASE_URL: postgres://v_note_pgweb:pgweb-test-password@postgres:5432/v_note?sslmode=disable
+      # Same shape as the deployed service: the read-only role, never sovereign_notes.
+      PGWEB_DATABASE_URL: postgres://sovereign_notes_pgweb:pgweb-test-password@postgres:5432/sovereign_notes?sslmode=disable
       PGWEB_URL_PREFIX: dbconsole
       PGWEB_LOCK_SESSION: "1"
       # Basic auth stays ON here too, so the spec exercises the same service
@@ -366,16 +366,16 @@ services:
     image: ghcr.io/vcheesbrough/otlp-collector-oidc:0.13.0@sha256:2db8a527da487c9091b74ee3a537785153b26f914e9e6f3ca2f1684793f02666
     environment:
       OIDC_ISSUER_URL: http://mock-oidc:8080/default
-      OIDC_AUDIENCE: v-note-test
+      OIDC_AUDIENCE: sovereign-notes-test
       # The mock IdP starts alongside; do not wait the default 30s to retry.
       OIDC_DISCOVERY_RETRY: 1s
-      ALLOWED_SERVICE_NAMES: ^v-note-(spa|android)$
+      ALLOWED_SERVICE_NAMES: ^sovereign-notes-(spa|android)$
       # Distinctive on purpose: `dev` would also be what an ingest that ignored
       # its config produced.
       CLIENT_RESOURCE_ATTRIBUTES: deployment.environment.name=e2e-ingest,telemetry_source=client
       # Every signal through the shared-Alloy stand-in, as deployed.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://monitor-alloy:4317
-      OTEL_SERVICE_NAME: v-note-otlp-collector-oidc
+      OTEL_SERVICE_NAME: sovereign-notes-otlp-collector-oidc
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=e2e-ingest,telemetry_source=otlp
       # stdout too: this stack has no Docker log scrape for it, and a failing CI
       # run wants the ingest's refusals in the compose output.
@@ -405,7 +405,7 @@ services:
   # Named for the real service so a config that names `monitor-alloy` reads the
   # same here and on dev.
   monitor-alloy:
-    image: v-note-e2e-monitor-alloy:${OCI_IMAGE_VERSION:-local}
+    image: sovereign-notes-e2e-monitor-alloy:${OCI_IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile_inline: |
@@ -435,7 +435,7 @@ services:
       - e2e-net
 
   tempo:
-    image: v-note-e2e-tempo:${OCI_IMAGE_VERSION:-local}
+    image: sovereign-notes-e2e-tempo:${OCI_IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile_inline: |
@@ -454,7 +454,7 @@ services:
     # the way mini-config's Loki indexes it, so the spec's selectors on the
     # marker mean what they say. No healthcheck for the same reason as tempo —
     # distroless, no shell — so the spec waits on /ready.
-    image: v-note-e2e-loki:${OCI_IMAGE_VERSION:-local}
+    image: sovereign-notes-e2e-loki:${OCI_IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile_inline: |
@@ -465,7 +465,7 @@ services:
       - e2e-net
 
   playwright:
-    image: v-note-e2e-playwright:${OCI_IMAGE_VERSION:-local}
+    image: sovereign-notes-e2e-playwright:${OCI_IMAGE_VERSION:-local}
     build:
       context: .
       # #439: the ingest metric names the dashboard charts, so the spec can
@@ -481,26 +481,26 @@ services:
         COPY --from=grafana otlp-collector-oidc-metrics.txt /e2e/fixtures/otlp-collector-oidc-metrics.txt
         CMD ["npx", "playwright", "test"]
       labels:
-        org.opencontainers.image.title: v-note-e2e-playwright
-        org.opencontainers.image.description: v-note Playwright e2e test runner image
+        org.opencontainers.image.title: sovereign-notes-e2e-playwright
+        org.opencontainers.image.description: sovereign-notes Playwright e2e test runner image
         org.opencontainers.image.licenses: PolyForm-Noncommercial-1.0.0
-        org.opencontainers.image.url: https://github.com/vcheesbrough/v-note
+        org.opencontainers.image.url: https://github.com/vcheesbrough/sovereign-notes
         org.opencontainers.image.authors: Vincent Cheesbrough
         org.opencontainers.image.vendor: Vincent Cheesbrough
-        org.opencontainers.image.documentation: https://github.com/vcheesbrough/v-note/blob/master/docs/DEPLOY.md
+        org.opencontainers.image.documentation: https://github.com/vcheesbrough/sovereign-notes/blob/master/docs/DEPLOY.md
         org.opencontainers.image.base.name: mcr.microsoft.com/playwright:v1.54.2-jammy
         org.opencontainers.image.base.digest: sha256:948dc1e8601eeb152b31ef57959a74c2170be6fe875c33518bf33aea424d8940
         org.opencontainers.image.version: ${OCI_IMAGE_VERSION:-local}
         org.opencontainers.image.revision: ${OCI_IMAGE_REVISION:-dev}
-        org.opencontainers.image.source: https://github.com/vcheesbrough/v-note
+        org.opencontainers.image.source: https://github.com/vcheesbrough/sovereign-notes
         org.opencontainers.image.created: ${OCI_IMAGE_CREATED:-unknown}
     environment:
       BASE_URL: https://app:443
       OIDC_TOKEN_URL: http://mock-oidc:8080/default/token
-      OIDC_CLIENT_ID: v-note-test
+      OIDC_CLIENT_ID: sovereign-notes-test
       # Mock-IdP-only: mints test tokens via client_credentials. The app is public (#274).
       MOCK_OIDC_CLIENT_SECRET: test-secret
-      REQUIRED_SCOPE: v-note:test:access
+      REQUIRED_SCOPE: sovereign-notes:test:access
       # #299 — the console's API, and the credential Traefik would inject in a
       # real deployment. Absent means the sql-console spec skips, so the suite
       # still runs against a stack without the console.

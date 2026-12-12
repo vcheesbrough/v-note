@@ -295,12 +295,12 @@ impl Serialize for LogRecord {
 pub(crate) const SDK_VERSION: &str = "2";
 
 /// The `service.name` every SPA export carries. The ingest bounds it with
-/// `ALLOWED_SERVICE_NAMES=^v-note-(spa|android)$` and drops a resource that
+/// `ALLOWED_SERVICE_NAMES=^sovereign-notes-(spa|android)$` and drops a resource that
 /// does not match, so this is a value the deployment has registered, not a
 /// free choice.
-pub(crate) const SERVICE_NAME: &str = "v-note-spa";
+pub(crate) const SERVICE_NAME: &str = "sovereign-notes-spa";
 
-/// What the SPA says about itself: which of v-note's services it is and which
+/// What the SPA says about itself: which of Sovereign Notes' services it is and which
 /// build (#439). Since `otlp-collector-oidc` both are the client's to state and
 /// are kept as sent — the retired #354 sidecar overwrote `service.version` with the
 /// *server's*, which was the bug. What the client never states is identity:
@@ -311,14 +311,14 @@ fn resource(service_version: &str) -> serde_json::Value {
         "attributes": [
             KeyValue { key: "service.name", value: SERVICE_NAME.into() },
             KeyValue { key: "service.version", value: service_version.into() },
-            KeyValue { key: "telemetry.sdk.name", value: "v-note-spa-otlp".into() },
+            KeyValue { key: "telemetry.sdk.name", value: "sovereign-notes-spa-otlp".into() },
             KeyValue { key: "telemetry.sdk.language", value: "rust".into() },
             KeyValue { key: "telemetry.sdk.version", value: SDK_VERSION.into() },
         ]
     })
 }
 
-const SCOPE_NAME: &str = "v-note-spa";
+const SCOPE_NAME: &str = "sovereign-notes-spa";
 
 /// An `ExportTraceServiceRequest` body, from build `service_version`.
 pub(crate) fn traces_request(spans: &[Span], service_version: &str) -> String {

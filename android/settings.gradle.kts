@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "v-note"
+rootProject.name = "sovereign-notes"
 include(":app")

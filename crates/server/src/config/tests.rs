@@ -1,6 +1,6 @@
 //! Per-DTO config tests.
 //!
-//! These drive the real layering (in-memory defaults + the `VNOTE__` environment
+//! These drive the real layering (in-memory defaults + the `SOVEREIGN_NOTES__` environment
 //! source) but inject the environment map explicitly rather than mutating the
 //! process environment, so the tests stay deterministic under parallel execution.
 
@@ -50,25 +50,31 @@ fn cfg_with_sovereign(sovereign: &[(&str, &str)], env: &[(&str, &str)]) -> Confi
 
 fn database_env() -> Vec<(&'static str, &'static str)> {
     vec![
-        ("VNOTE__DATABASE__HOST", "postgres"),
-        ("VNOTE__DATABASE__NAME", "v_note"),
-        ("VNOTE__DATABASE__USER", "v_note"),
-        ("VNOTE__DATABASE__PASSWORD", "s3cret"),
+        ("SOVEREIGN_NOTES__DATABASE__HOST", "postgres"),
+        ("SOVEREIGN_NOTES__DATABASE__NAME", "sovereign_notes"),
+        ("SOVEREIGN_NOTES__DATABASE__USER", "sovereign_notes"),
+        ("SOVEREIGN_NOTES__DATABASE__PASSWORD", "s3cret"),
     ]
 }
 
 fn oidc_env() -> Vec<(&'static str, &'static str)> {
     vec![
         (
-            "VNOTE__OIDC__ISSUER-URL",
-            "https://auth.example/app/o/v-note/",
+            "SOVEREIGN_NOTES__OIDC__ISSUER-URL",
+            "https://auth.example/app/o/sovereign-notes/",
         ),
-        ("VNOTE__OIDC__CLIENT-ID", "v-note-browser"),
         (
-            "VNOTE__OIDC__REDIRECT-URI",
-            "https://v-notes.example/auth/callback",
+            "SOVEREIGN_NOTES__OIDC__CLIENT-ID",
+            "sovereign-notes-browser",
         ),
-        ("VNOTE__OIDC__REQUIRED-SCOPE", "v-note:prod:access"),
+        (
+            "SOVEREIGN_NOTES__OIDC__REDIRECT-URI",
+            "https://sovereign-notes.example/auth/callback",
+        ),
+        (
+            "SOVEREIGN_NOTES__OIDC__REQUIRED-SCOPE",
+            "sovereign-notes:prod:access",
+        ),
     ]
 }
 
@@ -92,8 +98,8 @@ fn database_maps_kebab_keys_and_coerces_port_default() {
         load_group(&config, "database").expect("database group should load");
 
     assert_eq!(database.host, "postgres");
-    assert_eq!(database.name, "v_note");
-    assert_eq!(database.user, "v_note");
+    assert_eq!(database.name, "sovereign_notes");
+    assert_eq!(database.user, "sovereign_notes");
     assert_eq!(database.password, "s3cret");
     // Text leaf from the defaults layer coerced into a real u16.
     assert_eq!(database.port, 5432);
@@ -101,7 +107,10 @@ fn database_maps_kebab_keys_and_coerces_port_default() {
 
 #[test]
 fn database_port_coerces_from_text_leaf() {
-    let config = cfg(&with(database_env(), &[("VNOTE__DATABASE__PORT", "6543")]));
+    let config = cfg(&with(
+        database_env(),
+        &[("SOVEREIGN_NOTES__DATABASE__PORT", "6543")],
+    ));
     let database: DatabaseConfig = load_group(&config, "database").expect("should load");
 
     assert_eq!(database.port, 6543);
@@ -111,7 +120,7 @@ fn database_port_coerces_from_text_leaf() {
 fn database_port_that_is_not_a_u16_fails_to_deserialize() {
     let config = cfg(&with(
         database_env(),
-        &[("VNOTE__DATABASE__PORT", "not-a-port")],
+        &[("SOVEREIGN_NOTES__DATABASE__PORT", "not-a-port")],
     ));
     let error = load_group::<DatabaseConfig>(&config, "database")
         .expect_err("non-numeric port should be rejected");
@@ -126,9 +135,9 @@ fn database_port_that_is_not_a_u16_fails_to_deserialize() {
 fn database_missing_required_field_is_rejected() {
     // No password leaf anywhere.
     let config = cfg(&[
-        ("VNOTE__DATABASE__HOST", "postgres"),
-        ("VNOTE__DATABASE__NAME", "v_note"),
-        ("VNOTE__DATABASE__USER", "v_note"),
+        ("SOVEREIGN_NOTES__DATABASE__HOST", "postgres"),
+        ("SOVEREIGN_NOTES__DATABASE__NAME", "sovereign_notes"),
+        ("SOVEREIGN_NOTES__DATABASE__USER", "sovereign_notes"),
     ]);
     let error = load_group::<DatabaseConfig>(&config, "database")
         .expect_err("missing password should be rejected");
@@ -144,7 +153,7 @@ fn database_missing_required_field_is_rejected() {
 fn database_blank_password_is_rejected_by_validate() {
     let config = cfg(&with(
         database_env(),
-        &[("VNOTE__DATABASE__PASSWORD", "   ")],
+        &[("SOVEREIGN_NOTES__DATABASE__PASSWORD", "   ")],
     ));
     let error = load_group::<DatabaseConfig>(&config, "database")
         .expect_err("blank password should be rejected");
@@ -168,14 +177,14 @@ fn oidc_maps_kebab_keys_into_rich_types() {
 
     assert_eq!(
         oidc.issuer_url.as_str(),
-        "https://auth.example/app/o/v-note/"
+        "https://auth.example/app/o/sovereign-notes/"
     );
-    assert_eq!(oidc.client_id, "v-note-browser");
+    assert_eq!(oidc.client_id, "sovereign-notes-browser");
     assert_eq!(
         oidc.redirect_uri.as_str(),
-        "https://v-notes.example/auth/callback"
+        "https://sovereign-notes.example/auth/callback"
     );
-    assert_eq!(oidc.required_scope, "v-note:prod:access");
+    assert_eq!(oidc.required_scope, "sovereign-notes:prod:access");
     // Optional leaves absent → None, not an error.
     assert!(oidc.authorize_url.is_none());
     assert!(oidc.end_session_url.is_none());
@@ -189,26 +198,32 @@ fn oidc_ignores_retired_android_subtree() {
     let config = cfg(&with(
         oidc_env(),
         &[
-            ("VNOTE__OIDC__ANDROID__CLIENT-ID", "v-note-android"),
             (
-                "VNOTE__OIDC__ANDROID__ISSUER-URL",
-                "https://auth.example/app/o/v-note-android/",
+                "SOVEREIGN_NOTES__OIDC__ANDROID__CLIENT-ID",
+                "sovereign-notes-android",
+            ),
+            (
+                "SOVEREIGN_NOTES__OIDC__ANDROID__ISSUER-URL",
+                "https://auth.example/app/o/sovereign-notes-android/",
             ),
         ],
     ));
     let oidc: OidcConfig = load_group(&config, "oidc").expect("stale android leaves are ignored");
 
-    assert_eq!(oidc.client_id, "v-note-browser");
+    assert_eq!(oidc.client_id, "sovereign-notes-browser");
 }
 
 /// The client secret is no longer part of the model: the unified client is
 /// public (PKCE), so a leftover `oidc/client-secret` leaf is inert.
 #[test]
 fn oidc_ignores_retired_client_secret() {
-    let config = cfg(&with(oidc_env(), &[("VNOTE__OIDC__CLIENT-SECRET", "shhh")]));
+    let config = cfg(&with(
+        oidc_env(),
+        &[("SOVEREIGN_NOTES__OIDC__CLIENT-SECRET", "shhh")],
+    ));
     let oidc: OidcConfig = load_group(&config, "oidc").expect("stale client-secret is ignored");
 
-    assert_eq!(oidc.client_id, "v-note-browser");
+    assert_eq!(oidc.client_id, "sovereign-notes-browser");
 }
 
 #[test]
@@ -218,8 +233,8 @@ fn oidc_blank_optional_leaves_are_treated_as_absent() {
     let config = cfg(&with(
         oidc_env(),
         &[
-            ("VNOTE__OIDC__AUTHORIZE-URL", ""),
-            ("VNOTE__OIDC__END-SESSION-URL", "   "),
+            ("SOVEREIGN_NOTES__OIDC__AUTHORIZE-URL", ""),
+            ("SOVEREIGN_NOTES__OIDC__END-SESSION-URL", "   "),
         ],
     ));
     let oidc: OidcConfig = load_group(&config, "oidc").expect("blank optionals should load");
@@ -231,8 +246,8 @@ fn oidc_blank_optional_leaves_are_treated_as_absent() {
 #[test]
 fn observability_blank_otlp_endpoint_disables_export() {
     let config = cfg(&[
-        ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-        ("VNOTE__OBSERVABILITY__OTLP-ENDPOINT", ""),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__OTLP-ENDPOINT", ""),
     ]);
     let observability: ObservabilityConfig =
         load_group(&config, "observability").expect("blank endpoint should load");
@@ -244,7 +259,7 @@ fn observability_blank_otlp_endpoint_disables_export() {
 fn oidc_malformed_url_fails_to_deserialize() {
     let config = cfg(&with(
         oidc_env(),
-        &[("VNOTE__OIDC__ISSUER-URL", "not a url")],
+        &[("SOVEREIGN_NOTES__OIDC__ISSUER-URL", "not a url")],
     ));
     let error =
         load_group::<OidcConfig>(&config, "oidc").expect_err("malformed URL should be rejected");
@@ -259,7 +274,7 @@ fn oidc_malformed_url_fails_to_deserialize() {
 fn oidc_missing_client_id_is_rejected() {
     let without_client_id: Vec<_> = oidc_env()
         .into_iter()
-        .filter(|(key, _)| *key != "VNOTE__OIDC__CLIENT-ID")
+        .filter(|(key, _)| *key != "SOVEREIGN_NOTES__OIDC__CLIENT-ID")
         .collect();
     let error = load_group::<OidcConfig>(&cfg(&without_client_id), "oidc")
         .expect_err("missing client-id should be rejected");
@@ -273,7 +288,10 @@ fn oidc_missing_client_id_is_rejected() {
 
 #[test]
 fn oidc_blank_required_scope_is_rejected() {
-    let config = cfg(&with(oidc_env(), &[("VNOTE__OIDC__REQUIRED-SCOPE", "")]));
+    let config = cfg(&with(
+        oidc_env(),
+        &[("SOVEREIGN_NOTES__OIDC__REQUIRED-SCOPE", "")],
+    ));
     let error = load_group::<OidcConfig>(&config, "oidc").expect_err("blank scope rejected");
 
     match error {
@@ -288,14 +306,14 @@ fn oidc_blank_required_scope_is_rejected() {
 
 #[test]
 fn observability_defaults_apply_when_only_environment_is_set() {
-    let config = cfg(&[("VNOTE__OBSERVABILITY__ENVIRONMENT", "production")]);
+    let config = cfg(&[("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "production")]);
     let observability: ObservabilityConfig =
         load_group(&config, "observability").expect("should load");
 
     assert_eq!(observability.environment, "production");
     assert_eq!(observability.otlp_protocol, "grpc");
     assert_eq!(observability.otlp_timeout_ms, 2000);
-    assert_eq!(observability.service_name, "v-note");
+    assert_eq!(observability.service_name, "sovereign-notes");
     assert_eq!(
         observability.metrics_socket_addr(),
         Some("0.0.0.0:9090".parse().expect("default addr"))
@@ -308,11 +326,20 @@ fn observability_defaults_apply_when_only_environment_is_set() {
 #[test]
 fn observability_environment_overrides_defaults() {
     let config = cfg(&[
-        ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-        ("VNOTE__OBSERVABILITY__OTLP-ENDPOINT", "http://alloy:4317/"),
-        ("VNOTE__OBSERVABILITY__OTLP-TIMEOUT-MS", "5000"),
-        ("VNOTE__OBSERVABILITY__SERVICE-NAME", "v-note-dev"),
-        ("VNOTE__OBSERVABILITY__METRICS-ADDR", "127.0.0.1:9111"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+        (
+            "SOVEREIGN_NOTES__OBSERVABILITY__OTLP-ENDPOINT",
+            "http://alloy:4317/",
+        ),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__OTLP-TIMEOUT-MS", "5000"),
+        (
+            "SOVEREIGN_NOTES__OBSERVABILITY__SERVICE-NAME",
+            "sovereign-notes-dev",
+        ),
+        (
+            "SOVEREIGN_NOTES__OBSERVABILITY__METRICS-ADDR",
+            "127.0.0.1:9111",
+        ),
     ]);
     let observability: ObservabilityConfig =
         load_group(&config, "observability").expect("should load");
@@ -326,7 +353,7 @@ fn observability_environment_overrides_defaults() {
         "http://alloy:4317/"
     );
     assert_eq!(observability.otlp_timeout_ms, 5000);
-    assert_eq!(observability.service_name, "v-note-dev");
+    assert_eq!(observability.service_name, "sovereign-notes-dev");
     assert_eq!(
         observability.metrics_socket_addr(),
         Some("127.0.0.1:9111".parse().expect("addr"))
@@ -348,8 +375,8 @@ fn observability_missing_environment_is_rejected() {
 #[test]
 fn observability_non_numeric_timeout_fails_to_deserialize() {
     let config = cfg(&[
-        ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-        ("VNOTE__OBSERVABILITY__OTLP-TIMEOUT-MS", "soon"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__OTLP-TIMEOUT-MS", "soon"),
     ]);
     let error = load_group::<ObservabilityConfig>(&config, "observability")
         .expect_err("non-numeric timeout should be rejected");
@@ -360,8 +387,11 @@ fn observability_non_numeric_timeout_fails_to_deserialize() {
 #[test]
 fn observability_rejects_unsupported_otlp_protocol() {
     let config = cfg(&[
-        ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-        ("VNOTE__OBSERVABILITY__OTLP-PROTOCOL", "http/protobuf"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+        (
+            "SOVEREIGN_NOTES__OBSERVABILITY__OTLP-PROTOCOL",
+            "http/protobuf",
+        ),
     ]);
     let error = load_group::<ObservabilityConfig>(&config, "observability")
         .expect_err("only grpc is supported");
@@ -377,8 +407,11 @@ fn observability_rejects_unsupported_otlp_protocol() {
 #[test]
 fn observability_rejects_malformed_metrics_addr() {
     let config = cfg(&[
-        ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-        ("VNOTE__OBSERVABILITY__METRICS-ADDR", "nine thousand"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+        (
+            "SOVEREIGN_NOTES__OBSERVABILITY__METRICS-ADDR",
+            "nine thousand",
+        ),
     ]);
     let error = load_group::<ObservabilityConfig>(&config, "observability")
         .expect_err("malformed metrics addr should be rejected");
@@ -395,8 +428,8 @@ fn observability_rejects_malformed_metrics_addr() {
 fn observability_metrics_can_be_disabled() {
     for value in ["disabled", "DISABLED", ""] {
         let config = cfg(&[
-            ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-            ("VNOTE__OBSERVABILITY__METRICS-ADDR", value),
+            ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+            ("SOVEREIGN_NOTES__OBSERVABILITY__METRICS-ADDR", value),
         ]);
         let observability: ObservabilityConfig =
             load_group(&config, "observability").expect("disabled metrics is valid");
@@ -415,9 +448,9 @@ fn observability_metrics_can_be_disabled() {
 fn observability_otlp_log_filter_defaults_to_unset() {
     for extra in [
         &[][..],
-        &[("VNOTE__OBSERVABILITY__OTLP-LOG-FILTER", "  ")][..],
+        &[("SOVEREIGN_NOTES__OBSERVABILITY__OTLP-LOG-FILTER", "  ")][..],
     ] {
-        let mut entries = vec![("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev")];
+        let mut entries = vec![("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev")];
         entries.extend_from_slice(extra);
         let observability: ObservabilityConfig =
             load_group(&cfg(&entries), "observability").expect("should load");
@@ -435,9 +468,9 @@ fn observability_otlp_log_filter_defaults_to_unset() {
 #[test]
 fn observability_otlp_log_filter_parses_from_env_and_sovereign() {
     let config = cfg(&[
-        ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
         (
-            "VNOTE__OBSERVABILITY__OTLP-LOG-FILTER",
+            "SOVEREIGN_NOTES__OBSERVABILITY__OTLP-LOG-FILTER",
             "server=debug,tower_http=warn",
         ),
     ]);
@@ -466,8 +499,11 @@ fn observability_otlp_log_filter_parses_from_env_and_sovereign() {
 #[test]
 fn observability_rejects_an_invalid_otlp_log_filter() {
     let config = cfg(&[
-        ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-        ("VNOTE__OBSERVABILITY__OTLP-LOG-FILTER", "server=loudly"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+        (
+            "SOVEREIGN_NOTES__OBSERVABILITY__OTLP-LOG-FILTER",
+            "server=loudly",
+        ),
     ]);
     let error = load_group::<ObservabilityConfig>(&config, "observability")
         .expect_err("an unparseable directive should fail startup");
@@ -494,7 +530,7 @@ fn android_defaults_to_unconfigured_assetlinks() {
 #[test]
 fn android_accepts_valid_assetlinks_json() {
     let json = r#"[{"relation":["delegate_permission/common.handle_all_urls"]}]"#;
-    let config = cfg(&[("VNOTE__ANDROID__ASSETLINKS-JSON", json)]);
+    let config = cfg(&[("SOVEREIGN_NOTES__ANDROID__ASSETLINKS-JSON", json)]);
     let android: AndroidConfig = load_group(&config, "android").expect("valid JSON should load");
 
     assert_eq!(android.assetlinks_json(), Some(json));
@@ -502,7 +538,7 @@ fn android_accepts_valid_assetlinks_json() {
 
 #[test]
 fn android_rejects_malformed_assetlinks_json() {
-    let config = cfg(&[("VNOTE__ANDROID__ASSETLINKS-JSON", "{not json")]);
+    let config = cfg(&[("SOVEREIGN_NOTES__ANDROID__ASSETLINKS-JSON", "{not json")]);
     let error =
         load_group::<AndroidConfig>(&config, "android").expect_err("malformed JSON rejected");
 
@@ -536,8 +572,8 @@ fn realtime_coalesce_replay_defaults_to_on() {
 #[test]
 fn realtime_coalesce_replay_can_be_turned_off_from_a_text_leaf() {
     for key in [
-        "VNOTE__REALTIME__COALESCE-REPLAY",
-        "VNOTE__REALTIME__COALESCE_REPLAY",
+        "SOVEREIGN_NOTES__REALTIME__COALESCE-REPLAY",
+        "SOVEREIGN_NOTES__REALTIME__COALESCE_REPLAY",
     ] {
         let realtime: RealtimeConfig =
             load_group(&cfg(&[(key, "false")]), "realtime").expect("false should load");
@@ -546,7 +582,7 @@ fn realtime_coalesce_replay_can_be_turned_off_from_a_text_leaf() {
 }
 
 /// The real leaf, as written to sovereign-config at
-/// `/v-note/<env>/server/realtime/coalesce-replay`, is read from the
+/// `/sovereign-notes/<env>/server/realtime/coalesce-replay`, is read from the
 /// sovereign layer — in both settings.
 #[test]
 fn realtime_flag_is_read_from_the_sovereign_layer() {
@@ -568,7 +604,7 @@ fn realtime_flag_is_read_from_the_sovereign_layer() {
 fn realtime_env_override_beats_the_sovereign_value() {
     let config = cfg_with_sovereign(
         &[("realtime.coalesce-replay", "true")],
-        &[("VNOTE__REALTIME__COALESCE_REPLAY", "false")],
+        &[("SOVEREIGN_NOTES__REALTIME__COALESCE_REPLAY", "false")],
     );
     let realtime: RealtimeConfig = load_group(&config, "realtime").expect("env override loads");
 
@@ -590,7 +626,7 @@ fn realtime_branch_without_the_flag_still_means_on() {
 /// — a typo'd flag must not silently roll the change back.
 #[test]
 fn realtime_non_boolean_flag_fails_to_deserialize() {
-    let config = cfg(&[("VNOTE__REALTIME__COALESCE-REPLAY", "yes-please")]);
+    let config = cfg(&[("SOVEREIGN_NOTES__REALTIME__COALESCE-REPLAY", "yes-please")]);
     let error =
         load_group::<RealtimeConfig>(&config, "realtime").expect_err("non-boolean is rejected");
 
@@ -617,7 +653,7 @@ fn realtime_compression_defaults_to_off() {
 #[test]
 fn realtime_compression_can_be_turned_on_from_a_text_leaf() {
     let realtime: RealtimeConfig = load_group(
-        &cfg(&[("VNOTE__REALTIME__COMPRESSION", "true")]),
+        &cfg(&[("SOVEREIGN_NOTES__REALTIME__COMPRESSION", "true")]),
         "realtime",
     )
     .expect("true should load");
@@ -625,7 +661,7 @@ fn realtime_compression_can_be_turned_on_from_a_text_leaf() {
     assert!(realtime.compression);
 }
 
-/// The real leaf at `/v-note/<env>/server/realtime/compression`, read from
+/// The real leaf at `/sovereign-notes/<env>/server/realtime/compression`, read from
 /// the sovereign layer in both settings.
 #[test]
 fn realtime_compression_is_read_from_the_sovereign_layer() {
@@ -645,7 +681,7 @@ fn realtime_compression_is_read_from_the_sovereign_layer() {
 fn realtime_compression_env_override_beats_the_sovereign_value() {
     let config = cfg_with_sovereign(
         &[("realtime.compression", "true")],
-        &[("VNOTE__REALTIME__COMPRESSION", "false")],
+        &[("SOVEREIGN_NOTES__REALTIME__COMPRESSION", "false")],
     );
     let realtime: RealtimeConfig = load_group(&config, "realtime").expect("env override loads");
 
@@ -683,7 +719,7 @@ fn realtime_flags_do_not_default_each_other() {
 /// value that is not a boolean in any spelling is rejected.
 #[test]
 fn realtime_non_boolean_compression_fails_to_deserialize() {
-    let config = cfg(&[("VNOTE__REALTIME__COMPRESSION", "yes-please")]);
+    let config = cfg(&[("SOVEREIGN_NOTES__REALTIME__COMPRESSION", "yes-please")]);
     let error =
         load_group::<RealtimeConfig>(&config, "realtime").expect_err("non-boolean is rejected");
 
@@ -699,9 +735,11 @@ fn realtime_non_boolean_compression_fails_to_deserialize() {
 #[test]
 fn realtime_compression_accepts_the_permissive_boolean_spellings() {
     for leaf in ["on", "yes", "1", "TRUE"] {
-        let realtime: RealtimeConfig =
-            load_group(&cfg(&[("VNOTE__REALTIME__COMPRESSION", leaf)]), "realtime")
-                .unwrap_or_else(|error| panic!("`{leaf}` should coerce: {error}"));
+        let realtime: RealtimeConfig = load_group(
+            &cfg(&[("SOVEREIGN_NOTES__REALTIME__COMPRESSION", leaf)]),
+            "realtime",
+        )
+        .unwrap_or_else(|error| panic!("`{leaf}` should coerce: {error}"));
         assert!(realtime.compression, "`{leaf}` should mean on");
     }
 }
@@ -722,10 +760,10 @@ fn server_defaults_to_http_on_8080_with_no_tls_or_static() {
 #[test]
 fn server_maps_kebab_keys_and_coerces_port() {
     let config = cfg(&[
-        ("VNOTE__SERVER__HTTP-PORT", "9000"),
-        ("VNOTE__SERVER__TLS-CERT", "/app/cert.pem"),
-        ("VNOTE__SERVER__TLS-KEY", "/app/key.pem"),
-        ("VNOTE__SERVER__STATIC-DIR", "/app/dist"),
+        ("SOVEREIGN_NOTES__SERVER__HTTP-PORT", "9000"),
+        ("SOVEREIGN_NOTES__SERVER__TLS-CERT", "/app/cert.pem"),
+        ("SOVEREIGN_NOTES__SERVER__TLS-KEY", "/app/key.pem"),
+        ("SOVEREIGN_NOTES__SERVER__STATIC-DIR", "/app/dist"),
     ]);
     let server: ServerConfig = load_group(&config, "server").expect("should load");
 
@@ -741,7 +779,7 @@ fn server_maps_kebab_keys_and_coerces_port() {
 
 #[test]
 fn server_non_numeric_port_fails_to_deserialize() {
-    let config = cfg(&[("VNOTE__SERVER__HTTP-PORT", "https")]);
+    let config = cfg(&[("SOVEREIGN_NOTES__SERVER__HTTP-PORT", "https")]);
     let error =
         load_group::<ServerConfig>(&config, "server").expect_err("non-numeric port rejected");
 
@@ -750,7 +788,7 @@ fn server_non_numeric_port_fails_to_deserialize() {
 
 #[test]
 fn server_tls_cert_without_key_is_rejected() {
-    let config = cfg(&[("VNOTE__SERVER__TLS-CERT", "/app/cert.pem")]);
+    let config = cfg(&[("SOVEREIGN_NOTES__SERVER__TLS-CERT", "/app/cert.pem")]);
     let error = load_group::<ServerConfig>(&config, "server").expect_err("lone cert rejected");
 
     match error {
@@ -761,7 +799,7 @@ fn server_tls_cert_without_key_is_rejected() {
 
 #[test]
 fn server_tls_key_without_cert_is_rejected() {
-    let config = cfg(&[("VNOTE__SERVER__TLS-KEY", "/app/key.pem")]);
+    let config = cfg(&[("SOVEREIGN_NOTES__SERVER__TLS-KEY", "/app/key.pem")]);
     let error = load_group::<ServerConfig>(&config, "server").expect_err("lone key rejected");
 
     match error {
@@ -774,9 +812,9 @@ fn server_tls_key_without_cert_is_rejected() {
 fn server_blank_tls_and_static_are_treated_as_absent() {
     // The image sets these; a bare/local run leaves them blank → plain HTTP, no SPA.
     let config = cfg(&[
-        ("VNOTE__SERVER__TLS-CERT", ""),
-        ("VNOTE__SERVER__TLS-KEY", ""),
-        ("VNOTE__SERVER__STATIC-DIR", "   "),
+        ("SOVEREIGN_NOTES__SERVER__TLS-CERT", ""),
+        ("SOVEREIGN_NOTES__SERVER__TLS-KEY", ""),
+        ("SOVEREIGN_NOTES__SERVER__STATIC-DIR", "   "),
     ]);
     let server: ServerConfig = load_group(&config, "server").expect("blank optionals load");
 
@@ -796,14 +834,17 @@ fn server_blank_tls_and_static_are_treated_as_absent() {
 fn required_scope_with_surrounding_whitespace_is_trimmed() {
     let config = cfg(&with(
         oidc_env(),
-        &[("VNOTE__OIDC__REQUIRED-SCOPE", "  v-note:dev:access\n")],
+        &[(
+            "SOVEREIGN_NOTES__OIDC__REQUIRED-SCOPE",
+            "  sovereign-notes:dev:access\n",
+        )],
     ));
     let oidc: OidcConfig = load_group(&config, "oidc").expect("should load");
 
-    assert_eq!(oidc.required_scope, "v-note:dev:access");
+    assert_eq!(oidc.required_scope, "sovereign-notes:dev:access");
     // The comparison auth.rs performs must now succeed.
     assert!(
-        "openid profile v-note:dev:access"
+        "openid profile sovereign-notes:dev:access"
             .split_whitespace()
             .any(|value| value == oidc.required_scope)
     );
@@ -814,17 +855,17 @@ fn required_scope_with_surrounding_whitespace_is_trimmed() {
 #[test]
 fn every_string_leaf_is_trimmed_including_secrets() {
     let config = cfg(&[
-        ("VNOTE__DATABASE__HOST", "  postgres  "),
-        ("VNOTE__DATABASE__NAME", "\tv_note\n"),
-        ("VNOTE__DATABASE__USER", " v_note "),
-        ("VNOTE__DATABASE__PASSWORD", "  s3cret\n"),
-        ("VNOTE__DATABASE__PORT", "  6543  "),
+        ("SOVEREIGN_NOTES__DATABASE__HOST", "  postgres  "),
+        ("SOVEREIGN_NOTES__DATABASE__NAME", "\tsovereign_notes\n"),
+        ("SOVEREIGN_NOTES__DATABASE__USER", " sovereign_notes "),
+        ("SOVEREIGN_NOTES__DATABASE__PASSWORD", "  s3cret\n"),
+        ("SOVEREIGN_NOTES__DATABASE__PORT", "  6543  "),
     ]);
     let database: DatabaseConfig = load_group(&config, "database").expect("should load");
 
     assert_eq!(database.host, "postgres");
-    assert_eq!(database.name, "v_note");
-    assert_eq!(database.user, "v_note");
+    assert_eq!(database.name, "sovereign_notes");
+    assert_eq!(database.user, "sovereign_notes");
     assert_eq!(database.password, "s3cret");
     // Trimming happens before coercion, so a padded number still parses.
     assert_eq!(database.port, 6543);
@@ -834,7 +875,10 @@ fn every_string_leaf_is_trimmed_including_secrets() {
 /// it becomes empty, which `validate` still rejects by field path.
 #[test]
 fn whitespace_only_value_is_still_rejected() {
-    let config = cfg(&with(oidc_env(), &[("VNOTE__OIDC__CLIENT-ID", "   \n ")]));
+    let config = cfg(&with(
+        oidc_env(),
+        &[("SOVEREIGN_NOTES__OIDC__CLIENT-ID", "   \n ")],
+    ));
     let error = load_group::<OidcConfig>(&config, "oidc").expect_err("blank client id rejected");
 
     match error {
@@ -849,7 +893,7 @@ fn whitespace_only_value_is_still_rejected() {
 fn trailing_newline_on_a_json_leaf_is_trimmed() {
     let json = r#"[{"relation":["delegate_permission/common.handle_all_urls"]}]"#;
     let padded = format!("{json}\n");
-    let config = cfg(&[("VNOTE__ANDROID__ASSETLINKS-JSON", padded.as_str())]);
+    let config = cfg(&[("SOVEREIGN_NOTES__ANDROID__ASSETLINKS-JSON", padded.as_str())]);
     let android: AndroidConfig = load_group(&config, "android").expect("should load");
 
     assert_eq!(android.assetlinks_json(), Some(json));
@@ -860,7 +904,7 @@ fn trailing_newline_on_a_json_leaf_is_trimmed() {
 // ---------------------------------------------------------------------------
 
 /// Canonical leaf keys are kebab-case to match sovereign-config paths, but `-` is
-/// not legal in a POSIX shell variable name — `VNOTE__OBSERVABILITY__METRICS-ADDR=x`
+/// not legal in a POSIX shell variable name — `SOVEREIGN_NOTES__OBSERVABILITY__METRICS-ADDR=x`
 /// is parsed as a command, not an assignment. Every multi-word leaf therefore also
 /// accepts the snake_case form via `#[serde(alias = …)]`.
 ///
@@ -871,19 +915,25 @@ fn every_multi_word_leaf_accepts_a_shell_safe_snake_case_name() {
     // oidc
     let oidc: OidcConfig = load_group(
         &cfg(&[
-            ("VNOTE__OIDC__ISSUER_URL", "https://auth.example/o/v-note/"),
             (
-                "VNOTE__OIDC__AUTHORIZE_URL",
+                "SOVEREIGN_NOTES__OIDC__ISSUER_URL",
+                "https://auth.example/o/sovereign-notes/",
+            ),
+            (
+                "SOVEREIGN_NOTES__OIDC__AUTHORIZE_URL",
                 "https://auth.example/authorize",
             ),
-            ("VNOTE__OIDC__CLIENT_ID", "browser"),
+            ("SOVEREIGN_NOTES__OIDC__CLIENT_ID", "browser"),
             (
-                "VNOTE__OIDC__REDIRECT_URI",
+                "SOVEREIGN_NOTES__OIDC__REDIRECT_URI",
                 "https://v.example/auth/callback",
             ),
-            ("VNOTE__OIDC__REQUIRED_SCOPE", "v-note:prod:access"),
             (
-                "VNOTE__OIDC__END_SESSION_URL",
+                "SOVEREIGN_NOTES__OIDC__REQUIRED_SCOPE",
+                "sovereign-notes:prod:access",
+            ),
+            (
+                "SOVEREIGN_NOTES__OIDC__END_SESSION_URL",
                 "https://auth.example/logout",
             ),
         ]),
@@ -891,25 +941,34 @@ fn every_multi_word_leaf_accepts_a_shell_safe_snake_case_name() {
     )
     .expect("snake_case oidc leaves should load");
     assert_eq!(oidc.client_id, "browser");
-    assert_eq!(oidc.required_scope, "v-note:prod:access");
+    assert_eq!(oidc.required_scope, "sovereign-notes:prod:access");
     assert!(oidc.authorize_url.is_some());
     assert!(oidc.end_session_url.is_some());
 
     // observability
     let observability: ObservabilityConfig = load_group(
         &cfg(&[
-            ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-            ("VNOTE__OBSERVABILITY__OTLP_ENDPOINT", "http://alloy:4317/"),
-            ("VNOTE__OBSERVABILITY__OTLP_PROTOCOL", "grpc"),
-            ("VNOTE__OBSERVABILITY__OTLP_TIMEOUT_MS", "7000"),
-            ("VNOTE__OBSERVABILITY__SERVICE_NAME", "v-note-snake"),
-            ("VNOTE__OBSERVABILITY__METRICS_ADDR", "127.0.0.1:9111"),
+            ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+            (
+                "SOVEREIGN_NOTES__OBSERVABILITY__OTLP_ENDPOINT",
+                "http://alloy:4317/",
+            ),
+            ("SOVEREIGN_NOTES__OBSERVABILITY__OTLP_PROTOCOL", "grpc"),
+            ("SOVEREIGN_NOTES__OBSERVABILITY__OTLP_TIMEOUT_MS", "7000"),
+            (
+                "SOVEREIGN_NOTES__OBSERVABILITY__SERVICE_NAME",
+                "sovereign-notes-snake",
+            ),
+            (
+                "SOVEREIGN_NOTES__OBSERVABILITY__METRICS_ADDR",
+                "127.0.0.1:9111",
+            ),
         ]),
         "observability",
     )
     .expect("snake_case observability leaves should load");
     assert_eq!(observability.otlp_timeout_ms, 7000);
-    assert_eq!(observability.service_name, "v-note-snake");
+    assert_eq!(observability.service_name, "sovereign-notes-snake");
     assert_eq!(
         observability.metrics_socket_addr(),
         Some("127.0.0.1:9111".parse().expect("addr"))
@@ -918,7 +977,7 @@ fn every_multi_word_leaf_accepts_a_shell_safe_snake_case_name() {
 
     // android
     let android: AndroidConfig = load_group(
-        &cfg(&[("VNOTE__ANDROID__ASSETLINKS_JSON", "[]")]),
+        &cfg(&[("SOVEREIGN_NOTES__ANDROID__ASSETLINKS_JSON", "[]")]),
         "android",
     )
     .expect("snake_case android leaf should load");
@@ -927,10 +986,10 @@ fn every_multi_word_leaf_accepts_a_shell_safe_snake_case_name() {
     // server
     let server: ServerConfig = load_group(
         &cfg(&[
-            ("VNOTE__SERVER__HTTP_PORT", "9001"),
-            ("VNOTE__SERVER__TLS_CERT", "/app/cert.pem"),
-            ("VNOTE__SERVER__TLS_KEY", "/app/key.pem"),
-            ("VNOTE__SERVER__STATIC_DIR", "/app/dist"),
+            ("SOVEREIGN_NOTES__SERVER__HTTP_PORT", "9001"),
+            ("SOVEREIGN_NOTES__SERVER__TLS_CERT", "/app/cert.pem"),
+            ("SOVEREIGN_NOTES__SERVER__TLS_KEY", "/app/key.pem"),
+            ("SOVEREIGN_NOTES__SERVER__STATIC_DIR", "/app/dist"),
         ]),
         "server",
     )
@@ -944,10 +1003,16 @@ fn every_multi_word_leaf_accepts_a_shell_safe_snake_case_name() {
 /// parity, snake for shell assignment.
 #[test]
 fn kebab_and_snake_names_are_interchangeable() {
-    let kebab: ServerConfig =
-        load_group(&cfg(&[("VNOTE__SERVER__HTTP-PORT", "9100")]), "server").expect("kebab loads");
-    let snake: ServerConfig =
-        load_group(&cfg(&[("VNOTE__SERVER__HTTP_PORT", "9100")]), "server").expect("snake loads");
+    let kebab: ServerConfig = load_group(
+        &cfg(&[("SOVEREIGN_NOTES__SERVER__HTTP-PORT", "9100")]),
+        "server",
+    )
+    .expect("kebab loads");
+    let snake: ServerConfig = load_group(
+        &cfg(&[("SOVEREIGN_NOTES__SERVER__HTTP_PORT", "9100")]),
+        "server",
+    )
+    .expect("snake loads");
 
     assert_eq!(kebab.http_port, snake.http_port);
     assert_eq!(kebab.http_port, 9100);
@@ -972,7 +1037,7 @@ fn secret_leaves_never_leak_their_value_in_errors() {
     // proving the leaf is String-typed and so cannot produce a coercion error...
     let config = cfg(&with(
         database_env(),
-        &[("VNOTE__DATABASE__PASSWORD", SENTINEL)],
+        &[("SOVEREIGN_NOTES__DATABASE__PASSWORD", SENTINEL)],
     ));
     let database: DatabaseConfig =
         load_group(&config, "database").expect("a String secret accepts any value");
@@ -983,8 +1048,8 @@ fn secret_leaves_never_leak_their_value_in_errors() {
     let config = cfg(&with(
         database_env(),
         &[
-            ("VNOTE__DATABASE__PASSWORD", SENTINEL),
-            ("VNOTE__DATABASE__PORT", "not-a-port"),
+            ("SOVEREIGN_NOTES__DATABASE__PASSWORD", SENTINEL),
+            ("SOVEREIGN_NOTES__DATABASE__PORT", "not-a-port"),
         ],
     ));
     let error = load_group::<DatabaseConfig>(&config, "database")
@@ -1002,13 +1067,19 @@ fn secret_leaves_never_leak_their_value_in_errors() {
 /// echo the value, only the field path.
 #[test]
 fn validate_errors_name_the_field_but_never_the_value() {
-    let config = cfg(&with(oidc_env(), &[("VNOTE__OIDC__REQUIRED-SCOPE", "   ")]));
+    let config = cfg(&with(
+        oidc_env(),
+        &[("SOVEREIGN_NOTES__OIDC__REQUIRED-SCOPE", "   ")],
+    ));
     let error = load_group::<OidcConfig>(&config, "oidc").expect_err("blank scope rejected");
     assert!(error.to_string().contains("oidc.required-scope"));
     assert!(!error.to_string().contains("   "));
 
     // A blank client id is reported by path alone.
-    let config = cfg(&with(oidc_env(), &[("VNOTE__OIDC__CLIENT-ID", " ")]));
+    let config = cfg(&with(
+        oidc_env(),
+        &[("SOVEREIGN_NOTES__OIDC__CLIENT-ID", " ")],
+    ));
     let error = load_group::<OidcConfig>(&config, "oidc").expect_err("blank client id rejected");
     assert_eq!(
         error.to_string(),
@@ -1025,8 +1096,8 @@ fn env_layer_overrides_the_defaults_layer_on_the_same_kebab_key() {
     // Same leaf, supplied by both layers: the env override must win, which only
     // holds if both layers produce the identical kebab-case key.
     let config = cfg(&[
-        ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-        ("VNOTE__OBSERVABILITY__SERVICE-NAME", "overridden"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+        ("SOVEREIGN_NOTES__OBSERVABILITY__SERVICE-NAME", "overridden"),
     ]);
     let observability: ObservabilityConfig = load_group(&config, "observability").expect("loads");
 
@@ -1040,7 +1111,7 @@ fn sovereign_source_is_disabled_without_an_access_url() {
     assert!(!sovereign_source_enabled());
 }
 
-/// Deploys used to inject `VNOTE__OBSERVABILITY__METRICS_ADDR` so the deploy script
+/// Deploys used to inject `SOVEREIGN_NOTES__OBSERVABILITY__METRICS_ADDR` so the deploy script
 /// and the app agreed on the listener address. Iteration 22 removed that override:
 /// the script now reads the same `observability/metrics-addr` leaf through the
 /// Woodpecker broker, and the app reads it from its own sovereign layer. That only
@@ -1048,7 +1119,7 @@ fn sovereign_source_is_disabled_without_an_access_url() {
 /// present — which nothing asserted before.
 #[test]
 fn sovereign_layer_supplies_metrics_addr_with_no_env_override() {
-    let env = [("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev")];
+    let env = [("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev")];
 
     let defaults_only: ObservabilityConfig =
         load_group(&cfg(&env), "observability").expect("loads");
@@ -1077,8 +1148,11 @@ fn env_layer_still_overrides_the_sovereign_metrics_addr() {
     let config = cfg_with_sovereign(
         &[("observability.metrics-addr", "0.0.0.0:9191")],
         &[
-            ("VNOTE__OBSERVABILITY__ENVIRONMENT", "dev"),
-            ("VNOTE__OBSERVABILITY__METRICS_ADDR", "127.0.0.1:9292"),
+            ("SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT", "dev"),
+            (
+                "SOVEREIGN_NOTES__OBSERVABILITY__METRICS_ADDR",
+                "127.0.0.1:9292",
+            ),
         ],
     );
     let observability: ObservabilityConfig = load_group(&config, "observability").expect("loads");
@@ -1106,7 +1180,7 @@ fn ingest_endpoint_is_absent_with_no_leaf() {
 #[test]
 fn blank_ingest_endpoint_is_off() {
     let telemetry: ClientTelemetryConfig = load_group(
-        &cfg(&[("VNOTE__CLIENT_TELEMETRY__ENDPOINT", "  ")]),
+        &cfg(&[("SOVEREIGN_NOTES__CLIENT_TELEMETRY__ENDPOINT", "  ")]),
         "client-telemetry",
     )
     .expect("blank loads");
@@ -1121,7 +1195,7 @@ fn ingest_endpoint_is_read_from_sovereign() {
         &cfg_with_sovereign(
             &[(
                 "client-telemetry.endpoint",
-                "https://v-notes-dev.desync.link",
+                "https://sovereign-notes-dev.desync.link",
             )],
             &[],
         ),
@@ -1130,7 +1204,7 @@ fn ingest_endpoint_is_read_from_sovereign() {
     .expect("loads");
     assert_eq!(
         telemetry.ingest_endpoint().map(Url::as_str),
-        Some("https://v-notes-dev.desync.link/")
+        Some("https://sovereign-notes-dev.desync.link/")
     );
 }
 
@@ -1140,14 +1214,26 @@ fn ingest_endpoint_is_read_from_sovereign() {
 #[test]
 fn ingest_endpoint_must_be_an_https_bare_origin() {
     for (value, expected) in [
-        ("http://v-notes-dev.desync.link", "https"),
-        ("https://v-notes-dev.desync.link/otlp", "bare origin"),
-        ("https://v-notes-dev.desync.link/?x=1", "bare origin"),
-        ("https://v-notes-dev.desync.link/#frag", "bare origin"),
-        ("https://user:pw@v-notes-dev.desync.link", "bare origin"),
+        ("http://sovereign-notes-dev.desync.link", "https"),
+        (
+            "https://sovereign-notes-dev.desync.link/otlp",
+            "bare origin",
+        ),
+        (
+            "https://sovereign-notes-dev.desync.link/?x=1",
+            "bare origin",
+        ),
+        (
+            "https://sovereign-notes-dev.desync.link/#frag",
+            "bare origin",
+        ),
+        (
+            "https://user:pw@sovereign-notes-dev.desync.link",
+            "bare origin",
+        ),
     ] {
         let error = load_group::<ClientTelemetryConfig>(
-            &cfg(&[("VNOTE__CLIENT_TELEMETRY__ENDPOINT", value)]),
+            &cfg(&[("SOVEREIGN_NOTES__CLIENT_TELEMETRY__ENDPOINT", value)]),
             "client-telemetry",
         )
         .expect_err("rejected");
@@ -1171,11 +1257,11 @@ fn retired_ingress_leaves_are_ignored() {
                 ("client-telemetry.enabled", "true"),
                 (
                     "client-telemetry.spa-endpoint",
-                    "http://v-note-dev-alloy:4318",
+                    "http://sovereign-notes-dev-alloy:4318",
                 ),
                 (
                     "client-telemetry.android-endpoint",
-                    "http://v-note-dev-alloy:4319",
+                    "http://sovereign-notes-dev-alloy:4319",
                 ),
             ],
             &[],
@@ -1184,4 +1270,120 @@ fn retired_ingress_leaves_are_ignored() {
     )
     .expect("loads");
     assert_eq!(telemetry.ingest_endpoint(), None);
+}
+
+// ---------------------------------------------------------------------------
+// The env prefix after the rename (#658)
+// ---------------------------------------------------------------------------
+
+/// The pre-rename prefix, assembled so the rename guard
+/// (`scripts/test-no-old-name.sh`) does not have to allow this file.
+fn old_prefix(rest: &str) -> String {
+    format!("{}{}__{rest}", "VNO", "TE")
+}
+
+/// The prefix contains a single `_`, and the nesting separator is `__`. The
+/// one inside `SOVEREIGN_NOTES` must stay part of the prefix rather than be
+/// read as a path segment, or no variable would reach its leaf.
+#[test]
+fn the_prefix_keeps_its_own_underscore_and_nests_on_the_double_one() {
+    let config = cfg(&[
+        ("SOVEREIGN_NOTES__DATABASE__HOST", "postgres"),
+        ("SOVEREIGN_NOTES__DATABASE__NAME", "sovereign_notes"),
+        ("SOVEREIGN_NOTES__DATABASE__USER", "sovereign_notes"),
+        ("SOVEREIGN_NOTES__DATABASE__PASSWORD", "s3cret"),
+    ]);
+    let database = load_group::<DatabaseConfig>(&config, "database").expect("database loads");
+    assert_eq!(database.host, "postgres");
+    // A value keeps its underscores: only key segments are rewritten.
+    assert_eq!(database.name, "sovereign_notes");
+    assert!(
+        config.get_string("notes.database.host").is_err(),
+        "`SOVEREIGN_NOTES` must not be split into a `notes` branch"
+    );
+}
+
+/// Near misses of the prefix are not the prefix: a single `_` where the
+/// separator belongs, or the two words separated as if they were segments.
+#[test]
+fn variables_that_only_resemble_the_prefix_are_ignored() {
+    let config = cfg(&[
+        ("SOVEREIGN_NOTES_DATABASE__HOST", "single-underscore"),
+        ("SOVEREIGN__NOTES__DATABASE__HOST", "split-prefix"),
+        ("SOVEREIGN_NOTESX__DATABASE__HOST", "longer-prefix"),
+    ]);
+    assert!(config.get_string("database.host").is_err());
+}
+
+/// No fallback phase: the pre-rename prefix configures nothing, alone or
+/// alongside the new one.
+#[test]
+fn the_old_prefix_is_ignored() {
+    let old_host = old_prefix("DATABASE__HOST");
+    let alone = cfg(&[(old_host.as_str(), "old-postgres")]);
+    assert!(alone.get_string("database.host").is_err());
+
+    let both = cfg(&[
+        (old_host.as_str(), "old-postgres"),
+        ("SOVEREIGN_NOTES__DATABASE__HOST", "postgres"),
+    ]);
+    assert_eq!(both.get_string("database.host").expect("host"), "postgres");
+}
+
+// ---------------------------------------------------------------------------
+// legacy-database (#658)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn legacy_database_is_unconfigured_by_default() {
+    let legacy = load_group::<LegacyDatabaseConfig>(&cfg(&[]), "legacy-database")
+        .expect("the group loads from defaults alone");
+    assert_eq!(legacy.source(), None);
+}
+
+#[test]
+fn legacy_database_reads_its_password_from_a_file_path() {
+    let config = cfg(&[
+        ("SOVEREIGN_NOTES__LEGACY_DATABASE__HOST", "old-postgres"),
+        ("SOVEREIGN_NOTES__LEGACY_DATABASE__NAME", "old_name"),
+        ("SOVEREIGN_NOTES__LEGACY_DATABASE__USER", "old_user"),
+        (
+            "SOVEREIGN_NOTES__LEGACY_DATABASE__PASSWORD_FILE",
+            "/run/secrets/legacy_postgres_password",
+        ),
+    ]);
+    let legacy =
+        load_group::<LegacyDatabaseConfig>(&config, "legacy-database").expect("the group loads");
+    assert_eq!(
+        legacy.source(),
+        Some(LegacyDatabase {
+            host: "old-postgres".to_string(),
+            port: 5432,
+            name: "old_name".to_string(),
+            user: "old_user".to_string(),
+            password_file: PathBuf::from("/run/secrets/legacy_postgres_password"),
+        })
+    );
+}
+
+/// A host with the rest missing is a half-configured import, not "no import":
+/// it must fail rather than let `migrate` skip the copy and report success.
+#[test]
+fn legacy_database_with_a_host_requires_the_rest() {
+    let host = ("SOVEREIGN_NOTES__LEGACY_DATABASE__HOST", "old-postgres");
+    let name = ("SOVEREIGN_NOTES__LEGACY_DATABASE__NAME", "old_name");
+    let user = ("SOVEREIGN_NOTES__LEGACY_DATABASE__USER", "old_user");
+    let file = (
+        "SOVEREIGN_NOTES__LEGACY_DATABASE__PASSWORD_FILE",
+        "/run/secrets/legacy_postgres_password",
+    );
+    for (missing, entries) in [
+        ("legacy-database.name", vec![host, user, file]),
+        ("legacy-database.user", vec![host, name, file]),
+        ("legacy-database.password-file", vec![host, name, user]),
+    ] {
+        let error = load_group::<LegacyDatabaseConfig>(&cfg(&entries), "legacy-database")
+            .expect_err("a half-configured import is rejected");
+        assert!(error.to_string().contains(missing), "{missing}: {error}");
+    }
 }

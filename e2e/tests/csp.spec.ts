@@ -66,7 +66,7 @@ test('the SPA boots under the policy and injected inline script is refused', asy
   cspViolations,
 }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'v-note' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sovereign Notes' })).toBeVisible();
   // Set by Trunk's inline bootstrap: proves the hash admitted it.
   expect(await page.evaluate(() => typeof (window as any).wasmBindings)).toBe('object');
   expect(cspViolations).toEqual([]);

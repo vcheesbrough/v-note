@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- App data never leaves the device except to the v-note server (#159).
+<!-- App data never leaves the device except to the Sovereign Notes server (#159).
      Android 12+ reads these rules; `allowBackup="false"` alone does not stop
      device-to-device transfer there. Every domain is excluded from both. -->
 <data-extraction-rules>

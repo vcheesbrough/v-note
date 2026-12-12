@@ -19,7 +19,7 @@ use common::{
     SignedTokenClaims, sign_test_token, test_auth_config, test_jwks_cache, unreachable_pool,
 };
 
-const INGEST: &str = "https://v-notes-dev.desync.link";
+const INGEST: &str = "https://sovereign-notes-dev.desync.link";
 
 fn app(endpoint: Option<&str>) -> Router {
     build_router_with_telemetry_endpoint(

@@ -383,7 +383,7 @@ pub(crate) fn start_screen(name: &'static str, route: &str) {
             attributes: span::code_location(location)
                 .into_iter()
                 .chain([KeyValue {
-                    key: "vnote.route",
+                    key: "sovereign_notes.route",
                     value: route.to_string().into(),
                 }])
                 .collect(),
@@ -876,7 +876,7 @@ async fn post(url: &str, token: &str, body: String, keepalive: bool) -> ExportOu
 /// The build, reported as `service.version`. The same constant the version
 /// watermark shows.
 fn release_version() -> &'static str {
-    match option_env!("V_NOTE_RELEASE") {
+    match option_env!("SOVEREIGN_NOTES_RELEASE") {
         Some(release) if !release.is_empty() => release,
         _ => env!("CARGO_PKG_VERSION"),
     }

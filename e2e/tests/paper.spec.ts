@@ -95,7 +95,7 @@ test.describe('page paper', () => {
     expect((await after.json()).page.paper).toBe(last);
     const snapshot = await driveSocket(page, { pageId, ticket: await realtimeTicket(request), actions: [], settleMs: 300 });
     expect(snapshot.messages.find((message) => message.type === 'welcome')?.paper).toBe(last);
-    await expect.poll(() => page.evaluate(() => (window as any).__vNoteInkPaper)).toBe(last);
+    await expect.poll(() => page.evaluate(() => (window as any).__sovereignNotesInkPaper)).toBe(last);
   });
 
   test('a paper change on an inked page mints a new thumbnail and leaves the old URL immutable', async ({

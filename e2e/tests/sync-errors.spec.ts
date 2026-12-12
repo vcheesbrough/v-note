@@ -310,7 +310,7 @@ async function commitStroke(publisher: Page, request: APIRequestContext, pageId:
 }
 
 async function strokeCount(page: Page): Promise<number> {
-  return page.evaluate(() => (window as unknown as { __vNoteInkStrokeCount?: number }).__vNoteInkStrokeCount ?? 0);
+  return page.evaluate(() => (window as unknown as { __sovereignNotesInkStrokeCount?: number }).__sovereignNotesInkStrokeCount ?? 0);
 }
 
 async function realtimeTicket(ctx: APIRequestContext): Promise<string> {

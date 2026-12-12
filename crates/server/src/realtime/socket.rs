@@ -805,7 +805,7 @@ mod tests {
     //! The upgrade options this server chooses (#342). Negotiation itself is
     //! `yawc`'s to get right — and is covered end to end against a real browser
     //! by the `permessage-deflate` e2e test — so what is worth pinning here is
-    //! the part v-note decides: whether the extension is offered at all, and
+    //! the part Sovereign Notes decides: whether the extension is offered at all, and
     //! the two settings that were chosen rather than inherited.
 
     use super::*;
