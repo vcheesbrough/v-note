@@ -30,8 +30,8 @@ ARG BASE_IMAGE_DIGEST=sha256:8b1e78743a03dbb2c95171cc58639fef29abc8816598e27fb91
 
 FROM ${BUILD_BOX_IMAGE_NAME}@${BUILD_BOX_IMAGE_DIGEST} AS builder
 # CI passes the computed release tag so versionName matches the deployed image.
-ARG V_NOTE_RELEASE=
-ENV V_NOTE_RELEASE=${V_NOTE_RELEASE}
+ARG SOVEREIGN_NOTES_RELEASE=
+ENV SOVEREIGN_NOTES_RELEASE=${SOVEREIGN_NOTES_RELEASE}
 WORKDIR /workspace
 COPY . .
 # The Gradle wrapper distribution unpacks into /root/.gradle/wrapper, which is the
@@ -39,8 +39,8 @@ COPY . .
 # ktlint, detekt and Android Lint run here as gates (#337): they are the Kotlin
 # counterpart of the `lint` step's clippy/rustfmt run. Reproduce locally with
 # `just android-lint-docker`.
-RUN --mount=type=cache,id=v-note-gradle-user,target=/root/.gradle,sharing=locked \
-    --mount=type=cache,id=v-note-gradle-project,target=/workspace/android/.gradle,sharing=locked \
+RUN --mount=type=cache,id=sovereign-notes-gradle-user,target=/root/.gradle,sharing=locked \
+    --mount=type=cache,id=sovereign-notes-gradle-project,target=/workspace/android/.gradle,sharing=locked \
     ./scripts/sync-version.sh \
     && cd android \
     && chmod +x ./gradlew \
@@ -62,7 +62,7 @@ ENV ANDROID_HOME=/opt/android-sdk
 ENV ANDROID_SDK_ROOT=/opt/android-sdk
 ENV PATH=/opt/android-sdk/emulator:/opt/android-sdk/platform-tools:/opt/android-sdk/cmdline-tools/latest/bin:${PATH}
 ENV ANDROID_API_LEVEL=${ANDROID_API_LEVEL}
-ENV AVD_NAME=vnote-ci-api-${ANDROID_API_LEVEL}
+ENV AVD_NAME=sovereign-notes-ci-api-${ANDROID_API_LEVEL}
 ENV SYSTEM_IMAGE=system-images;android-${ANDROID_API_LEVEL};google_apis;x86_64
 
 # Emulator + system image are baked here, before any source, so runtime does not
@@ -74,8 +74,8 @@ RUN yes | sdkmanager --licenses >/dev/null 2>&1 || true \
 # ANDROID_API_LEVEL reaches this stage (and its LABEL) as the ENV set above; the
 # ARG itself does not cross into a child stage.
 FROM emulator AS instrumented
-ARG V_NOTE_RELEASE=
-ENV V_NOTE_RELEASE=${V_NOTE_RELEASE}
+ARG SOVEREIGN_NOTES_RELEASE=
+ENV SOVEREIGN_NOTES_RELEASE=${SOVEREIGN_NOTES_RELEASE}
 WORKDIR /workspace
 # The whole builder workspace, not just the two APKs: the run script re-syncs the
 # version and keeps a Gradle `connectedDevDebugAndroidTest` fallback for when the
@@ -89,14 +89,14 @@ ARG BUILD_BOX_IMAGE_DIGEST
 ARG OCI_IMAGE_VERSION=
 ARG OCI_IMAGE_REVISION=
 ARG OCI_IMAGE_CREATED=
-LABEL org.opencontainers.image.title="v-note-android-instrumented" \
-      org.opencontainers.image.description="v-note Android API ${ANDROID_API_LEVEL} CI image (devDebug instrumented tests + emulator)" \
+LABEL org.opencontainers.image.title="sovereign-notes-android-instrumented" \
+      org.opencontainers.image.description="sovereign-notes Android API ${ANDROID_API_LEVEL} CI image (devDebug instrumented tests + emulator)" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
-      org.opencontainers.image.url="https://github.com/vcheesbrough/v-note" \
-      org.opencontainers.image.source="https://github.com/vcheesbrough/v-note" \
+      org.opencontainers.image.url="https://github.com/vcheesbrough/sovereign-notes" \
+      org.opencontainers.image.source="https://github.com/vcheesbrough/sovereign-notes" \
       org.opencontainers.image.authors="Vincent Cheesbrough" \
       org.opencontainers.image.vendor="Vincent Cheesbrough" \
-      org.opencontainers.image.documentation="https://github.com/vcheesbrough/v-note/blob/master/docs/DEPLOY.md" \
+      org.opencontainers.image.documentation="https://github.com/vcheesbrough/sovereign-notes/blob/master/docs/DEPLOY.md" \
       org.opencontainers.image.base.name="${BUILD_BOX_IMAGE_NAME}" \
       org.opencontainers.image.base.digest="${BUILD_BOX_IMAGE_DIGEST}" \
       org.opencontainers.image.version="${OCI_IMAGE_VERSION}" \
@@ -105,10 +105,10 @@ LABEL org.opencontainers.image.title="v-note-android-instrumented" \
 
 # Last stage, so a bare `docker build -f Dockerfile.android` still yields the APK image.
 FROM ${BASE_IMAGE_NAME}@${BASE_IMAGE_DIGEST} AS apk
-ARG V_NOTE_RELEASE
+ARG SOVEREIGN_NOTES_RELEASE
 # Serve the APK at /dl/apk. The path has no extension, so set the MIME type
 # explicitly and a download filename via Content-Disposition.
-RUN test -n "$V_NOTE_RELEASE" \
+RUN test -n "$SOVEREIGN_NOTES_RELEASE" \
     && printf '%s\n' \
     'server {' \
     '    listen 80;' \
@@ -116,7 +116,7 @@ RUN test -n "$V_NOTE_RELEASE" \
     '    location = /dl/apk {' \
     '        root /usr/share/nginx/html;' \
     '        default_type application/vnd.android.package-archive;' \
-    "        add_header Content-Disposition \"attachment; filename=\\\"v-note-${V_NOTE_RELEASE}-dev-debug.apk\\\"\";" \
+    "        add_header Content-Disposition \"attachment; filename=\\\"sovereign-notes-${SOVEREIGN_NOTES_RELEASE}-dev-debug.apk\\\"\";" \
     '        add_header Cache-Control "no-store";' \
     '        etag off;' \
     '        if_modified_since off;' \
@@ -133,14 +133,14 @@ ARG BASE_IMAGE_DIGEST
 ARG OCI_IMAGE_VERSION=
 ARG OCI_IMAGE_REVISION=
 ARG OCI_IMAGE_CREATED=
-LABEL org.opencontainers.image.title="v-note-android" \
-      org.opencontainers.image.description="v-note Android APK delivery image (nginx; devDebug APK for remote dev sideload)" \
+LABEL org.opencontainers.image.title="sovereign-notes-android" \
+      org.opencontainers.image.description="sovereign-notes Android APK delivery image (nginx; devDebug APK for remote dev sideload)" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
-      org.opencontainers.image.url="https://github.com/vcheesbrough/v-note" \
-      org.opencontainers.image.source="https://github.com/vcheesbrough/v-note" \
+      org.opencontainers.image.url="https://github.com/vcheesbrough/sovereign-notes" \
+      org.opencontainers.image.source="https://github.com/vcheesbrough/sovereign-notes" \
       org.opencontainers.image.authors="Vincent Cheesbrough" \
       org.opencontainers.image.vendor="Vincent Cheesbrough" \
-      org.opencontainers.image.documentation="https://github.com/vcheesbrough/v-note/blob/master/docs/DEPLOY.md" \
+      org.opencontainers.image.documentation="https://github.com/vcheesbrough/sovereign-notes/blob/master/docs/DEPLOY.md" \
       org.opencontainers.image.base.name="${BASE_IMAGE_NAME}" \
       org.opencontainers.image.base.digest="${BASE_IMAGE_DIGEST}" \
       org.opencontainers.image.version="${OCI_IMAGE_VERSION}" \

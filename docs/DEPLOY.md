@@ -1,4 +1,4 @@
-# Deploy — v-note
+# Deploy — Sovereign Notes
 
 **Status:** Authentik blueprint + OIDC env wiring land in **#146**; live deploy smoke in **#152**.
 
@@ -10,7 +10,7 @@
 
 | Env | URL | Compose project (example) | DB volume (example) | OIDC scope |
 | --- | --- | --- | --- | --- |
-| **dev** | `https://v-notes-dev.desync.link` | `v-note-dev` | `v-note-dev-db` | `v-note:dev:access` |
+| **dev** | `https://sovereign-notes-dev.desync.link` | `sovereign-notes-dev` | `sovereign-notes-dev-db` | `sovereign-notes:dev:access` |
 
 **Dev is the only environment.** A production environment is specified in [`PLAN.md`](PLAN.md) but not built; **#392** removed the unexercised prod configuration and **#388** creates it for the MVP release.
 
@@ -36,7 +36,7 @@ Every workflow (`web`, `android`, then `verify-tag-deploy`) starts with the plug
 
 **No git tag is written on push.** A tag means **"this build was deployed"** (see the deployment path). Which version is where: `git ls-remote --tags origin` (deployed) and `git ls-remote origin 'refs/builds/*'` (built; the `^{}` line is the commit).
 
-`publish` pushes the images `build-web` and `build-android` left in the agent's docker daemon. That works while every workflow of a pipeline runs on one agent, as all of v-note's do today. On a second agent it fails loudly (`is not in the local docker daemon`), never silently.
+`publish` pushes the images `build-web` and `build-android` left in the agent's docker daemon. That works while every workflow of a pipeline runs on one agent, as all of Sovereign Notes' do today. On a second agent it fails loudly (`is not in the local docker daemon`), never silently.
 
 ### Deployment path
 
@@ -44,16 +44,16 @@ Every step below runs only on `deployment` with `CI_PIPELINE_DEPLOY_TARGET=dev` 
 
 1. **resolve**: chooses what ships, and is the only step that may. It ships the commit's release tag if it has one (that build was deployed before), else the commit's newest published build. It refuses a target not in `environments` (only `dev`, from any branch; **#388** adds prod), a commit with no published build, and images whose labels name another build. It writes `.release-tag`.
 2. **apply-authentik-blueprint-dev** — after `resolve`, the target's own `authentik/blueprint-<env>.yaml` to **`auth.desync.link`** before roll-out (split per environment in #274 — one file, one `instance_name` — so no environment's deploy can reach another's provider)
-3. **deploy** — `sovereign-config render /v-note/devops/dev/compose /v-note/devops/dev/otlp-collector-oidc -- ./scripts/deploy-v-note.sh` supplies the deploy's configuration from the store (see [Secrets](#secrets)). `deploy-v-note.sh` pulls the tested image tag and runs `docker compose` on mini (docker socket), then **gates on health**: it polls the container's own healthcheck status (`HEALTHCHECK` in [`Dockerfile.web`](../Dockerfile.web), which curls `https://127.0.0.1:443/health`) and fails the deploy if it never reports healthy. `docker compose up -d` alone only proves the container was *created* — a crash-looping container would otherwise report a green deploy. Gating on the container's own status rather than a separate probe means the deploy passes on exactly the condition `docker ps` reports, and both failure modes are *decided* rather than waited out: a process that dies on bad config is caught by its **run state** (`exited` / `restarting`) in seconds — it never reports unhealthy at all, which is precisely why the old probe burned the full timeout on every crash loop — and `unhealthy` is **terminal**, because docker has already applied the configured retries. The 120s deadline now only covers an app that stays up and never finishes starting. The failure dump includes `.State.Health.Log`, i.e. the last five probe attempts with curl's own error text. **Rolling back to an image built before iteration 23** has no healthcheck to gate on; the script says so explicitly rather than polling until the deadline.
+3. **deploy** — `sovereign-config render /sovereign-notes/devops/dev/compose /sovereign-notes/devops/dev/otlp-collector-oidc -- ./scripts/deploy-sovereign-notes.sh` supplies the deploy's configuration from the store (see [Secrets](#secrets)). `deploy-sovereign-notes.sh` pulls the tested image tag and runs `docker compose` on mini (docker socket), then **gates on health**: it polls the container's own healthcheck status (`HEALTHCHECK` in [`Dockerfile.web`](../Dockerfile.web), which curls `https://127.0.0.1:443/health`) and fails the deploy if it never reports healthy. `docker compose up -d` alone only proves the container was *created* — a crash-looping container would otherwise report a green deploy. Gating on the container's own status rather than a separate probe means the deploy passes on exactly the condition `docker ps` reports, and both failure modes are *decided* rather than waited out: a process that dies on bad config is caught by its **run state** (`exited` / `restarting`) in seconds — it never reports unhealthy at all, which is precisely why the old probe burned the full timeout on every crash loop — and `unhealthy` is **terminal**, because docker has already applied the configured retries. The 120s deadline now only covers an app that stays up and never finishes starting. The failure dump includes `.State.Health.Log`, i.e. the last five probe attempts with curl's own error text. **Rolling back to an image built before iteration 23** has no healthcheck to gate on; the script says so explicitly rather than polling until the deadline.
 4. **tag**: once `deploy-dev` succeeds, pushes the annotated git tag `<version>`, meaning "this build was deployed". It runs beside the smokes, not after them: a deploy whose smokes fail was still deployed, and the failing smoke fails the pipeline, never the tag. It is a no-op when the commit already has the tag, so every later deployment of the commit ships the same build. Tags written under the old pipeline-number rule (before #476) count as deployed builds.
 5. **post-deploy smoke** — `smoke-oidc-login-dev`, `smoke-sql-console-dev`, the authenticated **`smoke-web-live-dev`** (#179) and **`smoke-android-live-dev`** (#457: the deployed APK on an emulator) against the host just deployed; see [Post-deploy smoke](#post-deploy-smoke). They fail the deployment
-6. **publish-grafana-dashboard** — after `deploy-dev`, alongside the smokes (it does not wait for them): publishes `deploy/grafana/v-note-overview.json` to Grafana — see [Grafana dashboard](#grafana-dashboard)
+6. **publish-grafana-dashboard** — after `deploy-dev`, alongside the smokes (it does not wait for them): publishes `deploy/grafana/sovereign-notes-overview.json` to Grafana — see [Grafana dashboard](#grafana-dashboard)
 
 The workflow-level `depends_on` of `verify-tag-deploy.yml` names the `checks` workflow (`lint`, `rust-test`, `deploy-script-validation`, `deploy-pipeline-validation`, `grafana-dashboard-validation`, `lane-files` → `lane-key-validation`, `android-build-box-pin`, …), the `web` workflow (`version`, `build-web`, `lane-check`, `e2e-web`, `lane-mark-e2e-web`) and the `android` workflow (`version`, `build-android`, `lane-check`, both instrumented lanes `android-instrumented-api-29` / `-36`, and their `lane-mark-android-api-29` / `-36`); on a push all three must succeed before `verify-tag-deploy.yml` starts at all. They are marked `optional` only so that a deployment, which runs none of those workflows, is not blocked. The deployment's equivalent gate is `resolve`: only a pipeline in which all three passed published anything for it to find.
 
 ### The deploy script takes no arguments
 
-`scripts/deploy-v-note.sh` has **one entry point and no modes**. It does not know
+`scripts/deploy-sovereign-notes.sh` has **one entry point and no modes**. It does not know
 which environments exist: every environment-specific value is a parameter set by
 the calling step in [`.woodpecker/verify-tag-deploy.yml`](../.woodpecker/verify-tag-deploy.yml), where
 the dev block is defined once, on `deploy-dev`.
@@ -61,7 +61,7 @@ Adding an environment means adding a step, not editing the script.
 
 The parameters reach it from two places, and the script cannot tell them apart —
 which is the point. **Step** values are written literally in `verify-tag-deploy.yml`;
-**rendered** values come out of `/v-note/devops/<env>/compose` via
+**rendered** values come out of `/sovereign-notes/devops/<env>/compose` via
 `sovereign-config render` (#391). A missing parameter fails the same way
 whichever side it should have come from.
 
@@ -70,26 +70,26 @@ whichever side it should have come from.
 | `REGISTRY_USER` / `REGISTRY_PASSWORD` | step | `registry.desync.link` credentials |
 | `POSTGRES_PASSWORD` | rendered | consumed directly by the `postgres` service |
 | `SOVEREIGN_CONFIG_ACCESS_URL_FILE` | rendered | unlocks the app's sovereign-config subtree; **which URL is injected selects the environment** |
-| `V_NOTE_METRICS_ADDR` | rendered | `host:port` or `disabled` — see [the alias note](#aliases-not-copies) |
+| `SOVEREIGN_NOTES_METRICS_ADDR` | rendered | `host:port` or `disabled` — see [the alias note](#aliases-not-copies) |
 | `APP_ENV` | rendered | the `observability.deployment.environment` discovery label; the canonical environment name, never the branch |
 | `COMPOSE_PROJECT_NAME` | step | compose project; read by `docker compose` itself, so the script passes no `-p` |
 | `COMPOSE_FILE` | step | `:`-separated compose files; likewise no `-f` |
-| `V_NOTE_IMAGE_REPOS` | step | space-separated repos to pull at the release tag (dev adds `v-note-android`) |
-| `V_NOTE_HOST`, `V_NOTE_CONTAINER_NAME`, `DB_VOLUME` | step | passed straight through to compose |
-| `OIDC_ISSUER_URL`, `OIDC_AUDIENCE`, `ALLOWED_SERVICE_NAMES` | rendered (`/v-note/devops/<env>/otlp-collector-oidc`) | the client telemetry ingest's provider and `service.name` bound (#439); the first two are **aliases** of `/v-note/<env>/server/oidc/{issuer-url,client-id}`, so the ingest and the app cannot disagree about the provider |
+| `SOVEREIGN_NOTES_IMAGE_REPOS` | step | space-separated repos to pull at the release tag (dev adds `sovereign-notes-android`) |
+| `SOVEREIGN_NOTES_HOST`, `SOVEREIGN_NOTES_CONTAINER_NAME`, `DB_VOLUME` | step | passed straight through to compose |
+| `OIDC_ISSUER_URL`, `OIDC_AUDIENCE`, `ALLOWED_SERVICE_NAMES` | rendered (`/sovereign-notes/devops/<env>/otlp-collector-oidc`) | the client telemetry ingest's provider and `service.name` bound (#439); the first two are **aliases** of `/sovereign-notes/<env>/server/oidc/{issuer-url,client-id}`, so the ingest and the app cannot disagree about the provider |
 
 All of these are required. The script explicitly checks only the four whose
 absence would otherwise be **silent** — `APP_ENV` (compose falls back to `dev`,
 so any other environment would mislabel itself `env=dev`), `COMPOSE_PROJECT_NAME` (compose
 falls back to the compose file's directory name, deploying into a parallel
 project), `SOVEREIGN_CONFIG_ACCESS_URL_FILE` (compose accepts a blank secret and
-the app starts with no runtime config), and `V_NOTE_IMAGE_REPOS` (the pull loop
+the app starts with no runtime config), and `SOVEREIGN_NOTES_IMAGE_REPOS` (the pull loop
 does nothing). The rest already fail loudly on their own: `set -u` catches any
-unset variable the script dereferences, `POSTGRES_PASSWORD` / `V_NOTE_HOST` /
-`V_NOTE_CONTAINER_NAME` / `DB_VOLUME` carry `:?` guards in
+unset variable the script dereferences, `POSTGRES_PASSWORD` / `SOVEREIGN_NOTES_HOST` /
+`SOVEREIGN_NOTES_CONTAINER_NAME` / `DB_VOLUME` carry `:?` guards in
 `deploy/docker-compose.yml`, empty registry credentials fail `docker login`, and
-a malformed or empty `V_NOTE_METRICS_ADDR` is rejected by the script's own
-`case`. `V_NOTE_IMAGE_TAG` (overrides `.release-tag`) and `DOCKER_NETWORK` are
+a malformed or empty `SOVEREIGN_NOTES_METRICS_ADDR` is rejected by the script's own
+`case`. `SOVEREIGN_NOTES_IMAGE_TAG` (overrides `.release-tag`) and `DOCKER_NETWORK` are
 optional.
 
 **Nothing with a side effect runs until every parameter has been checked.** The
@@ -107,7 +107,7 @@ parameter checks — the four-name guard and the compose pre-flight. It is also 
 only form of the deploy that can be run by hand or checked outside CI.
 
 Those checks are exercised by
-[`scripts/test-deploy-v-note.sh`](../scripts/test-deploy-v-note.sh), run in the
+[`scripts/test-deploy-sovereign-notes.sh`](../scripts/test-deploy-sovereign-notes.sh), run in the
 `deploy-script-validation` pipeline step. It puts a stub `docker` on `PATH` and
 asserts each bad input fails *with no docker call at all*, plus that the scrape
 labels track the listener port, that the recreate still happens, and that the
@@ -122,22 +122,22 @@ Operator reproduction from a Woodpecker-equivalent shell — export the paramete
 for the environment you want, exactly as the pipeline step sets them, then:
 
 ```bash
-export COMPOSE_PROJECT_NAME=v-note-dev
+export COMPOSE_PROJECT_NAME=sovereign-notes-dev
 export COMPOSE_FILE=deploy/docker-compose.yml:deploy/docker-compose.android-apk.yml
-export V_NOTE_IMAGE_REPOS="registry.desync.link/v-note registry.desync.link/v-note-android"
-export V_NOTE_HOST=v-notes-dev.desync.link V_NOTE_CONTAINER_NAME=v-note-dev
-export DB_VOLUME=v-note-dev-db APP_ENV=dev
+export SOVEREIGN_NOTES_IMAGE_REPOS="registry.desync.link/sovereign-notes registry.desync.link/sovereign-notes-android"
+export SOVEREIGN_NOTES_HOST=sovereign-notes-dev.desync.link SOVEREIGN_NOTES_CONTAINER_NAME=sovereign-notes-dev
+export DB_VOLUME=sovereign-notes-dev-db APP_ENV=dev
 export REGISTRY_USER=… REGISTRY_PASSWORD=… POSTGRES_PASSWORD=…
-export SOVEREIGN_CONFIG_ACCESS_URL_FILE=… V_NOTE_METRICS_ADDR=0.0.0.0:9090
-./scripts/deploy-v-note.sh
+export SOVEREIGN_CONFIG_ACCESS_URL_FILE=… SOVEREIGN_NOTES_METRICS_ADDR=0.0.0.0:9090
+./scripts/deploy-sovereign-notes.sh
 ```
 
 > **Watch out on a developer box.** `COMPOSE_FILE=deploy/…` makes `deploy/` the
 > compose *project directory*, and compose auto-loads `deploy/.env` from there.
 > That file is gitignored and absent from CI's fresh clone, so the pipeline is
 > unaffected — but locally `scripts/local-compose-env.sh` fills it with the
-> **local** stack's values (`V_NOTE_CONTAINER_NAME=v-note-local`,
-> `V_NOTE_HOST=localhost`, `DB_VOLUME=v-note-local-db`, `V_NOTE_IMAGE_TAG=local`).
+> **local** stack's values (`SOVEREIGN_NOTES_CONTAINER_NAME=sovereign-notes-local`,
+> `SOVEREIGN_NOTES_HOST=localhost`, `DB_VOLUME=sovereign-notes-local-db`, `SOVEREIGN_NOTES_IMAGE_TAG=local`).
 > A hand-run that forgets one of the exports above silently picks those up instead
 > of failing. Run the deploy from a clean checkout, or pass
 > `--env-file /dev/null`, if you need the guards to behave as they do in CI.
@@ -157,7 +157,7 @@ The deploy step wraps the deploy script in the sovereign-config CLI:
 
 ```yaml
 commands:
-  - sovereign-config render /v-note/devops/dev/compose /v-note/devops/dev/otlp-collector-oidc -- ./scripts/deploy-v-note.sh
+  - sovereign-config render /sovereign-notes/devops/dev/compose /sovereign-notes/devops/dev/otlp-collector-oidc -- ./scripts/deploy-sovereign-notes.sh
 ```
 
 Two layers, read in order (#439): the environment's compose values, then the
@@ -166,7 +166,7 @@ listed and reviewed apart from the database password. It is **required**: like
 any rendered value, a deploy without it fails before it touches anything, rather
 than starting an ingest that refuses every token. That coupling is deliberate —
 it is a deploy-configuration fault, not telemetry failing at runtime. To switch
-client telemetry off, unset `/v-note/<env>/server/client-telemetry/endpoint`
+client telemetry off, unset `/sovereign-notes/<env>/server/client-telemetry/endpoint`
 (clients are then told nothing); to stop ingest at once, stop the container.
 
 `render` reads the layer's **direct children**, puts each one in the environment
@@ -186,7 +186,7 @@ public GHCR, so the step pulls it with no registry credential. Until #543 it cam
 from `registry.desync.link`; the release was copied to GHCR by digest, so the pin
 kept its digest and only the repository changed. It carries everything
 the step uses — Docker with the compose plugin, `sh`, and the busybox tools
-`deploy-v-note.sh` needs — so it is a drop-in for `docker:27-cli`. Every other
+`deploy-sovereign-notes.sh` needs — so it is a drop-in for `docker:27-cli`. Every other
 step keeps `docker:27-cli`.
 
 Until PR #55 the step installed the CLI from the server's `/dist` with a pinned
@@ -204,25 +204,25 @@ server is `sovereign-config-provider` in `crates/server/Cargo.toml` (see
 [Runtime config](#runtime-config-sovereign-config)); check the live version
 (sovereign-config MCP `status`) before relocking it.
 
-| `/v-note/devops/dev/compose/…` | Kind | Notes |
+| `/sovereign-notes/devops/dev/compose/…` | Kind | Notes |
 | --- | --- | --- |
-| `POSTGRES_PASSWORD` | secret | **alias** of `/v-note/dev/server/database/password` |
-| `V_NOTE_METRICS_ADDR` | plain | **alias** of `/v-note/dev/server/observability/metrics-addr` |
-| `APP_ENV` | plain | **alias** of `/v-note/dev/server/observability/environment` |
-| `SOVEREIGN_CONFIG_ACCESS_URL_FILE` | secret | the **app's** access URL for `/v-note/dev/server` |
+| `POSTGRES_PASSWORD` | secret | **alias** of `/sovereign-notes/dev/server/database/password` |
+| `SOVEREIGN_NOTES_METRICS_ADDR` | plain | **alias** of `/sovereign-notes/dev/server/observability/metrics-addr` |
+| `APP_ENV` | plain | **alias** of `/sovereign-notes/dev/server/observability/environment` |
+| `SOVEREIGN_CONFIG_ACCESS_URL_FILE` | secret | the **app's** access URL for `/sovereign-notes/dev/server` |
 
 Every one of the first three is an **alias**, not a copy — one stored value at
 two canonical paths (see [the alias note](#aliases-not-copies) below), so the
 deploy and the running server cannot disagree about the database password, the
 metrics listener or the environment label.
 
-One `/v-note/devops/<env>/compose` layer per deployed environment; dev is the
+One `/sovereign-notes/devops/<env>/compose` layer per deployed environment; dev is the
 only one, and **#388** adds prod's.
 
 > **Two URLs, near-identical names.** `SOVEREIGN_CONFIG_URL` is the **CLI's**
-> credential — it unlocks `/v-note/devops`, and `render` strips it from the child
+> credential — it unlocks `/sovereign-notes/devops`, and `render` strips it from the child
 > process's environment. `SOVEREIGN_CONFIG_ACCESS_URL_FILE` is the **app's**
-> credential — it unlocks `/v-note/dev/server`, and it is one of the rendered
+> credential — it unlocks `/sovereign-notes/dev/server`, and it is one of the rendered
 > values, passed through to compose. They are rotated separately; see
 > [Creating / rotating an access URL](#creating--rotating-an-access-url-operator).
 
@@ -232,29 +232,29 @@ Mini points `WOODPECKER_SECRET_EXTENSION_ENDPOINT` at the
 `sovereign-config-woodpecker-broker`, whose layers are
 `/woodpecker/shared,/woodpecker/repos/{repo.owner}/{repo.name}` — so a
 `from_secret: <name>` in any [`.woodpecker/`](../.woodpecker/) workflow resolves
-at `/woodpecker/shared/<name>` or `/woodpecker/repos/vcheesbrough/v-note/<name>`.
+at `/woodpecker/shared/<name>` or `/woodpecker/repos/vcheesbrough/sovereign-notes/<name>`.
 
-v-note's **own** layer holds two leaves:
+Sovereign Notes' **own** layer holds two leaves:
 
 | Repo secret key | Used for |
 | --- | --- |
-| `v_note_devops_sovereign_access_url` | `SOVEREIGN_CONFIG_URL` — read-only connection **`v-note-devops`** rooted at `/v-note/devops`, the credential `render` uses above |
-| `v_note_dev_smoke_password` | The live smoke user's password (#179): the blueprint plugin's `vars` sets it on `v-note-smoke-dev` at every apply, and `smoke-web-live-*` signs in with it. 48 random alphanumerics; see [Post-deploy smoke](#post-deploy-smoke) for rotation |
+| `sovereign_notes_devops_sovereign_access_url` | `SOVEREIGN_CONFIG_URL` — read-only connection **`sovereign-notes-devops`** rooted at `/sovereign-notes/devops`, the credential `render` uses above |
+| `sovereign_notes_dev_smoke_password` | The live smoke user's password (#179): the blueprint plugin's `vars` sets it on `sovereign-notes-smoke-dev` at every apply, and `smoke-web-live-*` signs in with it. 48 random alphanumerics; see [Post-deploy smoke](#post-deploy-smoke) for rotation |
 
 The rest are **shared** infrastructure credentials on `/woodpecker/shared`, used
-by bored and sovereign-config too, and **not v-note's to move or remove**:
+by bored and sovereign-config too, and **not Sovereign Notes' to move or remove**:
 `zot_ci_user` / `zot_ci_password` (registry), `github_token` (version compute and
 tag push), `authentik_api_token` (blueprint apply), `grafana_api_token` (dashboard
 publish), and `code_vitals_prod_writer_password` (below). The build and verify
 steps need all but the last through the broker regardless, so aliasing them into
-`/v-note/devops` would buy nothing and widen what the devops URL can read.
+`/sovereign-notes/devops` would buy nothing and widen what the devops URL can read.
 
 `code_vitals_prod_writer_password` is an alias of code-vitals' prod writer
 password, for the plugin step in
 [`.woodpecker/code-vitals.yml`](../.woodpecker/code-vitals.yml). It is rotated in
-code-vitals, never here. Until #569 v-note's layer held its own alias of it; the
+code-vitals, never here. Until #569 Sovereign Notes' layer held its own alias of it; the
 shared alias replaced that (code-vitals #564). Like every broker leaf, it reaches
-*every* v-note pipeline, on any branch or event. `branch: master` in the workflow
+*every* Sovereign Notes pipeline, on any branch or event. `branch: master` in the workflow
 does not scope it, because a branch runs its own copy, so it is protected only by
 who may push (code-vitals AGENTS.md § Deviations register, trust assumption).
 
@@ -266,13 +266,13 @@ signing needs a secret keystore held **outside the repo**; that is tracked in
 
 Rotate a broker leaf by rewriting it in sovereign-config (`put_secret`, or
 `sovereign-config set --secret <path>` with the value on stdin) at
-`/woodpecker/repos/vcheesbrough/v-note/<name>`. CI injects it via Woodpecker —
+`/woodpecker/repos/vcheesbrough/sovereign-notes/<name>`. CI injects it via Woodpecker —
 **no `.env` on the host**.
 
 > **Log masking changes with this move.** Woodpecker masks `from_secret` values in
 > step logs. `POSTGRES_PASSWORD` and the app's access URL are no longer
 > `from_secret`, so they are **not masked**: `docker compose config` must keep its
-> `--quiet`, and `deploy-v-note.sh` must never gain `set -x`.
+> `--quiet`, and `deploy-sovereign-notes.sh` must never gain `set -x`.
 
 ### The OIDC client secret is gone (#274, retired in #394)
 
@@ -281,13 +281,13 @@ The unified client is **public + PKCE**, so no client secret is used anywhere.
 
 | Was | Where | Status |
 | --- | --- | --- |
-| The dev OIDC client-secret broker leaf | sovereign-config `/woodpecker/repos/vcheesbrough/v-note/` (the Woodpecker broker layer) | deleted |
-| `oidc/client-secret` | sovereign-config `/v-note/dev/server/` | deleted |
-| `oidc/android/client-id`, `oidc/android/issuer-url` | sovereign-config `/v-note/dev/server/` — named the `v-note-android-dev` client that #274 retired | deleted |
-| `OIDC_CLIENT_SECRET` (with the now-unused local `POSTGRES_PASSWORD`) | the retired local-compose secret store's `v-note-stack/env` path (historical: v-note no longer uses that store, #400) | **not deleted, by decision** (2026-09-21, #400) — left in the decommissioned store; inert, see below |
+| The dev OIDC client-secret broker leaf | sovereign-config `/woodpecker/repos/vcheesbrough/sovereign-notes/` (the Woodpecker broker layer) | deleted |
+| `oidc/client-secret` | sovereign-config `/sovereign-notes/dev/server/` | deleted |
+| `oidc/android/client-id`, `oidc/android/issuer-url` | sovereign-config `/sovereign-notes/dev/server/` — named the `sovereign-notes-android-dev` client that #274 retired | deleted |
+| `OIDC_CLIENT_SECRET` (with the now-unused local `POSTGRES_PASSWORD`) | the retired local-compose secret store's `sovereign-notes-stack/env` path (historical: Sovereign Notes no longer uses that store, #400) | **not deleted, by decision** (2026-09-21, #400) — left in the decommissioned store; inert, see below |
 
 The retired store may still hold those two values. That was a deliberate call
-when v-note stopped using it: neither value grants anything. The Authentik
+when Sovereign Notes stopped using it: neither value grants anything. The Authentik
 provider has been `client_type: public` with no secret since #274, so the client
 secret authenticates nothing. The local password belonged to a disposable
 per-machine database. Decommissioning the store itself belongs to `mini-config`.
@@ -351,25 +351,25 @@ Until someone deploys, dev stays broken. Confirm an
 environment by hand with:
 
 ```bash
-V_NOTE_HOST=v-notes-dev.desync.link ./scripts/smoke-oidc-login.sh
+SOVEREIGN_NOTES_HOST=sovereign-notes-dev.desync.link ./scripts/smoke-oidc-login.sh
 ```
 
 ### Migrating an environment to the unified client (#274)
 
-The blueprint **renames** the provider (`v-note-browser-{env}` → `v-note-{env}`),
+The blueprint **renames** the provider (`sovereign-notes-browser-{env}` → `sovereign-notes-{env}`),
 which changes the `client_id` the server must send **and** the `aud` on every
 token. The server reads that from sovereign-config, so applying the blueprint
 without updating the leaf breaks login in that environment:
 
 ```
-/v-note/<env>/server/oidc/client-id   v-note-browser-<env>  →  v-note-<env>
+/sovereign-notes/<env>/server/oidc/client-id   sovereign-notes-browser-<env>  →  sovereign-notes-<env>
 ```
 
 `issuer-url` and `end-session-url` already point at the **application** slug
-(`/application/o/v-note-<env>/`), which is unchanged, so they need no edit.
+(`/application/o/sovereign-notes-<env>/`), which is unchanged, so they need no edit.
 
 **Order matters:** update the leaf, then apply the blueprint, then recreate the
-app container (config is read once at startup — `deploy-v-note.sh` force-recreates,
+app container (config is read once at startup — `deploy-sovereign-notes.sh` force-recreates,
 so a redeploy is sufficient). Applying the blueprint first leaves the environment
 unable to authenticate until the leaf catches up.
 
@@ -391,18 +391,18 @@ unable to authenticate until the leaf catches up.
 >
 > **Operator step, once — tracked as [#367](https://bored.desync.link/boards/v-notes?card=367), sequenced after #274 deploys.**
 > The pre-split blueprint instance is still registered in Authentik under
-> `instance_name: v-note`, holding the *combined* pre-split content. Authentik
+> `instance_name: sovereign-notes`, holding the *combined* pre-split content. Authentik
 > re-applies registered instances on its own schedule, so **until it is deleted the
 > split above is enforced in the pipeline but not in the live system** — the
 > combined content keeps being reasserted. Delete it only after a deploy has
-> created `v-note-dev`, then confirm the authorize endpoint still returns 302.
+> created `sovereign-notes-dev`, then confirm the authorize endpoint still returns 302.
 >
 > **#392 leftover — live objects with no file describing them.** That combined
-> content also declared the prod objects: the `v-note-prod` OAuth2 provider and
-> `v-note (prod)` application, the `v-note-prod-users` group and its bindings,
-> and the `v-note:prod:access` scope mapping. `authentik/blueprint-prod.yaml` is
+> content also declared the prod objects: the `sovereign-notes-prod` OAuth2 provider and
+> `sovereign-notes (prod)` application, the `sovereign-notes-prod-users` group and its bindings,
+> and the `sovereign-notes:prod:access` scope mapping. `authentik/blueprint-prod.yaml` is
 > gone from the repo, so **nothing here describes them any more, but they are
-> still live and still reasserted** until the `v-note` instance is deleted.
+> still live and still reasserted** until the `sovereign-notes` instance is deleted.
 > Deleting that instance is what removes them, and it must be deleted *before*
 > the objects themselves or a re-apply resurrects them. Tracked as Part B of
 > [#392](https://bored.desync.link/boards/v-notes?card=392); #388 recreates them
@@ -410,35 +410,35 @@ unable to authenticate until the leaf catches up.
 
 <a id="aliases-not-copies"></a>
 
-**The `/v-note/devops/dev/compose` leaves are aliases, not copies.** `AddValuePath`
+**The `/sovereign-notes/devops/dev/compose` leaves are aliases, not copies.** `AddValuePath`
 exposes one stored value at several canonical paths, so the deploy and the app
 read the *same* leaf. The app resolves `database/password`,
 `observability/metrics-addr` and `observability/environment` through its own
 sovereign-config client; `render` hands the deploy step the same three values
-under the names compose and `deploy-v-note.sh` expect. `deploy-v-note.sh` uses
-`V_NOTE_METRICS_ADDR` to derive the Alloy `observability.metrics.port` /
+under the names compose and `deploy-sovereign-notes.sh` expect. `deploy-sovereign-notes.sh` uses
+`SOVEREIGN_NOTES_METRICS_ADDR` to derive the Alloy `observability.metrics.port` /
 `.scrape` container labels, which docker writes at container-create time and
 nothing inside the container can influence. Create them with:
 
 ```bash
-sovereign-config alias add /v-note/dev/server/database/password \
-  /v-note/devops/dev/compose/POSTGRES_PASSWORD
-sovereign-config alias add /v-note/dev/server/observability/metrics-addr \
-  /v-note/devops/dev/compose/V_NOTE_METRICS_ADDR
-sovereign-config alias add /v-note/dev/server/observability/environment \
-  /v-note/devops/dev/compose/APP_ENV
+sovereign-config alias add /sovereign-notes/dev/server/database/password \
+  /sovereign-notes/devops/dev/compose/POSTGRES_PASSWORD
+sovereign-config alias add /sovereign-notes/dev/server/observability/metrics-addr \
+  /sovereign-notes/devops/dev/compose/SOVEREIGN_NOTES_METRICS_ADDR
+sovereign-config alias add /sovereign-notes/dev/server/observability/environment \
+  /sovereign-notes/devops/dev/compose/APP_ENV
 ```
 
 One set per deployed environment; dev is the only one today.
 
 The alias direction is deliberate: each value's canonical home is the **app**
-subtree, and `/v-note/devops` is the view the deploy pipeline is allowed to read.
+subtree, and `/sovereign-notes/devops` is the view the deploy pipeline is allowed to read.
 Aliasing widens read access — anything holding the devops URL can read these —
 which is why only values the deploy genuinely needs are exposed there, and why
 `APP_ENV` (a hand-kept copy until #391) was folded in rather than left to drift.
 
 App Links JSON is **not** in this list: since iteration 19 it lives in sovereign-config
-at `android/assetlinks-json`. The former `v_note_<env>_assetlinks_json` keys have
+at `android/assetlinks-json`. The former `sovereign_notes_<env>_assetlinks_json` keys have
 been deleted — rotating a signing certificate means rewriting that leaf (see
 [Set App Links JSON](#set-app-links-json) below), not patching a CI secret.
 
@@ -460,14 +460,14 @@ client using Authorization Code + **PKCE** (**#274**).
 ## Runtime config (sovereign-config)
 
 Since iteration 19 the app's runtime configuration lives in **sovereign-config**
-under `/v-note/<env>/server` — today only `/v-note/dev/server` — not in compose
+under `/sovereign-notes/<env>/server` — today only `/sovereign-notes/dev/server` — not in compose
 env vars. The server loads four independent groups — `database`, `oidc`,
 `observability`, `android` — and **refuses to start (non-zero exit, redacted
 error) if any value is missing or invalid**.
 
 The deploy step gets the per-env access URL as the
 `SOVEREIGN_CONFIG_ACCESS_URL_FILE` env var — rendered from
-`/v-note/devops/<env>/compose/SOVEREIGN_CONFIG_ACCESS_URL_FILE`, not brokered in
+`/sovereign-notes/devops/<env>/compose/SOVEREIGN_CONFIG_ACCESS_URL_FILE`, not brokered in
 (#391); compose sources a docker secret of the same name straight from it and
 mounts it at `/run/secrets/SOVEREIGN_CONFIG_ACCESS_URL_FILE`, which the container's
 `SOVEREIGN_CONFIG_ACCESS_URL_FILE` points at. **The URL is itself a secret and
@@ -480,7 +480,7 @@ There are **two** URLs, and they are rotated independently. Both grant read
 access to a whole subtree, secret leaves included — treat each like a password,
 and never let one reach a command argument, a tool call or shell history.
 
-**The app's URL** — connection `v-note-dev-server`, root `/v-note/dev/server`:
+**The app's URL** — connection `sovereign-notes-dev-server`, root `/sovereign-notes/dev/server`:
 
 1. Create or rotate the managed connection (web UI, or `rotate_connection`). The
    URL is displayed **once**.
@@ -488,15 +488,15 @@ and never let one reach a command argument, a tool call or shell history.
    reaches argv or shell history:
    ```bash
    sovereign-config set --secret \
-     /v-note/devops/dev/compose/SOVEREIGN_CONFIG_ACCESS_URL_FILE
+     /sovereign-notes/devops/dev/compose/SOVEREIGN_CONFIG_ACCESS_URL_FILE
    ```
 3. Redeploy — the next `render` picks it up. No app change needed.
 
-**The CLI's URL** — connection `v-note-devops`, root `/v-note/devops`, `read`
-only. This is the one Woodpecker secret v-note still owns:
+**The CLI's URL** — connection `sovereign-notes-devops`, root `/sovereign-notes/devops`, `read`
+only. This is the one Woodpecker secret Sovereign Notes still owns:
 
 1. Create or rotate the connection in the web UI.
-2. Store it at `/woodpecker/repos/vcheesbrough/v-note/v_note_devops_sovereign_access_url`
+2. Store it at `/woodpecker/repos/vcheesbrough/sovereign-notes/sovereign_notes_devops_sovereign_access_url`
    — paste into the UI, or `sovereign-config set --secret <that path>` with the
    URL on stdin.
 3. Redeploy.
@@ -518,7 +518,7 @@ speaks protocol `v6` over Connect; 3.0 deprecated `v3`–`v5` (from
 It still reports the negotiated protocol version (#527), now `v6`. Unlike the
 deploy CLI, the provider need not match the server. Since 2.25 the provider **negotiates** a protocol
 version with the server on connect and fails closed only when they share none, so
-a server upgrade no longer requires rebuilding v-note: a build keeps working until
+a server upgrade no longer requires rebuilding sovereign-notes: a build keeps working until
 the server *retires* every protocol version it speaks — an announced, observable
 event. Bumping the pin is still worthwhile to pick up client fixes; when you do,
 read the `## Upgrade` section of sovereign-config's `README.md` at the new tag for
@@ -528,7 +528,7 @@ source-breaking changes to the client crates, and compare against the live versi
 **Which protocol version the server speaks** is logged once at startup, after
 telemetry is up: `sovereign-config protocol negotiated` with field
 `sovereign_config_protocol_version` (e.g. `v6`). It reaches Loki on both egresses.
-Before a sovereign-config protocol retirement, check that every v-note container
+Before a sovereign-config protocol retirement, check that every Sovereign Notes container
 logs a version that is staying. There is no such line when the sovereign source is
 disabled (local dev, e2e).
 
@@ -536,33 +536,33 @@ disabled (local dev, e2e).
 
 | Variable (example) | Purpose |
 | --- | --- |
-| `V_NOTE_HOST` | `v-notes-dev.desync.link` — **compose-level only**, for the Traefik router rules; the container is not given it |
-| `V_NOTE_CONTAINER_NAME` | `v-note-dev` |
-| `DB_VOLUME` | `v-note-dev-db` |
+| `SOVEREIGN_NOTES_HOST` | `sovereign-notes-dev.desync.link` — **compose-level only**, for the Traefik router rules; the container is not given it |
+| `SOVEREIGN_NOTES_CONTAINER_NAME` | `sovereign-notes-dev` |
+| `DB_VOLUME` | `sovereign-notes-dev-db` |
 | `APP_ENV` | compose-level only — the `observability.deployment.environment` discovery label |
-| `APP_VERSION` | compose-level only — the `observability.release` discovery label (the server's own `/api/meta` version is baked in at build via `V_NOTE_RELEASE`, not read here) |
+| `APP_VERSION` | compose-level only — the `observability.release` discovery label (the server's own `/api/meta` version is baked in at build via `SOVEREIGN_NOTES_RELEASE`, not read here) |
 | `SOVEREIGN_CONFIG_ACCESS_URL_FILE` | in-container path to the access-URL secret; blank disables the sovereign layer |
-| `V_NOTE_METRICS_ADDR` | compose-level only — `host:port` or `disabled`, rendered from `/v-note/devops/<env>/compose/V_NOTE_METRICS_ADDR`, an alias of `observability/metrics-addr`. `deploy-v-note.sh` derives `observability.metrics.port` and `observability.metrics.scrape` from it, so the listener and the thing scraping it read one value. **Required** — a missing value fails the deploy rather than defaulting |
+| `SOVEREIGN_NOTES_METRICS_ADDR` | compose-level only — `host:port` or `disabled`, rendered from `/sovereign-notes/devops/<env>/compose/SOVEREIGN_NOTES_METRICS_ADDR`, an alias of `observability/metrics-addr`. `deploy-sovereign-notes.sh` derives `observability.metrics.port` and `observability.metrics.scrape` from it, so the listener and the thing scraping it read one value. **Required** — a missing value fails the deploy rather than defaulting |
 | `COMPOSE_PROFILES` | `sqltool` enables the [SQL console](#sql-console-dbconsole); omit it and no console container is created. Read by `docker compose` itself |
-| `PGWEB_DB_PASSWORD` | the `v_note_pgweb` role's password. **Required only when the `sqltool` profile is active**, and there is deliberately no fallback — see the console section |
-| `PGWEB_AUTH_USER` / `PGWEB_AUTH_PASS` | the console's basic-auth backstop. `deploy-v-note.sh` derives `PGWEB_AUTH_B64` from them for the Traefik header that satisfies it, so the two cannot drift apart |
+| `PGWEB_DB_PASSWORD` | the `sovereign_notes_pgweb` role's password. **Required only when the `sqltool` profile is active**, and there is deliberately no fallback — see the console section |
+| `PGWEB_AUTH_USER` / `PGWEB_AUTH_PASS` | the console's basic-auth backstop. `deploy-sovereign-notes.sh` derives `PGWEB_AUTH_B64` from them for the Traefik header that satisfies it, so the two cannot drift apart |
 
 The **container's only environment variable is `SOVEREIGN_CONFIG_ACCESS_URL_FILE`.**
 Everything else (database, OIDC, OTLP, metrics address, App Links JSON) comes
-from sovereign-config, overridable per-deploy through the `VNOTE__*` env layer
+from sovereign-config, overridable per-deploy through the `SOVEREIGN_NOTES__*` env layer
 documented in [`DEV.md`](DEV.md) — a layer the deploy path deliberately no longer
 uses.
 
 There is deliberately **no `observability.protocol` label**. The protocol version
 is a compile-time constant, not configuration; the compose copy sat at `2` while
 the constant moved to `5`, and Alloy's relabelling pushed that stale value onto
-every v-note series. `v_note_build_info{protocol=…}` now states it from the same
+every Sovereign Notes series. `sovereign_notes_build_info{protocol=…}` now states it from the same
 constant the binary uses. To filter other series by protocol, join:
-`… * on(instance) group_left(protocol) v_note_build_info`.
+`… * on(instance) group_left(protocol) sovereign_notes_build_info`.
 
 **OIDC is mandatory** — the server exits non-zero at startup if `oidc/issuer-url` or
 related leaves are missing; deploy reads them from sovereign-config, local compose
-and e2e supply them via `VNOTE__*` (mock OIDC).
+and e2e supply them via `SOVEREIGN_NOTES__*` (mock OIDC).
 
 App Links JSON lives at the `android/assetlinks-json` leaf in sovereign-config and
 is rendered from the signing certificate fingerprint — see [Set App Links JSON](#set-app-links-json)
@@ -572,14 +572,14 @@ fingerprints).
 
 ## Observability
 
-v-note integrates with the mini-config monitoring stack on `proxy-backend`:
+Sovereign Notes integrates with the mini-config monitoring stack on `proxy-backend`:
 
-- **Metrics:** the app serves Prometheus text on internal port `9090` at `/metrics`. Alloy discovers it through Docker labels on the `v-note` service: `observability.metrics.scrape=true`, `observability.metrics.port=9090`, `observability.metrics.path=/metrics`, `observability.metrics.scheme=http`, `observability.service.name=v-note`, `observability.deployment.environment`, `observability.release`, and `observability.protocol`.
-- **Traces:** the `observability` config group sets `otlp-endpoint=http://monitor-alloy:4317`, `otlp-protocol=grpc`, and `service-name=v-note` in each deployed environment's subtree; `observability/environment` supplies the OTEL `deployment.environment` attribute (`dev` / `production`). Every request gets an `http.request` span, which adopts the W3C `traceparent` Traefik forwards, so a request's trace starts at Traefik's edge span and drills down into v-note. The one exception is a `/health` probe that carries no valid `traceparent` (the container healthcheck): it is untraced since #693, and still counted in the HTTP metrics. WebSocket connection spans nest under their upgrade request; each inbound page message is its own trace, linked to its connection span. A broadcast carries its publisher's trace context, so each socket's send of a fanned-out message is a `realtime.fanout.deliver` span (`channel`, `message_type`, `bytes`, plus `session_id` on the page channel) inside the publisher's trace — a `commit-batch` trace shows the delivery to every sibling session — and linked to the receiving connection. Every Postgres round trip — each query, and each transaction's `BEGIN`/`COMMIT` — is a `db.query` span carrying `db.operation` and `db.query_name` (the call site, never SQL text or values), plus the size of the result: `db.response.returned_rows`, `db.response.bytes` and `db.response.max_row_bytes` (Postgres wire bytes of the returned column values, in total and for the widest row), and `db.response.affected_rows` for writes. Every span also carries the OpenTelemetry `code.file.path` / `code.module.name` / `code.line.number` the tracing layer derives from where the span was opened; `db_query_span!` is a macro so that those name the query's own call site rather than `observability.rs` (#343). Thumbnail jobs run detached, so each is its own `thumbnail.generate` trace (with `db.query` and `thumbnail.render` children) linked to the request that queued it.
-- **Client telemetry (#439, replacing #354's proxy and sidecar):** the SPA's and the Android app's traces and logs go to **`otlp-collector-oidc`** — the estate's reference ingest image, pinned by tag and digest (`ghcr.io/vcheesbrough/otlp-collector-oidc:0.13.0`), one container per environment (`${V_NOTE_CONTAINER_NAME}-otlp-collector-oidc`). Traefik routes OTLP's own paths on the app's host — `Host(v-note host) && (PathPrefix(/v1/) || PathPrefix(/opentelemetry.proto.collector))`, priority 100, `lan-vpn-only` plus a rate limit of its own (10/s, burst 40, by source IP; the image has none) — to its one TLS port, re-encrypted to its embedded self-signed certificate under Traefik's global `insecureSkipVerify`. So the SPA's export is **same-origin**. The ingest validates a **bearer access token** from this environment's provider (issuer, audience = the v-note client id, `telemetry:write`, `sub` and `preferred_username` required): every refusal is `401` with the rule in the body, counted by reason. It stamps `user.id`/`user.name`/`user.email`/`user.full_name` from the token over whatever the client sent, and `deployment.environment.name=<env>` and **`telemetry_source=client`** over the resource; keeps the client's own `service.name` (bounded by `ALLOWED_SERVICE_NAMES=^v-note-(spa|android)$`) and **`service.version`** (the old sidecar stamped the server's here); drops spans older than `MAX_PAST_AGE` (48h — Tempo and Loki keep 7 days) and every client metric; caps the decompressed body (4 MiB → 413). It forwards every signal to **`monitor-alloy:4317`**, which sends traces to Tempo and logs to Loki (mini-config #47) and translates the ingest's `telemetry_source=client` / `deployment.environment.name` into the platform's indexed `log_source="client"` / `deployment_environment`. **Clients learn where to send** from `GET /api/v10/telemetry/config` (authenticated): `{endpoint, access_token, expires_at}` when `/v-note/<env>/server/client-telemetry/endpoint` is set (an https bare origin — the app's own), `204` when it is not; a client with no configuration never initialises OTLP. **The SPA therefore holds an access token in JavaScript** — the route returns the session cookie's token, `Cache-Control: no-store` — which is the deliberate cost of an ingest that takes only a bearer: script injection could read it. **What bounds it is the SPA's Content-Security-Policy (#444)** — see [SPA Content-Security-Policy](#spa-content-security-policy-444): only the app's own script runs, and the page may only connect to the app and this ingest. Login asks for `telemetry:write` (SPA and Android); the blueprint attaches the estate's one `telemetry:write` scope mapping to the provider. A token issued before the mapping was attached lacks the scope, so a client still holding one is refused (`401 missing scope`), refreshes once and stops telemetry until the user next signs in (a refresh keeps the scopes the session was granted). Authentik cannot withhold a scope per user or group (a scope mapping's expression adds claims, it cannot drop the scope), so there is **no per-user telemetry opt-out** from the provider — group membership gates sign-in as a whole. Its own metrics on `:8888` are scraped as `service_name="v-note-otlp-collector-oidc"`; charted on the dashboard's **Client telemetry** row (accepted, refused by reason, dropped), and the **ingest-volume alert** (`deploy/grafana/v-note-alerts.json`, > 50 items/s for 15 min) links to the image's runbook; it is published by an operator with `GRAFANA_FOLDER_UID=v-note scripts/publish-grafana-alerts.sh deploy/grafana/v-note-alerts.json` (admin token), because the CI service account may not write alerting — mini-config #445 decides whether it should, and the pipeline step comes back if so. It is **not** in the deploy health gate, and nothing `depends_on` it: telemetry must never fail a product deploy. **Emergency stop:** `docker stop v-note-<env>-otlp-collector-oidc` — clients drop their events and carry on. Loki: `{service_name=~"v-note-(spa|android)", deployment_environment="dev", log_source="client"}`. **Every client span and log record names its source (#453)**, as the server's do: the SPA sends `code.file.path` / `code.line.number` of the call site (`#[track_caller]`, so a helper that opens a span must be `#[track_caller]` too, as `api::start` is); the Android app sends `code.function.name` / `code.file.path` (package path + file) / `code.line.number` of the first app frame outside the telemetry package and the shared request helpers listed in `telemetry/CallSite.kt` (so a request and its failure log name the API method that made it), plus `thread.name` / `thread.id` — read off a stack trace, so it depends on R8 minification staying off (`android/app/build.gradle.kts`). A panic inside a dependency is reported from the crate directory (`leptos-0.8.20/src/…`), without the build host's cargo home. Span and log attributes only: no metric label, and nothing but code locations. In Loki they are the structured metadata `code_file_path`, `code_line_number`, `code_function_name`, `thread_name`, `thread_id`.
+- **Metrics:** the app serves Prometheus text on internal port `9090` at `/metrics`. Alloy discovers it through Docker labels on the `sovereign-notes` service: `observability.metrics.scrape=true`, `observability.metrics.port=9090`, `observability.metrics.path=/metrics`, `observability.metrics.scheme=http`, `observability.service.name=sovereign-notes`, `observability.deployment.environment`, `observability.release`, and `observability.protocol`.
+- **Traces:** the `observability` config group sets `otlp-endpoint=http://monitor-alloy:4317`, `otlp-protocol=grpc`, and `service-name=sovereign-notes` in each deployed environment's subtree; `observability/environment` supplies the OTEL `deployment.environment` attribute (`dev` / `production`). Every request gets an `http.request` span, which adopts the W3C `traceparent` Traefik forwards, so a request's trace starts at Traefik's edge span and drills down into Sovereign Notes. The one exception is a `/health` probe that carries no valid `traceparent` (the container healthcheck): it is untraced since #693, and still counted in the HTTP metrics. WebSocket connection spans nest under their upgrade request; each inbound page message is its own trace, linked to its connection span. A broadcast carries its publisher's trace context, so each socket's send of a fanned-out message is a `realtime.fanout.deliver` span (`channel`, `message_type`, `bytes`, plus `session_id` on the page channel) inside the publisher's trace — a `commit-batch` trace shows the delivery to every sibling session — and linked to the receiving connection. Every Postgres round trip — each query, and each transaction's `BEGIN`/`COMMIT` — is a `db.query` span carrying `db.operation` and `db.query_name` (the call site, never SQL text or values), plus the size of the result: `db.response.returned_rows`, `db.response.bytes` and `db.response.max_row_bytes` (Postgres wire bytes of the returned column values, in total and for the widest row), and `db.response.affected_rows` for writes. Every span also carries the OpenTelemetry `code.file.path` / `code.module.name` / `code.line.number` the tracing layer derives from where the span was opened; `db_query_span!` is a macro so that those name the query's own call site rather than `observability.rs` (#343). Thumbnail jobs run detached, so each is its own `thumbnail.generate` trace (with `db.query` and `thumbnail.render` children) linked to the request that queued it.
+- **Client telemetry (#439, replacing #354's proxy and sidecar):** the SPA's and the Android app's traces and logs go to **`otlp-collector-oidc`** — the estate's reference ingest image, pinned by tag and digest (`ghcr.io/vcheesbrough/otlp-collector-oidc:0.13.0`), one container per environment (`${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp-collector-oidc`). Traefik routes OTLP's own paths on the app's host — `Host(sovereign-notes host) && (PathPrefix(/v1/) || PathPrefix(/opentelemetry.proto.collector))`, priority 100, `lan-vpn-only` plus a rate limit of its own (10/s, burst 40, by source IP; the image has none) — to its one TLS port, re-encrypted to its embedded self-signed certificate under Traefik's global `insecureSkipVerify`. So the SPA's export is **same-origin**. The ingest validates a **bearer access token** from this environment's provider (issuer, audience = the Sovereign Notes client id, `telemetry:write`, `sub` and `preferred_username` required): every refusal is `401` with the rule in the body, counted by reason. It stamps `user.id`/`user.name`/`user.email`/`user.full_name` from the token over whatever the client sent, and `deployment.environment.name=<env>` and **`telemetry_source=client`** over the resource; keeps the client's own `service.name` (bounded by `ALLOWED_SERVICE_NAMES=^sovereign-notes-(spa|android)$`) and **`service.version`** (the old sidecar stamped the server's here); drops spans older than `MAX_PAST_AGE` (48h — Tempo and Loki keep 7 days) and every client metric; caps the decompressed body (4 MiB → 413). It forwards every signal to **`monitor-alloy:4317`**, which sends traces to Tempo and logs to Loki (mini-config #47) and translates the ingest's `telemetry_source=client` / `deployment.environment.name` into the platform's indexed `log_source="client"` / `deployment_environment`. **Clients learn where to send** from `GET /api/v10/telemetry/config` (authenticated): `{endpoint, access_token, expires_at}` when `/sovereign-notes/<env>/server/client-telemetry/endpoint` is set (an https bare origin — the app's own), `204` when it is not; a client with no configuration never initialises OTLP. **The SPA therefore holds an access token in JavaScript** — the route returns the session cookie's token, `Cache-Control: no-store` — which is the deliberate cost of an ingest that takes only a bearer: script injection could read it. **What bounds it is the SPA's Content-Security-Policy (#444)** — see [SPA Content-Security-Policy](#spa-content-security-policy-444): only the app's own script runs, and the page may only connect to the app and this ingest. Login asks for `telemetry:write` (SPA and Android); the blueprint attaches the estate's one `telemetry:write` scope mapping to the provider. A token issued before the mapping was attached lacks the scope, so a client still holding one is refused (`401 missing scope`), refreshes once and stops telemetry until the user next signs in (a refresh keeps the scopes the session was granted). Authentik cannot withhold a scope per user or group (a scope mapping's expression adds claims, it cannot drop the scope), so there is **no per-user telemetry opt-out** from the provider — group membership gates sign-in as a whole. Its own metrics on `:8888` are scraped as `service_name="sovereign-notes-otlp-collector-oidc"`; charted on the dashboard's **Client telemetry** row (accepted, refused by reason, dropped), and the **ingest-volume alert** (`deploy/grafana/sovereign-notes-alerts.json`, > 50 items/s for 15 min) links to the image's runbook; it is published by an operator with `GRAFANA_FOLDER_UID=sovereign-notes scripts/publish-grafana-alerts.sh deploy/grafana/sovereign-notes-alerts.json` (admin token), because the CI service account may not write alerting — mini-config #445 decides whether it should, and the pipeline step comes back if so. It is **not** in the deploy health gate, and nothing `depends_on` it: telemetry must never fail a product deploy. **Emergency stop:** `docker stop sovereign-notes-<env>-otlp-collector-oidc` — clients drop their events and carry on. Loki: `{service_name=~"sovereign-notes-(spa|android)", deployment_environment="dev", log_source="client"}`. **Every client span and log record names its source (#453)**, as the server's do: the SPA sends `code.file.path` / `code.line.number` of the call site (`#[track_caller]`, so a helper that opens a span must be `#[track_caller]` too, as `api::start` is); the Android app sends `code.function.name` / `code.file.path` (package path + file) / `code.line.number` of the first app frame outside the telemetry package and the shared request helpers listed in `telemetry/CallSite.kt` (so a request and its failure log name the API method that made it), plus `thread.name` / `thread.id` — read off a stack trace, so it depends on R8 minification staying off (`android/app/build.gradle.kts`). A panic inside a dependency is reported from the crate directory (`leptos-0.8.20/src/…`), without the build host's cargo home. Span and log attributes only: no metric label, and nothing but code locations. In Loki they are the structured metadata `code_file_path`, `code_line_number`, `code_function_name`, `thread_name`, `thread_id`.
 - **Logs (#417):** every server log line leaves by **two paths**, deliberately.
-  - **OTLP** — the server exports log records over the same `otlp-endpoint` / `otlp-protocol` / `otlp-timeout-ms` as its spans (an unset endpoint turns both off), with the **same resource** (`service.name`, `service.version`, `deployment.environment`, `vnote.protocol`, one `Resource` shared by both providers). The server marks its own push with the contract's key, **`telemetry_source = "otlp"`**, on the shared resource (spans too); the shared Alloy copies it into the indexed `log_source` (mini-config #47), so the query is **`{service_name="v-note", log_source="otlp"}`**; each record carries the active span's `trace_id` / `span_id` (Loki structured metadata) and its event fields (`page_id`, `client_batch_id`, …) as attributes. `observability/otlp-log-filter` (an `EnvFilter` directive, e.g. `server=info`) sets what reaches Loki independently of `RUST_LOG`; unset means the stdout filter. The shared Alloy's `apps` receiver has forwarded logs to Loki since mini-config **#47** (card #443 on the mini-config board); before it, these exports were rejected with gRPC `Unimplemented`. The e2e stand-in (`e2e/alloy/monitor-alloy.alloy`) mirrors that pipeline, marker translation included.
-  - **stdout** — structured JSON, scraped by the shared Alloy as `{service_name="v-note", log_source="docker"}`, with environment and release from the Docker labels. The crash-safe copy: it is what carries pre-init and post-shutdown output and what `docker logs` shows. Every line written inside a span carries the same `trace_id` / `span_id` as **top-level JSON body fields** — never stream labels (they are unbounded).
+  - **OTLP** — the server exports log records over the same `otlp-endpoint` / `otlp-protocol` / `otlp-timeout-ms` as its spans (an unset endpoint turns both off), with the **same resource** (`service.name`, `service.version`, `deployment.environment`, `sovereign_notes.protocol`, one `Resource` shared by both providers). The server marks its own push with the contract's key, **`telemetry_source = "otlp"`**, on the shared resource (spans too); the shared Alloy copies it into the indexed `log_source` (mini-config #47), so the query is **`{service_name="sovereign-notes", log_source="otlp"}`**; each record carries the active span's `trace_id` / `span_id` (Loki structured metadata) and its event fields (`page_id`, `client_batch_id`, …) as attributes. `observability/otlp-log-filter` (an `EnvFilter` directive, e.g. `server=info`) sets what reaches Loki independently of `RUST_LOG`; unset means the stdout filter. The shared Alloy's `apps` receiver has forwarded logs to Loki since mini-config **#47** (card #443 on the mini-config board); before it, these exports were rejected with gRPC `Unimplemented`. The e2e stand-in (`e2e/alloy/monitor-alloy.alloy`) mirrors that pipeline, marker translation included.
+  - **stdout** — structured JSON, scraped by the shared Alloy as `{service_name="sovereign-notes", log_source="docker"}`, with environment and release from the Docker labels. The crash-safe copy: it is what carries pre-init and post-shutdown output and what `docker logs` shows. Every line written inside a span carries the same `trace_id` / `span_id` as **top-level JSON body fields** — never stream labels (they are unbounded).
   - Grafana's `TraceID` derived field on the Loki datasource (mini-config `grafana.datasource.yaml`) turns the stdout copy's `"trace_id":"…"` into a Tempo link. It matches the line **body** by regex, so it does not yet fire on the OTLP copy, whose `trace_id` is structured metadata: that needs a second derived field with `matcherType: label` on `trace_id` in mini-config's datasource provisioning. The two copies of a line are the accepted cost of the crash-safe path (see `AGENTS.md` → telemetry deviations); dashboards and queries select `log_source="otlp"`.
   - The SDK's own export failures are logged at `warn` on the `opentelemetry*` targets, on stdout only — they are filtered out of the OTLP layer so a failing export cannot produce a record to export.
 - **No public metrics route:** `/metrics` is present on the app for internal scrape and e2e checks, but should not be routed through Traefik as a public service.
@@ -627,22 +627,22 @@ The WebSocket channels carry all the ink traffic, so they get size and latency, 
 
 | Metric | Type | Labels | What it measures |
 | --- | --- | --- | --- |
-| `v_note_realtime_message_bytes` | histogram | `channel`, `message_type` | serialized size of every frame sent (page and library channels) |
-| `v_note_realtime_replay_bytes` / `_frames` | histogram | — | one observation per completed `Subscribe` replay: every `stroke-batch` + `tombstone-batch` + the closing `synced` |
-| `v_note_realtime_replay_duration_seconds` | histogram | — | `Subscribe` received → `synced` sent |
-| `v_note_realtime_message_handling_seconds` | histogram | `message_type` | server-side handling of one inbound page message. **Not end-to-end freshness** (that needs client timestamps — #154) |
-| `v_note_realtime_channels` | gauge | `channel` | broadcast channels the hub holds in memory: one per page some session has open (`page`), one per owner with a library socket (`library`), each with its buffer (256 / 64 slots). Since #633 a channel is removed when its last socket closes, and publishing to a page or owner with no socket open is a no-op that creates none, so it stays at or below `v_note_realtime_active_connections` (bar a library socket mid-handshake, which subscribes before its connection is counted) and falls to 0 when every socket closes. A line that only climbs is a leak. Exported at 0 from startup; a prune logs `realtime channel pruned` at `debug` |
-| `v_note_realtime_events_total` | counter | `channel`, `result` | now includes `lagged`: a subscriber fell behind its broadcast channel (page: 256 messages, library: 64). Since #279 both channels **close** that socket with `1013 Try Again Later` / `lagged` and the client recovers by reconnecting (fresh `welcome`, then `subscribe` from its cursor; the library refetches its list). A `warn` log line names the session and how many messages it skipped. A sustained rate means a client whose socket stops draining — a frozen tab, a stalled mobile link — and each one costs a reconnect and a gap-fill replay |
+| `sovereign_notes_realtime_message_bytes` | histogram | `channel`, `message_type` | serialized size of every frame sent (page and library channels) |
+| `sovereign_notes_realtime_replay_bytes` / `_frames` | histogram | — | one observation per completed `Subscribe` replay: every `stroke-batch` + `tombstone-batch` + the closing `synced` |
+| `sovereign_notes_realtime_replay_duration_seconds` | histogram | — | `Subscribe` received → `synced` sent |
+| `sovereign_notes_realtime_message_handling_seconds` | histogram | `message_type` | server-side handling of one inbound page message. **Not end-to-end freshness** (that needs client timestamps — #154) |
+| `sovereign_notes_realtime_channels` | gauge | `channel` | broadcast channels the hub holds in memory: one per page some session has open (`page`), one per owner with a library socket (`library`), each with its buffer (256 / 64 slots). Since #633 a channel is removed when its last socket closes, and publishing to a page or owner with no socket open is a no-op that creates none, so it stays at or below `sovereign_notes_realtime_active_connections` (bar a library socket mid-handshake, which subscribes before its connection is counted) and falls to 0 when every socket closes. A line that only climbs is a leak. Exported at 0 from startup; a prune logs `realtime channel pruned` at `debug` |
+| `sovereign_notes_realtime_events_total` | counter | `channel`, `result` | now includes `lagged`: a subscriber fell behind its broadcast channel (page: 256 messages, library: 64). Since #279 both channels **close** that socket with `1013 Try Again Later` / `lagged` and the client recovers by reconnecting (fresh `welcome`, then `subscribe` from its cursor; the library refetches its list). A `warn` log line names the session and how many messages it skipped. A sustained rate means a client whose socket stops draining — a frozen tab, a stalled mobile link — and each one costs a reconnect and a gap-fill replay |
 
 **Protocol versions (#404).** Which version clients are actually on, and what is safe to retire ([PLAN.md](PLAN.md), *Client–server version alignment*):
 
 | Metric | Type | Labels | What it measures |
 | --- | --- | --- | --- |
-| `v_note_settings_updates_total` | counter | `result` | `PATCH /settings/drawing` (#260), one per update: `applied`; `stale` — not applied because the server had already applied that client's update or a later one (a retry, a duplicate, one overtaken on the way), which is normal after a lost answer; `invalid` — refused with `422`; `error` — the database failed. No alert: a steady `invalid` rate means a client is sending values the server refuses |
-| `v_note_api_requests_total` | counter | `api_version` | every `/api` operation request by the version its path names: a served version (`v10`), `unserved` (answered `426`), or `none` — an operation path that names no version, what builds up to `0.102` called, now answered `404` (#690: clients without the handshake are unsupported). `none` is what tells their `404`s apart from a v10 regression, since the `route` label drops the version. The handshake and the OpenAPI documents (`/api/openapi.json`, `/api/openapi/<version>.json`, #165) are no version's operations and are not counted, so reading the contract never keeps a series alive. **Retire a version only once its series has stayed flat** |
-| `v_note_handshake_client_versions_total` | counter | `api_version` | one increment per version a handshaking client says it speaks: a served name, `unserved` (anything this server does not serve, whatever the client typed), or `none` (no readable list). Shows whether clients already speak a newer version before an old one is deprecated |
+| `sovereign_notes_settings_updates_total` | counter | `result` | `PATCH /settings/drawing` (#260), one per update: `applied`; `stale` — not applied because the server had already applied that client's update or a later one (a retry, a duplicate, one overtaken on the way), which is normal after a lost answer; `invalid` — refused with `422`; `error` — the database failed. No alert: a steady `invalid` rate means a client is sending values the server refuses |
+| `sovereign_notes_api_requests_total` | counter | `api_version` | every `/api` operation request by the version its path names: a served version (`v10`), `unserved` (answered `426`), or `none` — an operation path that names no version, what builds up to `0.102` called, now answered `404` (#690: clients without the handshake are unsupported). `none` is what tells their `404`s apart from a v10 regression, since the `route` label drops the version. The handshake and the OpenAPI documents (`/api/openapi.json`, `/api/openapi/<version>.json`, #165) are no version's operations and are not counted, so reading the contract never keeps a series alive. **Retire a version only once its series has stayed flat** |
+| `sovereign_notes_handshake_client_versions_total` | counter | `api_version` | one increment per version a handshaking client says it speaks: a served name, `unserved` (anything this server does not serve, whatever the client typed), or `none` (no readable list). Shows whether clients already speak a newer version before an old one is deprecated |
 
-The `route` label on `v_note_http_*` and on spans carries **no version** (`/api/v10/pages` is `/api/pages`), so one panel covers every version; split by `api_version` on the counter above when you need to. No dashboard panel yet: with one version served there is nothing to compare, and the first deprecation is when the panel earns its place.
+The `route` label on `sovereign_notes_http_*` and on spans carries **no version** (`/api/v10/pages` is `/api/pages`), so one panel covers every version; split by `api_version` on the counter above when you need to. No dashboard panel yet: with one version served there is nothing to compare, and the first deprecation is when the panel earns its place.
 
 `message_type` is the frame's serde `type` tag, derived by an exhaustive `match` in `crates/protocol`, so the label set is bounded by the protocol enums. **Cardinality rule:** no metric is ever labelled by `page_id`, `session_id`, `owner_id` or `client_batch_id`. `crates/server/tests/health.rs` scrapes `/metrics` and fails if any series carries one.
 
@@ -650,13 +650,13 @@ Those ids live in **spans** instead. The socket handlers are instrumented (`page
 
 ### Grafana dashboard
 
-**`v-note — overview`** (uid **`v-note-overview`**) lives in Grafana under **Applications / v-note** (folder uid `v-note`). Its source of truth is [`deploy/grafana/v-note-overview.json`](../deploy/grafana/v-note-overview.json): application dashboards ship in the application repo, in the same PR as the metrics they chart.
+**`Sovereign Notes — overview`** (uid **`sovereign-notes-overview`**) lives in Grafana under **Applications / Sovereign Notes** (folder uid `sovereign-notes`). Its source of truth is [`deploy/grafana/sovereign-notes-overview.json`](../deploy/grafana/sovereign-notes-overview.json): application dashboards ship in the application repo, in the same PR as the metrics they chart.
 
-- **One dashboard per environment:** an `env` variable — a **constant** pinned to `dev`, `hide: 2` — filters every query. It was a `label_values(v_note_realtime_active_connections, env)` query until **#392**: that would have silently widened to any new `env` series the moment one appeared, so it is pinned while dev is the only deployment. **#388** copies this dashboard under a new uid and changes the constant; every panel keeps `deployment_environment="$env"` (the label mini-config's Alloy attaches from `observability.deployment.environment`, and the name Loki gives OTLP's `deployment.environment`), so nothing else moves. Prometheus is referenced by uid `PBFA97CFB590B2093`, Loki by `P8E80F9AEF21F6940`. A dashboard link opens a Tempo TraceQL search for the selected env.
-- **Published by CI:** the `publish-grafana-dashboard` step in `.woodpecker/verify-tag-deploy.yml` runs [`scripts/publish-grafana-dashboard.sh`](../scripts/publish-grafana-dashboard.sh) on **every dev deployment, from any branch**, after `deploy-dev`, so the dashboard always matches what is deployed to dev — a branch's panels go live with the metrics they chart and can be checked before merge. It posts `{dashboard (id: null), folderUid, overwrite: true, message: "v-note <branch> <release> <sha>"}` to `/api/dashboards/db` with the shared `grafana_api_token` (`woodpecker-ci` service account, Edit on the Applications folder). So every entry in the dashboard's version history names its branch and commit. A non-2xx fails the step and prints Grafana's response body; the token is never printed. The last push wins, as it does for dev itself.
-- **UI edits are overwritten** on the next dev deployment. To change the dashboard, edit it in Grafana (a scratch copy is fine), export the JSON into the repo file, and keep `uid: v-note-overview` with no numeric `id`.
+- **One dashboard per environment:** an `env` variable — a **constant** pinned to `dev`, `hide: 2` — filters every query. It was a `label_values(sovereign_notes_realtime_active_connections, env)` query until **#392**: that would have silently widened to any new `env` series the moment one appeared, so it is pinned while dev is the only deployment. **#388** copies this dashboard under a new uid and changes the constant; every panel keeps `deployment_environment="$env"` (the label mini-config's Alloy attaches from `observability.deployment.environment`, and the name Loki gives OTLP's `deployment.environment`), so nothing else moves. Prometheus is referenced by uid `PBFA97CFB590B2093`, Loki by `P8E80F9AEF21F6940`. A dashboard link opens a Tempo TraceQL search for the selected env.
+- **Published by CI:** the `publish-grafana-dashboard` step in `.woodpecker/verify-tag-deploy.yml` runs [`scripts/publish-grafana-dashboard.sh`](../scripts/publish-grafana-dashboard.sh) on **every dev deployment, from any branch**, after `deploy-dev`, so the dashboard always matches what is deployed to dev — a branch's panels go live with the metrics they chart and can be checked before merge. It posts `{dashboard (id: null), folderUid, overwrite: true, message: "sovereign-notes <branch> <release> <sha>"}` to `/api/dashboards/db` with the shared `grafana_api_token` (`woodpecker-ci` service account, Edit on the Applications folder). So every entry in the dashboard's version history names its branch and commit. A non-2xx fails the step and prints Grafana's response body; the token is never printed. The last push wins, as it does for dev itself.
+- **UI edits are overwritten** on the next dev deployment. To change the dashboard, edit it in Grafana (a scratch copy is fine), export the JSON into the repo file, and keep `uid: sovereign-notes-overview` with no numeric `id`.
 - **Offline validation:** [`scripts/test-grafana-dashboard.sh`](../scripts/test-grafana-dashboard.sh), run in the `checks` step `grafana-dashboard-validation`, checks that the JSON parses, keeps its uid, has no committed id, filters every query by `env`, references no unbounded id, and charts only metrics `observability.rs` registers. It also checks the publish script's `--dry-run` payload, its input guards, and its live path against a stub `curl` (2xx passes; non-2xx and transport failures fail without leaking the token).
-- **Pre-merge check:** validate a dashboard change offline with the `--dry-run` below and the `checks` step above, then deploy the branch to dev (see [Deploying dev](#deploying-dev)) and check the panels under Applications / v-note, and record that in the PR. `./scripts/publish-grafana-dashboard.sh --dry-run deploy/grafana/v-note-overview.json` (with `GRAFANA_FOLDER_UID`, `RELEASE_TAG`, `COMMIT_SHA` set) prints the exact request body.
+- **Pre-merge check:** validate a dashboard change offline with the `--dry-run` below and the `checks` step above, then deploy the branch to dev (see [Deploying dev](#deploying-dev)) and check the panels under Applications / Sovereign Notes, and record that in the PR. `./scripts/publish-grafana-dashboard.sh --dry-run deploy/grafana/sovereign-notes-overview.json` (with `GRAFANA_FOLDER_UID`, `RELEASE_TAG`, `COMMIT_SHA` set) prints the exact request body.
 
 ### Set App Links JSON
 
@@ -669,7 +669,7 @@ each deployed environment's subtree:
 # sign with it, so this is fixed): SHA-256
 #   3A:49:7C:AE:57:AD:FF:E4:D0:C8:3B:D2:D0:98:2C:C2:98:CB:1D:B6:3F:70:68:5A:57:13:07:96:CC:9C:62:3A
 ./scripts/render-assetlinks-json.sh dev "$(./scripts/android-dev-debug-fingerprint.sh)" \
-  | sovereign-config set /v-note/dev/server/android/assetlinks-json
+  | sovereign-config set /sovereign-notes/dev/server/android/assetlinks-json
 ```
 
 A second environment (#388) adds an arm to `render-assetlinks-json.sh` and a leaf
@@ -703,12 +703,12 @@ All four repo-built images set [OCI Image Spec](https://github.com/opencontainer
 
 | Image | Dockerfile / compose | CI tag (examples) |
 | --- | --- | --- |
-| **`v-note`** | `Dockerfile.web` | `registry.desync.link/v-note:{release}` |
-| **`v-note-android`** | `Dockerfile.android` (`--target apk`) | `registry.desync.link/v-note-android:{release}` |
-| **`v-note-android-instrumented`** | `Dockerfile.android` (`--target instrumented`) | `v-note-android-instrumented:{sha}-api{29\|36}` |
-| **`v-note-e2e-playwright`** | `e2e/docker-compose.test.yml` | `v-note-e2e-playwright:{release}` |
+| **`sovereign-notes`** | `Dockerfile.web` | `registry.desync.link/sovereign-notes:{release}` |
+| **`sovereign-notes-android`** | `Dockerfile.android` (`--target apk`) | `registry.desync.link/sovereign-notes-android:{release}` |
+| **`sovereign-notes-android-instrumented`** | `Dockerfile.android` (`--target instrumented`) | `sovereign-notes-android-instrumented:{sha}-api{29\|36}` |
+| **`sovereign-notes-e2e-playwright`** | `e2e/docker-compose.test.yml` | `sovereign-notes-e2e-playwright:{release}` |
 
-A fifth image, **`v-note-android-emulator:api36`** (`Dockerfile.android --target emulator`), is built by `smoke-android-live-dev` on a deployment (#457). It is the base stage of the instrumented image — the build box plus the emulator and one system image — holds nothing of the repo, never leaves the agent, and so carries no labels of its own.
+A fifth image, **`sovereign-notes-android-emulator:api36`** (`Dockerfile.android --target emulator`), is built by `smoke-android-live-dev` on a deployment (#457). It is the base stage of the instrumented image — the build box plus the emulator and one system image — holds nothing of the repo, never leaves the agent, and so carries no labels of its own.
 
 **Each Dockerfile owns its own labels.** Static values are `LABEL` instructions in
 the Dockerfile; only the three per-build values arrive as build args, so every
@@ -761,12 +761,12 @@ docker build -f Dockerfile.web \
   --build-arg OCI_IMAGE_VERSION=0.3.0-local \
   --build-arg OCI_IMAGE_REVISION="$SHA" \
   --build-arg OCI_IMAGE_CREATED="$CREATED" \
-  -t v-note:local .
-./scripts/check-image-metadata.sh v-note:local 0.3.0-local "$SHA"
+  -t sovereign-notes:local .
+./scripts/check-image-metadata.sh sovereign-notes:local 0.3.0-local "$SHA"
 
 export OCI_IMAGE_VERSION=0.3.0-local OCI_IMAGE_REVISION="$SHA" OCI_IMAGE_CREATED="$CREATED"
-TEST_IMAGE=v-note:local docker compose -f e2e/docker-compose.test.yml build playwright
-./scripts/check-image-metadata.sh v-note-e2e-playwright:0.3.0-local 0.3.0-local "$SHA"
+TEST_IMAGE=sovereign-notes:local docker compose -f e2e/docker-compose.test.yml build playwright
+./scripts/check-image-metadata.sh sovereign-notes-e2e-playwright:0.3.0-local 0.3.0-local "$SHA"
 ```
 
 ---
@@ -784,7 +784,78 @@ Server and SPA ship in the **same image** (same **`release`**). **Android is sid
 | **Pre-MVP** (`0.N.P`) | **Strict** — client **`release`** must exactly match server |
 | **MVP+** (`1.N.P`) | **Relaxed** — same **`major.minor`** OK; patch may drift; cross-minor rejected |
 
-Clients send **`X-V-Note-Client-Release`** / **`X-V-Note-Client-Protocol`**; **`protocol`** must always match.
+Clients send **`X-Sovereign-Notes-Client-Release`** / **`X-Sovereign-Notes-Client-Protocol`**; **`protocol`** must always match.
+
+## The rename to Sovereign Notes: importing the old database (#658)
+
+The product was renamed in iteration 0.110, and with it everything a deploy
+names: the compose project, the containers, the images, the hostname, the
+Authentik objects, the secret paths, and the database, its owning role and its
+Docker volume. Nothing falls back to an old name. The old names are written
+down in exactly one place, [`deploy/docker-compose.legacy-db.yml`](../deploy/docker-compose.legacy-db.yml);
+`scripts/test-no-old-name.sh` (in `checks`) fails on one anywhere else.
+
+**The renamed stack is a second stack, not the old one changed in place.** Its
+compose project, network and volume are new, so the first deploy under the new
+name leaves every old container running and the old volume untouched. That is
+what makes the previous release the rollback: it still finds its own database,
+secret paths, Authentik objects and hostname.
+
+**A Docker volume cannot be renamed**, so the data is copied. The new Postgres
+starts on a new, empty volume under the new database and role names, and the
+overlay adds a one-shot **`migrate`** service (the server's own image,
+`sovereign-notes-server migrate`, `restart: "no"`) that the server waits on
+(`depends_on: service_completed_successfully`):
+
+1. **Legacy import.** It connects to the old stack's Postgres over that
+   project's network and reads it inside one `REPEATABLE READ READ ONLY`
+   transaction. It migrates the new database to exactly the schema versions
+   the old one has applied, copies every table (`COPY` out, piped into `COPY`
+   in, parents before children so foreign keys are checked on the way), and
+   compares each table's row count with the old one's. The copy and a marker
+   row (`legacy_import`, holding the counts) commit together, so an import
+   either happened whole or left nothing and can be run again.
+2. **Schema.** Any migration newer than the old database had is applied on top
+   of the copied data.
+
+It refuses, changing nothing, when: the old database has a migration this build
+does not embed; the new database already has rows or a newer migration and no
+marker; a row count differs. A failed `migrate` fails `docker compose up`, so
+the server is not started and the deploy step prints the step's log.
+
+**Idempotent.** A later deploy finds the marker and does not contact the old
+database at all. `SELECT * FROM legacy_import` (SQL console) shows when the
+import ran and the per-table counts.
+
+**Credentials.** `migrate` gets the new database's coordinates from
+sovereign-config like the server, and the old database's password as a compose
+secret **file**, from the leaf `LEGACY_POSTGRES_PASSWORD` in
+`/sovereign-notes/devops/dev/compose` (the old stack's `POSTGRES_PASSWORD`).
+`deploy-sovereign-notes.sh` requires that leaf whenever the overlay is in
+`COMPOSE_FILE`. The server never holds it.
+
+**Writes during the cutover.** The copy is a snapshot. Anything written to the
+old database after it is not copied, and `migrate` warns when it sees other
+sessions there. For a copy that loses nothing, stop the old *app* container
+(not its Postgres) before deploying; rolling back starts it again.
+
+**The pgweb role.** `20260920140000_pgweb_readonly_role.sql` now creates the
+role under its new name. That file was edited after it shipped, which is safe
+only because no database that ever applied the old text is used again: the new
+database records its own migrations (sqlx's bookkeeping table is not copied),
+and the old database is left to the previous release, whose image has the old
+text.
+
+**The server still applies migrations at startup**, as before. `migrate` exists
+only in this overlay; adopting the full `migrations` contract (the server
+verifies and never applies, in every compose file) is not part of #658.
+
+**Removing it.** Once dev is confirmed healthy and the old stack, volume and
+network are removed, drop the overlay from `COMPOSE_FILE` in
+`.woodpecker/verify-tag-deploy.yml` (a deploy with it fails once the old
+network is gone), delete the overlay, `crates/server/src/migrate.rs`'s import
+and the allowlist entry in `scripts/test-no-old-name.sh`, and remove the
+`LEGACY_POSTGRES_PASSWORD` leaf.
 
 ## Rollback
 
@@ -798,8 +869,8 @@ deployment pulls exactly the images that were tested; nothing is rebuilt. **Also
 against the current Authentik provider and config (#394); treat them as
 unusable rather than as rollback depth.
 
-`registry.desync.link` still carries tags back to `0.28.1` for both `v-note` and
-`v-note-android`, so the floor is a **convention, not an enforced limit**.
+`registry.desync.link` still carries tags back to `0.28.1` for both `sovereign-notes` and
+`sovereign-notes-android`, so the floor is a **convention, not an enforced limit**.
 Pruning those tags is not done: the `ci` registry account has push/pull but no
 delete permission (every `DELETE /v2/<repo>/manifests/<digest>` returns `403`),
 so it needs a Zot credential with delete rights or a `storage.retention` rule in
@@ -812,26 +883,26 @@ so it needs a Zot credential with delete rights or a `storage.retention` rule in
 After a successful dev deploy, the `dev` APK is served at:
 
 ```
-https://v-notes-dev.desync.link/dl/apk
+https://sovereign-notes-dev.desync.link/dl/apk
 ```
 
-The canonical URL remains stable. SPA links add `?release={release}` and the same versioned filename in their `download` attribute, giving Android Chrome a distinct download identity before the response arrives. Nginx ignores the query for route matching and serves the same `/dl/apk` resource. Served by `registry.desync.link/v-note-android:{release}` (nginx:alpine) via `deploy/docker-compose.android-apk.yml`, Traefik `Host + Path(/dl/apk)` rule. The response also returns `Content-Disposition: attachment; filename="v-note-{release}-dev-debug.apk"` (for example, `v-note-0.13.1-dev-debug.apk`).
+The canonical URL remains stable. SPA links add `?release={release}` and the same versioned filename in their `download` attribute, giving Android Chrome a distinct download identity before the response arrives. Nginx ignores the query for route matching and serves the same `/dl/apk` resource. Served by `registry.desync.link/sovereign-notes-android:{release}` (nginx:alpine) via `deploy/docker-compose.android-apk.yml`, Traefik `Host + Path(/dl/apk)` rule. The response also returns `Content-Disposition: attachment; filename="sovereign-notes-{release}-dev-debug.apk"` (for example, `sovereign-notes-0.13.1-dev-debug.apk`).
 
 Download on the device browser and enable "Install from unknown sources", or:
 
 ```bash
-curl -L -OJ https://v-notes-dev.desync.link/dl/apk
-adb install v-note-{release}-dev-debug.apk
+curl -L -OJ https://sovereign-notes-dev.desync.link/dl/apk
+adb install sovereign-notes-{release}-dev-debug.apk
 ```
 
-The `dev` flavor connects to `https://v-notes-dev.desync.link` — no `adb reverse` needed. For laptop dev with a local server, use the `devLocal` APK (see [`DEV.md`](DEV.md)).
+The `dev` flavor connects to `https://sovereign-notes-dev.desync.link` — no `adb reverse` needed. For laptop dev with a local server, use the `devLocal` APK (see [`DEV.md`](DEV.md)).
 
 ---
 
 ## SQL console (`/dbconsole`)
 
 A read-only Postgres console (`pgweb`) served from the **same host as the app**,
-at `https://v-notes-dev.desync.link/dbconsole/`. It exists so a number on a
+at `https://sovereign-notes-dev.desync.link/dbconsole/`. It exists so a number on a
 dashboard or in a trace can be checked against the rows that produced it without
 shelling into the host.
 
@@ -840,16 +911,16 @@ shelling into the host.
 Two independent gates, both of which must pass:
 
 1. **Authentik forward auth** — the identity gate. Access is restricted to the
-   **`v-note-dev-admins`** group, via the console's own Authentik application
-   (`v-note-sql-console-dev`). This is a *different* group from
-   `v-note-dev-users`: "can use v-note" and "can read every row of everyone's
+   **`sovereign-notes-dev-admins`** group, via the console's own Authentik application
+   (`sovereign-notes-sql-console-dev`). This is a *different* group from
+   `sovereign-notes-dev-users`: "can use sovereign-notes" and "can read every row of everyone's
    notes" are deliberately not the same permission.
 2. **pgweb's own basic auth** — the backstop. Traefik injects the credential
    *after* Authentik approves, so nobody is ever prompted for it. It exists so
    the console stays closed if the outpost is down, the provider is
    misconfigured, or the profile is enabled somewhere no auth is attached.
 
-**To grant someone access:** add them to `v-note-dev-admins` in the Authentik UI.
+**To grant someone access:** add them to `sovereign-notes-dev-admins` in the Authentik UI.
 That is the only manual step — the group itself is created by the blueprint.
 
 ### Enabling and disabling
@@ -860,7 +931,7 @@ The toggle is the `sqltool` **compose profile**, set in `.woodpecker/verify-tag-
 COMPOSE_PROFILES: sqltool
 ```
 
-Remove it and redeploy to turn the console off. `deploy-v-note.sh` then runs
+Remove it and redeploy to turn the console off. `deploy-sovereign-notes.sh` then runs
 `docker compose --profile sqltool rm -sf sqltool` explicitly — note that
 **`docker compose up -d --remove-orphans` does NOT stop it**, because a profiled
 service is still *defined* in the file and compose does not treat it as an
@@ -913,7 +984,7 @@ lost an entry.
 
 ### What read-only does and does not prevent
 
-The console connects as **`v_note_pgweb`**, a dedicated non-superuser role
+The console connects as **`sovereign_notes_pgweb`**, a dedicated non-superuser role
 created by `crates/server/migrations/20260920140000_pgweb_readonly_role.sql`.
 That role, not pgweb's `--readonly` flag, is the actual boundary:
 
@@ -924,7 +995,7 @@ That role, not pgweb's `--readonly` flag, is the actual boundary:
   via `pg_read_file`. This was measured, not theorised.
 - 🚫 So **never** give the console `POSTGRES_PASSWORD`, and never add a fallback
   like `${PGWEB_DB_PASSWORD:-$POSTGRES_PASSWORD}`. If the password is missing the
-  deploy **must** fail; there is no degraded mode. `scripts/test-deploy-v-note.sh`
+  deploy **must** fail; there is no degraded mode. `scripts/test-deploy-sovereign-notes.sh`
   asserts this.
 
 The role also carries `default_transaction_read_only`, a 30s `statement_timeout`,
@@ -936,7 +1007,7 @@ and `log_statement = 'all'` — all role-scoped, so the application is unaffecte
 `X-Forwarded-User`, and the Authentik middleware forwards `X-authentik-username`
 instead; the basic-auth credential is shared. What you get:
 
-- **what ran** — `log_statement = 'all'` on `v_note_pgweb`, in the postgres
+- **what ran** — `log_statement = 'all'` on `sovereign_notes_pgweb`, in the postgres
   container log. This is the real record.
 - **that access was gated** — the Traefik access log, plus the fact that
   Authentik approved it.
@@ -949,7 +1020,7 @@ The console is a convenience, not the only way in. For anything it refuses —
 including every write — use psql on the host directly:
 
 ```sh
-docker compose exec postgres psql -U v_note -d v_note
+docker compose exec postgres psql -U sovereign_notes -d sovereign_notes
 ```
 
 ### ⚠️ Editing a migration after you have pushed the branch
@@ -975,27 +1046,27 @@ one that never shipped:
 
 ```sh
 ssh vincent@mini.home
-docker exec v-note-dev-postgres-1 psql -U v_note -d v_note \
+docker exec sovereign-notes-dev-postgres-1 psql -U sovereign_notes -d sovereign_notes \
   -c "DELETE FROM _sqlx_migrations WHERE version = <version>"
 ```
 
 The app is under `restart: unless-stopped`, so it re-applies and goes healthy on
 its own within a few seconds — no redeploy needed. Check with
-`docker ps --filter name=v-note-dev`.
+`docker ps --filter name=sovereign-notes-dev`.
 
 Once a migration **has** shipped to `master`, this is no longer an option: write
 a new migration instead.
 
 ### Rotating the credentials
 
-Both live in sovereign-config under `/v-note/devops/dev/compose`:
+Both live in sovereign-config under `/sovereign-notes/devops/dev/compose`:
 
 | Leaf | What |
 | --- | --- |
-| `PGWEB_DB_PASSWORD` | the `v_note_pgweb` database password |
+| `PGWEB_DB_PASSWORD` | the `sovereign_notes_pgweb` database password |
 | `PGWEB_AUTH_USER` / `PGWEB_AUTH_PASS` | the basic-auth backstop |
 
-Change the leaf and redeploy. `deploy-v-note.sh` re-applies the database
+Change the leaf and redeploy. `deploy-sovereign-notes.sh` re-applies the database
 password with an idempotent `ALTER ROLE` on every deploy, so rotation needs no
 manual visit to the database.
 
@@ -1030,7 +1101,7 @@ real browser through the real flow:
 | Step | Assertion |
 | --- | --- |
 | Sign in | `/auth/login` → Authentik identification (`uidField`) → password stage → back on the SPA, signed in |
-| `/api/v10/me` | 200, and `email` is the smoke user's (`V_NOTE_SMOKE_EMAIL`) |
+| `/api/v10/me` | 200, and `email` is the smoke user's (`SOVEREIGN_NOTES_SMOKE_EMAIL`) |
 | Create a page | `POST /api/v10/pages`; the page is in the library after a reload |
 | Draw a stroke | A stroke batch committed over the page channel (ticket → WSS → commit), echoed with a `seq` |
 | Persistence | After a reload the page opens at `seq 1`, the stroke is on the canvas, and a fresh `subscribe` replays it from Postgres |
@@ -1045,16 +1116,16 @@ failure the log names the URL and the authentik stage the sign-in stopped in
 (`ak-stage-password` = rejected password, `ak-stage-authenticator-validate` =
 the flow started asking for MFA, …).
 
-**The smoke user** is `v-note-smoke-dev`, declared in
+**The smoke user** is `sovereign-notes-smoke-dev`, declared in
 [`authentik/blueprint-dev.yaml`](../authentik/blueprint-dev.yaml) and
 re-asserted on every apply: type `external` (no authentik user or admin
-interface), in **only** `v-note-dev-users` (never `v-note-dev-admins`, which is
-the SQL console), marked `v-note/smoke-user`, email
-`v-note-smoke-dev@smoke.invalid`. `scripts/test-authentik-blueprints.sh` holds
+interface), in **only** `sovereign-notes-dev-users` (never `sovereign-notes-dev-admins`, which is
+the SQL console), marked `sovereign-notes/smoke-user`, email
+`sovereign-notes-smoke-dev@smoke.invalid`. `scripts/test-authentik-blueprints.sh` holds
 those invariants and checks that the blueprint and the smoke steps agree on the
 username and email. Its password is the placeholder
-`${V_NOTE_DEV_SMOKE_PASSWORD}`, filled by the plugin's `vars` from the broker
-secret `v_note_dev_smoke_password` — so the blueprint instance stored in
+`${SOVEREIGN_NOTES_DEV_SMOKE_PASSWORD}`, filled by the plugin's `vars` from the broker
+secret `sovereign_notes_dev_smoke_password` — so the blueprint instance stored in
 Authentik holds the plaintext, visible to Authentik admins only, as the old
 client secret was before #274. Woodpecker masks it in step logs; the driver
 never prints it (its test asserts that), and the live config keeps Playwright
@@ -1065,7 +1136,7 @@ deployment's blueprint apply sets it and the smoke in the same pipeline uses it.
 
 ```bash
 tr -dc 'A-Za-z0-9' </dev/urandom | head -c 48 \
-  | sovereign-config set --secret /woodpecker/repos/vcheesbrough/v-note/v_note_dev_smoke_password
+  | sovereign-config set --secret /woodpecker/repos/vcheesbrough/sovereign-notes/sovereign_notes_dev_smoke_password
 ```
 
 **Test data.** The smoke writes to the shared dev database on every dev deployment. It
@@ -1087,10 +1158,10 @@ Against **dev** (you need the password; reading it reveals a secret, so only do
 this when you have to):
 
 ```bash
-V_NOTE_HOST=v-notes-dev.desync.link \
-V_NOTE_SMOKE_USERNAME=v-note-smoke-dev \
-V_NOTE_SMOKE_EMAIL=v-note-smoke-dev@smoke.invalid \
-V_NOTE_SMOKE_PASSWORD="$(sovereign-config get --reveal /woodpecker/repos/vcheesbrough/v-note/v_note_dev_smoke_password)" \
+SOVEREIGN_NOTES_HOST=sovereign-notes-dev.desync.link \
+SOVEREIGN_NOTES_SMOKE_USERNAME=sovereign-notes-smoke-dev \
+SOVEREIGN_NOTES_SMOKE_EMAIL=sovereign-notes-smoke-dev@smoke.invalid \
+SOVEREIGN_NOTES_SMOKE_PASSWORD="$(sovereign-config get --reveal /woodpecker/repos/vcheesbrough/sovereign-notes/sovereign_notes_dev_smoke_password)" \
   ./scripts/smoke-web-live.sh
 ```
 
@@ -1102,12 +1173,12 @@ spec is validated without touching dev. The mock signs in without a form, so the
 username and password are unused and its token's email is `test@example.com`:
 
 ```bash
-export TEST_IMAGE=v-note:local
+export TEST_IMAGE=sovereign-notes:local
 C="docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml"
 $C build playwright
 $C run --rm -e LIVE_SMOKE_IGNORE_HTTPS_ERRORS=1 \
-  -e V_NOTE_SMOKE_USERNAME=unused -e V_NOTE_SMOKE_PASSWORD=unused \
-  -e V_NOTE_SMOKE_EMAIL=test@example.com \
+  -e SOVEREIGN_NOTES_SMOKE_USERNAME=unused -e SOVEREIGN_NOTES_SMOKE_PASSWORD=unused \
+  -e SOVEREIGN_NOTES_SMOKE_EMAIL=test@example.com \
   playwright npx playwright test --config playwright.live.config.ts
 $C down --volumes
 ```
@@ -1126,8 +1197,8 @@ beside the other smokes, on an **API 36 emulator**:
 | Step | Assertion |
 | --- | --- |
 | Download | `GET /dl/apk?release=<release>` from the deployed host, where `<release>` is what `resolve` wrote to `.release-tag` |
-| Current release | `Content-Disposition` is exactly `attachment; filename="v-note-<release>-dev-debug.apk"`. Checked **before** the emulator boots: a stale APK that passed the rest would read as a green deploy |
-| Install | `adb install` succeeds, and the installed `link.desync.vnote.dev` reports `versionName` = `<release>` |
+| Current release | `Content-Disposition` is exactly `attachment; filename="sovereign-notes-<release>-dev-debug.apk"`. Checked **before** the emulator boots: a stale APK that passed the rest would read as a green deploy |
+| Install | `adb install` succeeds, and the installed `link.desync.sovereignnotes.dev` reports `versionName` = `<release>` |
 | Launch | `MainActivity` starts and is the resumed activity, on the signed-out screen ("Sign in to continue") |
 | No crash | No `FATAL EXCEPTION` (or native crash) for the package in logcat's crash buffer, and its process is alive — re-checked on every poll, to the end |
 | Reaches the host | The app's menu is opened and its health line must read `Server healthy at https://<host>`: the installed app's own `GET /health`, from the device, against the host the APK was built for |
@@ -1174,7 +1245,7 @@ Read-only against the host, and it needs no credential. With Docker (and
 
 ```bash
 just android-live-smoke                                   # dev, the release dev says it runs
-just android-live-smoke v-notes-dev.desync.link 0.100.3   # a host and the release it must serve
+just android-live-smoke sovereign-notes-dev.desync.link 0.100.3   # a host and the release it must serve
 ```
 
 or, without `just`, the same two commands the step runs:
@@ -1183,10 +1254,10 @@ or, without `just`, the same two commands the step runs:
 REF=$(cat scripts/android-build-box-image.ref)
 docker build -f Dockerfile.android --target emulator \
   --build-arg BUILD_BOX_IMAGE_NAME="${REF%@*}" --build-arg BUILD_BOX_IMAGE_DIGEST="${REF#*@}" \
-  -t v-note-android-emulator:local-api36 .
+  -t sovereign-notes-android-emulator:local-api36 .
 docker run --rm -i --privileged --device=/dev/kvm \
-  -e V_NOTE_HOST=v-notes-dev.desync.link -e V_NOTE_RELEASE=0.100.3 \
-  v-note-android-emulator:local-api36 \
+  -e SOVEREIGN_NOTES_HOST=sovereign-notes-dev.desync.link -e SOVEREIGN_NOTES_RELEASE=0.100.3 \
+  sovereign-notes-android-emulator:local-api36 \
   bash -c 'cat > /tmp/smoke-android-live.sh && exec bash /tmp/smoke-android-live.sh < /dev/null' \
   < scripts/smoke-android-live.sh
 ```

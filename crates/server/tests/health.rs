@@ -143,16 +143,16 @@ async fn metrics_endpoint_exposes_build_and_http_metrics() {
         .expect("body should be readable");
     let text = String::from_utf8(body.to_vec()).expect("metrics should be UTF-8");
 
-    assert!(text.contains("v_note_build_info"));
+    assert!(text.contains("sovereign_notes_build_info"));
     // Derived from the canonical constant, so a protocol bump cannot leave this
     // assertion silently pinning the previous version.
     assert!(text.contains(&format!("protocol=\"{}\"", protocol::PROTOCOL_VERSION)));
-    assert!(text.contains("v_note_thumbnail_generation_duration_seconds"));
-    assert!(text.contains("v_note_thumbnail_queue_depth"));
-    assert!(text.contains("v_note_thumbnail_recoveries_total"));
-    assert!(text.contains("v_note_thumbnail_artifact_bytes"));
+    assert!(text.contains("sovereign_notes_thumbnail_generation_duration_seconds"));
+    assert!(text.contains("sovereign_notes_thumbnail_queue_depth"));
+    assert!(text.contains("sovereign_notes_thumbnail_recoveries_total"));
+    assert!(text.contains("sovereign_notes_thumbnail_artifact_bytes"));
     assert!(text.contains("version=\""));
-    assert!(text.contains("v_note_http_requests_total"));
+    assert!(text.contains("sovereign_notes_http_requests_total"));
     assert!(text.contains("route=\"/health\""));
     assert!(text.contains("status=\"200\""));
 }
@@ -247,26 +247,26 @@ async fn realtime_metrics_carry_only_bounded_labels() {
 
     // The exact label set, so a new label cannot be added without this failing.
     assert_eq!(
-        label_sets("v_note_realtime_message_bytes_bucket"),
+        label_sets("sovereign_notes_realtime_message_bytes_bucket"),
         BTreeSet::from([keys(&["channel", "message_type", "le"])])
     );
     assert_eq!(
-        label_sets("v_note_realtime_message_bytes_count"),
+        label_sets("sovereign_notes_realtime_message_bytes_count"),
         BTreeSet::from([keys(&["channel", "message_type"])])
     );
     assert_eq!(
-        label_sets("v_note_realtime_message_bytes_sum"),
+        label_sets("sovereign_notes_realtime_message_bytes_sum"),
         BTreeSet::from([keys(&["channel", "message_type"])])
     );
     for name in [
-        "v_note_realtime_replay_bytes_count",
-        "v_note_realtime_replay_frames_count",
-        "v_note_realtime_replay_duration_seconds_count",
+        "sovereign_notes_realtime_replay_bytes_count",
+        "sovereign_notes_realtime_replay_frames_count",
+        "sovereign_notes_realtime_replay_duration_seconds_count",
     ] {
         assert_eq!(label_sets(name), BTreeSet::from([keys(&[])]), "{name}");
     }
     assert_eq!(
-        label_sets("v_note_realtime_message_handling_seconds_count"),
+        label_sets("sovereign_notes_realtime_message_handling_seconds_count"),
         BTreeSet::from([keys(&["message_type"])])
     );
     assert!(text.contains("result=\"lagged\""));

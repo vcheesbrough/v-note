@@ -1,4 +1,4 @@
-//! v-note SPA: a read-only viewer over the page library. `main` mounts `App`,
+//! Sovereign Notes SPA: a read-only viewer over the page library. `main` mounts `App`,
 //! which owns the session state and switches between the library and the
 //! `viewer::InkViewer` for the selected page. Both screens wear the same
 //! `.top-bar`, so the chrome does not change shape when a page opens.
@@ -35,16 +35,16 @@ fn signed_out(status: u16) -> bool {
     status == 401 || status == 403
 }
 
-/// CI release tag (`V_NOTE_RELEASE`) when present, else the cargo version for local builds.
+/// CI release tag (`SOVEREIGN_NOTES_RELEASE`) when present, else the cargo version for local builds.
 fn release_version() -> &'static str {
-    match option_env!("V_NOTE_RELEASE") {
+    match option_env!("SOVEREIGN_NOTES_RELEASE") {
         Some(v) if !v.is_empty() => v,
         _ => env!("CARGO_PKG_VERSION"),
     }
 }
 
 fn apk_download_filename() -> String {
-    format!("v-note-{}-dev-debug.apk", release_version())
+    format!("sovereign-notes-{}-dev-debug.apk", release_version())
 }
 
 fn apk_download_url() -> String {
@@ -146,7 +146,7 @@ fn LibraryBar(me: RwSignal<Session>) -> impl IntoView {
         <header class="top-bar">
             <div class="bar-left">
                 <MainMenu me=me />
-                <h1 class="brand">"v-note"</h1>
+                <h1 class="brand">"Sovereign Notes"</h1>
             </div>
             <div class="bar-right">
                 {move || match me.get() {
@@ -284,7 +284,7 @@ fn Library(
                     <div class="state-panel">
                         <p class="eyebrow">"Session"</p>
                         <h2 class="section-title">"Checking access"</h2>
-                        <p class="muted">"Loading your private v-note session."</p>
+                        <p class="muted">"Loading your private Sovereign Notes session."</p>
                     </div>
                 }.into_any(),
                 // The sign-in control lives in the top bar; this is the empty
@@ -358,7 +358,7 @@ fn VersionBanner(incompatible: RwSignal<Option<String>>) -> impl IntoView {
             view! {
                 <div class="alert sync-banner version-banner" role="alert" data-testid="version-banner">
                     <p class="sync-banner-title">"This page is out of date"</p>
-                    <p class="sync-banner-body">"v-note has been updated since this page was loaded. Reload to carry on."</p>
+                    <p class="sync-banner-body">"Sovereign Notes has been updated since this page was loaded. Reload to carry on."</p>
                     <p class="sync-banner-detail"><code>{detail}</code></p>
                     <button class="button primary" on:click=move |_| {
                         if let Some(window) = web_sys::window() {
@@ -487,7 +487,7 @@ fn App() -> impl IntoView {
                 telemetry::log(
                     telemetry::Severity::Info,
                     "deep link named a page not in the library",
-                    vec![telemetry::attr("vnote.page_id", page_id.clone())],
+                    vec![telemetry::attr("sovereign_notes.page_id", page_id.clone())],
                 );
                 route_notice.set(Some("That page is not in your library.".to_string()));
             }
@@ -556,7 +556,7 @@ fn App() -> impl IntoView {
 
         // Version watermark — compile-time build version, rendered on every screen
         // (including the pre-login front screen) with no dependency on /api/meta.
-        // CI injects the computed release tag via V_NOTE_RELEASE so this matches the
+        // CI injects the computed release tag via SOVEREIGN_NOTES_RELEASE so this matches the
         // deployed image + /api/meta; local builds fall back to the cargo version.
         <div class="version-watermark">
             {format!("v{}", release_version())}

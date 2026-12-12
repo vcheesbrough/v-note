@@ -28,7 +28,7 @@
 # stubs.
 #
 # Usage (see docs/DEPLOY.md → Post-deploy smoke for running it by hand):
-#   V_NOTE_HOST=v-notes-dev.desync.link V_NOTE_RELEASE=0.100.3 \
+#   SOVEREIGN_NOTES_HOST=sovereign-notes-dev.desync.link SOVEREIGN_NOTES_RELEASE=0.100.3 \
 #     ./scripts/smoke-android-live.sh
 
 set -euo pipefail
@@ -38,10 +38,10 @@ fail() {
   exit 1
 }
 
-HOST="${V_NOTE_HOST:-}"
-RELEASE="${V_NOTE_RELEASE:-}"
-[ -n "$HOST" ] || fail "V_NOTE_HOST must be set (e.g. v-notes-dev.desync.link)"
-[ -n "$RELEASE" ] || fail "V_NOTE_RELEASE must be set (the deployed release, e.g. \$(cat .release-tag))"
+HOST="${SOVEREIGN_NOTES_HOST:-}"
+RELEASE="${SOVEREIGN_NOTES_RELEASE:-}"
+[ -n "$HOST" ] || fail "SOVEREIGN_NOTES_HOST must be set (e.g. sovereign-notes-dev.desync.link)"
+[ -n "$RELEASE" ] || fail "SOVEREIGN_NOTES_RELEASE must be set (the deployed release, e.g. \$(cat .release-tag))"
 
 export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
@@ -49,13 +49,13 @@ export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/c
 export ADB_INSTALL_TIMEOUT=120
 
 ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-36}"
-AVD_NAME="${AVD_NAME:-vnote-ci-api-${ANDROID_API_LEVEL}}"
+AVD_NAME="${AVD_NAME:-sovereign-notes-ci-api-${ANDROID_API_LEVEL}}"
 BOOT_TIMEOUT_SEC="${BOOT_TIMEOUT_SEC:-900}"
 BOOT_POLL_DELAY="${SMOKE_BOOT_POLL_DELAY:-5}"
-# The dev flavour: applicationId link.desync.vnote + ".dev", activity classes in
+# The dev flavour: applicationId link.desync.sovereignnotes + ".dev", activity classes in
 # the unsuffixed namespace (android/app/build.gradle.kts).
-PACKAGE="${V_NOTE_ANDROID_PACKAGE:-link.desync.vnote.dev}"
-ACTIVITY="link.desync.vnote.MainActivity"
+PACKAGE="${SOVEREIGN_NOTES_ANDROID_PACKAGE:-link.desync.sovereignnotes.dev}"
+ACTIVITY="link.desync.sovereignnotes.MainActivity"
 
 ATTEMPTS="${SMOKE_ATTEMPTS:-10}"
 DELAY="${SMOKE_DELAY:-6}"
@@ -68,7 +68,7 @@ POLL_DELAY="${SMOKE_POLL_DELAY:-2}"
 # a local stub.
 SCHEME="${SMOKE_SCHEME:-https}"
 BASE_URL="$SCHEME://$HOST"
-EXPECTED_DISPOSITION="attachment; filename=\"v-note-${RELEASE}-dev-debug.apk\""
+EXPECTED_DISPOSITION="attachment; filename=\"sovereign-notes-${RELEASE}-dev-debug.apk\""
 
 WORK=$(mktemp -d)
 EMULATOR_PID=""

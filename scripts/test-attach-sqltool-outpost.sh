@@ -16,7 +16,7 @@
 #   no-outpost   → outpost name does not resolve → fails, no PATCH
 #   lying-patch  → server reports it did not take → fails (read-back catches it)
 #
-# Mirrors scripts/test-smoke-oidc-login.sh and scripts/test-deploy-v-note.sh: a
+# Mirrors scripts/test-smoke-oidc-login.sh and scripts/test-deploy-sovereign-notes.sh: a
 # repo-owned script CI points at shared infrastructure gets a test that runs
 # without that infrastructure.
 
@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/v3/providers/proxy/":
             if current == "no-provider":
                 return self._json(200, {"results": []})
-            return self._json(200, {"results": [{"pk": NEW_PK, "name": "v-note-sql-console-dev"}]})
+            return self._json(200, {"results": [{"pk": NEW_PK, "name": "sovereign-notes-sql-console-dev"}]})
 
         if url.path == "/api/v3/outposts/instances/":
             if current == "no-outpost":
@@ -147,7 +147,7 @@ run_mode() {
   set +e
   AUTHENTIK_URL="http://127.0.0.1:${PORT}" \
   AUTHENTIK_TOKEN=stub-token \
-  PROVIDER_NAME=v-note-sql-console-dev \
+  PROVIDER_NAME=sovereign-notes-sql-console-dev \
     ./scripts/attach-sqltool-outpost.sh >"$WORK/out" 2>&1
   RC=$?
   set -e

@@ -11,11 +11,11 @@ plugins {
 val repoRoot = rootProject.projectDir.parentFile
 // Resolved at configuration time from the root Cargo.toml, not version.txt: that file is
 // only written by syncVersionFromWorkspace at execution time, after AGP has read
-// versionName (#327). V_NOTE_RELEASE (CI's release tag) wins when set. Logic and tests
+// versionName (#327). SOVEREIGN_NOTES_RELEASE (CI's release tag) wins when set. Logic and tests
 // live in buildSrc/WorkspaceVersion.kt.
 val appVersionName =
     WorkspaceVersion.versionName(
-        injectedRelease = providers.environmentVariable("V_NOTE_RELEASE").orNull,
+        injectedRelease = providers.environmentVariable("SOVEREIGN_NOTES_RELEASE").orNull,
         cargoToml =
             providers
                 .fileContents(rootProject.layout.projectDirectory.file("../Cargo.toml"))
@@ -24,21 +24,21 @@ val appVersionName =
 val appVersionCode = WorkspaceVersion.versionCode(appVersionName)
 
 android {
-    namespace = "link.desync.vnote"
+    namespace = "link.desync.sovereignnotes"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "link.desync.vnote"
+        applicationId = "link.desync.sovereignnotes"
         minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
         // The stock runner plus the loopback-only network guard (#464):
-        // androidTest's VNoteTestRunner and TestNetwork. scripts/
+        // androidTest's SovereignNotesTestRunner and TestNetwork. scripts/
         // run-android-instrumented-ci.sh names it too.
-        testInstrumentationRunner = "link.desync.vnote.VNoteTestRunner"
+        testInstrumentationRunner = "link.desync.sovereignnotes.SovereignNotesTestRunner"
         // Required by net.openid.appauth manifest merger (HTTPS App Links use a separate intent filter).
-        manifestPlaceholders["appAuthRedirectScheme"] = "link.desync.vnote"
+        manifestPlaceholders["appAuthRedirectScheme"] = "link.desync.sovereignnotes"
     }
 
     flavorDimensions += "env"
@@ -46,23 +46,23 @@ android {
         create("dev") {
             dimension = "env"
             applicationIdSuffix = ".dev"
-            manifestPlaceholders["appLinkHost"] = "v-notes-dev.desync.link"
-            buildConfigField("String", "BASE_URL", "\"https://v-notes-dev.desync.link\"")
+            manifestPlaceholders["appLinkHost"] = "sovereign-notes-dev.desync.link"
+            buildConfigField("String", "BASE_URL", "\"https://sovereign-notes-dev.desync.link\"")
             buildConfigField(
                 "String",
                 "OIDC_ISSUER_URL",
-                "\"https://auth.desync.link/application/o/v-note-dev/\"",
+                "\"https://auth.desync.link/application/o/sovereign-notes-dev/\"",
             )
-            buildConfigField("String", "OIDC_CLIENT_ID", "\"v-note-dev\"")
+            buildConfigField("String", "OIDC_CLIENT_ID", "\"sovereign-notes-dev\"")
             buildConfigField(
                 "String",
                 "OIDC_REDIRECT_URI",
-                "\"https://v-notes-dev.desync.link/auth/mobile/callback\"",
+                "\"https://sovereign-notes-dev.desync.link/auth/mobile/callback\"",
             )
             buildConfigField(
                 "String",
                 "OIDC_END_SESSION_URL",
-                "\"https://auth.desync.link/application/o/v-note-dev/end-session/\"",
+                "\"https://auth.desync.link/application/o/sovereign-notes-dev/end-session/\"",
             )
             buildConfigField(
                 "String",
@@ -70,35 +70,35 @@ android {
                 // `telemetry:write`: the client-telemetry ingest refuses any
                 // token without it (#439); `profile` supplies the
                 // `preferred_username` it also requires.
-                "\"openid profile email offline_access v-note:dev:access telemetry:write\"",
+                "\"openid profile email offline_access sovereign-notes:dev:access telemetry:write\"",
             )
         }
         create("devLocal") {
             dimension = "env"
             applicationIdSuffix = ".dev"
-            manifestPlaceholders["appLinkHost"] = "v-notes-dev.desync.link"
+            manifestPlaceholders["appLinkHost"] = "sovereign-notes-dev.desync.link"
             // Loopback + `adb reverse tcp:8080 tcp:8080` — for laptop dev without a deployed stack.
             buildConfigField("String", "BASE_URL", "\"http://127.0.0.1:8080\"")
             buildConfigField(
                 "String",
                 "OIDC_ISSUER_URL",
-                "\"https://auth.desync.link/application/o/v-note-dev/\"",
+                "\"https://auth.desync.link/application/o/sovereign-notes-dev/\"",
             )
-            buildConfigField("String", "OIDC_CLIENT_ID", "\"v-note-dev\"")
+            buildConfigField("String", "OIDC_CLIENT_ID", "\"sovereign-notes-dev\"")
             buildConfigField(
                 "String",
                 "OIDC_REDIRECT_URI",
-                "\"https://v-notes-dev.desync.link/auth/mobile/callback\"",
+                "\"https://sovereign-notes-dev.desync.link/auth/mobile/callback\"",
             )
             buildConfigField(
                 "String",
                 "OIDC_END_SESSION_URL",
-                "\"https://auth.desync.link/application/o/v-note-dev/end-session/\"",
+                "\"https://auth.desync.link/application/o/sovereign-notes-dev/end-session/\"",
             )
             buildConfigField(
                 "String",
                 "OIDC_SCOPES",
-                "\"openid profile email offline_access v-note:dev:access telemetry:write\"",
+                "\"openid profile email offline_access sovereign-notes:dev:access telemetry:write\"",
             )
             // No telemetry switch per flavor (#439): whether and where to export
             // is the server's answer to `GET /api/telemetry/config`, and a laptop

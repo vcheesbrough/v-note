@@ -1,5 +1,5 @@
 {
-  "name": "v-note-e2e",
+  "name": "sovereign-notes-e2e",
   "private": true,
   "scripts": {
     "test": "playwright test"

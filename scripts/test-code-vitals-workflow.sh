@@ -2,7 +2,7 @@
 # Validate .woodpecker/code-vitals.yml without running it.
 #
 # The workflow records this repo's trunk commits for code-vitals; its one
-# promise to v-note is that it can never fail or hold up a build. This holds
+# promise to Sovereign Notes is that it can never fail or hold up a build. This holds
 # the shape that promise rests on:
 #   1. it runs on `master` push / manual only (never cron, never a PR);
 #   2. it is one step, `failure: ignore`, with no `depends_on` of its own;

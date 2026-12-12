@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/drawing-settings.schema.json",
+  "$id": "https://sovereign-notes/schemas/drawing-settings.schema.json",
   "title": "DrawingSettings",
   "description": "A user's drawing settings (#260, protocol 10), always whole: the answer of GET and PATCH /settings/drawing and the payload of the drawing-settings-changed library event. `crates/protocol::DrawingSettings` is the source of truth.",
   "type": "object",

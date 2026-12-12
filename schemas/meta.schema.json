@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/meta.schema.json",
+  "$id": "https://sovereign-notes/schemas/meta.schema.json",
   "title": "MetaResponse",
   "type": "object",
   "additionalProperties": false,

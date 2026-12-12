@@ -12,13 +12,13 @@ import * as zlib from 'node:zlib';
  * mini-config runs. Every assertion is about what those backends stored, or
  * about what the ingest itself answered.
  *
- * The image is unproven — v-note is its first real deployment — so each of its
- * behaviours v-note relies on is asserted here against the pinned tag rather
+ * The image is unproven — Sovereign Notes is its first real deployment — so each of its
+ * behaviours Sovereign Notes relies on is asserted here against the pinned tag rather
  * than taken from its docs: the refusals and their reasons, identity stamping
  * over a forged payload, the environment and path marker, the bounds on
  * `service.name` and timestamps, client metrics dropped, the decompressed body
  * cap, and the self-metrics the dashboard charts. A gap found here is fixed
- * upstream and re-pinned, never worked around in v-note.
+ * upstream and re-pinned, never worked around in Sovereign Notes.
  *
  * What this stack cannot show: the Traefik route that makes the SPA's export
  * same-origin in the deployment (here the ingest is a second origin, admitted
@@ -42,9 +42,9 @@ if (!INGEST_URL || !INGEST_METRICS_URL || !TEMPO_URL || !LOKI_URL || !EXPECTED_E
   );
 }
 
-/** The mock IdP's identity for the suite's token (`v-note-test`). */
+/** The mock IdP's identity for the suite's token (`sovereign-notes-test`). */
 const USER = {
-  id: 'v-note-test-service-account',
+  id: 'sovereign-notes-test-service-account',
   name: 'test-user',
   email: 'test@example.com',
   fullName: 'Test User',
@@ -235,7 +235,7 @@ test.beforeAll(async () => {
     const res = await backends.get(`${LOKI_URL}/ready`);
     return res.ok() ? true : null;
   }, 60_000);
-  suiteToken = await mintToken('v-note-test');
+  suiteToken = await mintToken('sovereign-notes-test');
   // The ingest's HEALTHCHECK says the process is up, not that it has loaded
   // the provider's keys: until it has, every export is `503 not ready`.
   await eventually('the ingest to have loaded the OIDC provider', async () => {
@@ -312,7 +312,7 @@ async function ingestMetrics(): Promise<Map<string, number>> {
 // each behaviour of the pinned image)
 // ---------------------------------------------------------------------------
 
-test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
+test.describe('otlp-collector-oidc (pinned) as Sovereign Notes deploys it', () => {
   /**
    * Every refusal of a token is `401`, with the failed rule in the body — the
    * client contract's one rule (refresh once, then stop) depends on it.
@@ -322,20 +322,20 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
       name: 'refused',
       traceId: hex(16),
       spanId: hex(8),
-      resource: [kv('service.name', 'v-note-spa')],
+      resource: [kv('service.name', 'sovereign-notes-spa')],
     });
     const cases: Array<[string, string | null, string]> = [
       ['no token', null, 'no token'],
       ['not a JWT', 'not-a-jwt', 'invalid token'],
       // The audience check is what keeps every other application's tokens out:
       // the issuer and the `telemetry:write` mapping are shared estate-wide.
-      ['another application\'s token', await mintToken('v-note-other-app-test'), 'invalid token: wrong aud'],
+      ['another application\'s token', await mintToken('sovereign-notes-other-app-test'), 'invalid token: wrong aud'],
       // Signed by the provider's own key, but naming another issuer: reaches
       // the issuer check itself rather than failing earlier on an unknown key.
-      ['another issuer\'s token', await mintToken('v-note-wrong-issuer-test'), 'invalid token: wrong iss'],
-      ['an expired token', await mintToken('v-note-expired-test'), 'invalid token: expired'],
-      ['no telemetry:write', await mintToken('v-note-no-telemetry-test'), 'missing scope: telemetry:write'],
-      ['no preferred_username', await mintToken('v-note-no-username-test'), 'missing claim: preferred_username'],
+      ['another issuer\'s token', await mintToken('sovereign-notes-wrong-issuer-test'), 'invalid token: wrong iss'],
+      ['an expired token', await mintToken('sovereign-notes-expired-test'), 'invalid token: expired'],
+      ['no telemetry:write', await mintToken('sovereign-notes-no-telemetry-test'), 'missing scope: telemetry:write'],
+      ['no preferred_username', await mintToken('sovereign-notes-no-username-test'), 'missing claim: preferred_username'],
     ];
     for (const [what, token, reason] of cases) {
       const res = await ingest('traces', span, token);
@@ -359,7 +359,7 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
         traceId,
         spanId: hex(8),
         resource: [
-          kv('service.name', 'v-note-spa'),
+          kv('service.name', 'sovereign-notes-spa'),
           kv('service.version', '1.2.3-e2e-client'),
           ...forgedClaims(),
         ],
@@ -371,7 +371,7 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
 
     const [batch] = await tempoBatches(traceId);
     const resource = flattenAttributes(batch.resource.attributes);
-    expect(resource['service.name']).toBe('v-note-spa');
+    expect(resource['service.name']).toBe('sovereign-notes-spa');
     // The client's own build — the old sidecar stamped the server's here.
     expect(resource['service.version']).toBe('1.2.3-e2e-client');
     expect(resource['deployment.environment.name']).toBe(EXPECTED_ENV);
@@ -406,7 +406,7 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
         traceId,
         spanId,
         resource: [
-          kv('service.name', 'v-note-android'),
+          kv('service.name', 'sovereign-notes-android'),
           kv('service.version', '0.58.0-e2e-android'),
           ...forgedClaims(),
         ],
@@ -421,7 +421,7 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
     // `deployment.environment.name` and `telemetry_source=client` into the
     // indexed `deployment_environment` and `log_source="client"`.
     const streams = await lokiStreams(
-      `{service_name="v-note-android", deployment_environment="${EXPECTED_ENV}", log_source="client"}`,
+      `{service_name="sovereign-notes-android", deployment_environment="${EXPECTED_ENV}", log_source="client"}`,
       (line) => line.includes(marker),
     );
     const stream = streams[0].stream;
@@ -470,7 +470,7 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
       (
         await ingest(
           'traces',
-          traceBody({ name: stranger, traceId: hex(16), spanId: hex(8), resource: [kv('service.name', 'totally-not-v-note')] }),
+          traceBody({ name: stranger, traceId: hex(16), spanId: hex(8), resource: [kv('service.name', 'totally-not-sovereign-notes')] }),
           suiteToken,
         )
       ).status(),
@@ -479,7 +479,7 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
       (
         await ingest(
           'logs',
-          logBody({ body: stranger, traceId: hex(16), spanId: hex(8), resource: [kv('service.name', 'totally-not-v-note')] }),
+          logBody({ body: stranger, traceId: hex(16), spanId: hex(8), resource: [kv('service.name', 'totally-not-sovereign-notes')] }),
           suiteToken,
         )
       ).status(),
@@ -492,7 +492,7 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
             name: ancient,
             traceId: hex(16),
             spanId: hex(8),
-            resource: [kv('service.name', 'v-note-spa')],
+            resource: [kv('service.name', 'sovereign-notes-spa')],
             startMs: Date.now() - 72 * 3600 * 1000,
           }),
           suiteToken,
@@ -506,9 +506,9 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
           {
             resourceMetrics: [
               {
-                resource: { attributes: [kv('service.name', 'v-note-spa')] },
+                resource: { attributes: [kv('service.name', 'sovereign-notes-spa')] },
                 scopeMetrics: [
-                  { metrics: [{ name: 'vnote.client.e2e', gauge: { dataPoints: [{ asDouble: 1, timeUnixNano: nowNanos() }] } }] },
+                  { metrics: [{ name: 'sovereign_notes.client.e2e', gauge: { dataPoints: [{ asDouble: 1, timeUnixNano: nowNanos() }] } }] },
                 ],
               },
             ],
@@ -523,7 +523,7 @@ test.describe('otlp-collector-oidc (pinned) as v-note deploys it', () => {
     const sentinel = hex(16);
     await ingest(
       'traces',
-      traceBody({ name: 'sentinel', traceId: sentinel, spanId: hex(8), resource: [kv('service.name', 'v-note-spa')] }),
+      traceBody({ name: 'sentinel', traceId: sentinel, spanId: hex(8), resource: [kv('service.name', 'sovereign-notes-spa')] }),
       suiteToken,
     );
     await tempoBatches(sentinel);
@@ -638,7 +638,7 @@ test.describe('the SPA in a real browser', () => {
     expect(traceIds.size, 'one screen is one trace').toBe(1);
     const traceId = [...traceIds][0];
 
-    const batches = await tempoBatches(traceId, 'v-note-spa', 45_000);
+    const batches = await tempoBatches(traceId, 'sovereign-notes-spa', 45_000);
     const names = batches.flatMap((batch: any) =>
       (batch.scopeSpans ?? []).flatMap((scope: any) => (scope.spans ?? []).map((span: any) => span.name as string)),
     );
@@ -648,7 +648,7 @@ test.describe('the SPA in a real browser', () => {
 
     // The browser's spans carry the user the ingest stamped from the token.
     const spa = batches.find(
-      (batch: any) => flattenAttributes(batch.resource?.attributes)['service.name'] === 'v-note-spa',
+      (batch: any) => flattenAttributes(batch.resource?.attributes)['service.name'] === 'sovereign-notes-spa',
     );
     const resource = flattenAttributes(spa.resource.attributes);
     expect(resource['telemetry_source']).toBe('client');
@@ -659,7 +659,7 @@ test.describe('the SPA in a real browser', () => {
     // #453: every browser span names the line of SPA code that opened it — the
     // caller, never the telemetry module (`#[track_caller]` all the way down).
     const spaSpans = batches
-      .filter((batch: any) => flattenAttributes(batch.resource?.attributes)['service.name'] === 'v-note-spa')
+      .filter((batch: any) => flattenAttributes(batch.resource?.attributes)['service.name'] === 'sovereign-notes-spa')
       .flatMap((batch: any) => (batch.scopeSpans ?? []).flatMap((scope: any) => scope.spans ?? []));
     expect(spaSpans.length).toBeGreaterThan(0);
     const expectedFile: Record<string, RegExp> = {
@@ -691,7 +691,7 @@ test.describe('the SPA in a real browser', () => {
     expect(traceparent).toBeDefined();
     const [, traceId] = traceparent!.split('-');
 
-    const batches = await tempoBatches(traceId, 'v-note-spa', 45_000);
+    const batches = await tempoBatches(traceId, 'sovereign-notes-spa', 45_000);
     const spans = batches.flatMap((batch: any) => {
       const service = flattenAttributes(batch.resource?.attributes)['service.name'];
       return (batch.scopeSpans ?? []).flatMap((scope: any) =>
@@ -706,10 +706,10 @@ test.describe('the SPA in a real browser', () => {
 
     const roots = spans.filter((span: any) => !span.parent);
     expect(roots.length, 'exactly one root').toBe(1);
-    expect(roots[0].service).toBe('v-note-spa');
+    expect(roots[0].service).toBe('sovereign-notes-spa');
     const rootId = roots[0].id;
     const browserRequests = spans.filter(
-      (span: any) => span.service === 'v-note-spa' && span.name === 'http.client',
+      (span: any) => span.service === 'sovereign-notes-spa' && span.name === 'http.client',
     );
     expect(browserRequests.length, 'the page load makes several requests').toBeGreaterThan(1);
     for (const span of browserRequests) {
@@ -730,7 +730,7 @@ test.describe('the SPA in a real browser', () => {
     await expect(page.getByText('That page is not in your library.')).toBeVisible({ timeout: 15_000 });
 
     const streams = await lokiStreams(
-      `{service_name="v-note-spa", deployment_environment_name="${EXPECTED_ENV}"}`,
+      `{service_name="sovereign-notes-spa", deployment_environment_name="${EXPECTED_ENV}"}`,
       (line) => line.includes('deep link named a page not in the library'),
     );
     const stream = streams[0].stream;
@@ -849,7 +849,7 @@ test.describe('the SPA in a real browser', () => {
     expect(traceId).toBeDefined();
 
     // Delivered, not merely sent: the page that sent it no longer exists.
-    await tempoBatches(traceId!, 'v-note-spa');
+    await tempoBatches(traceId!, 'sovereign-notes-spa');
   });
 
   /**

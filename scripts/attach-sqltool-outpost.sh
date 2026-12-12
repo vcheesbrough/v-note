@@ -23,7 +23,7 @@
 # Required environment:
 #   AUTHENTIK_URL     base URL, e.g. https://auth.desync.link
 #   AUTHENTIK_TOKEN   API token with permission to read providers and patch outposts
-#   PROVIDER_NAME     the proxy provider to attach, e.g. v-note-sql-console-dev
+#   PROVIDER_NAME     the proxy provider to attach, e.g. sovereign-notes-sql-console-dev
 # Optional:
 #   OUTPOST_NAME      defaults to "authentik Embedded Outpost"
 

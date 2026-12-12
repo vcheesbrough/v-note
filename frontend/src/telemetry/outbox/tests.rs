@@ -73,7 +73,7 @@ fn capacity_can_be_raised_and_lowered() {
 
 fn credentials(token: &str, expires_at: f64) -> Credentials {
     Credentials {
-        endpoint: "https://v-notes-dev.desync.link".to_string(),
+        endpoint: "https://sovereign-notes-dev.desync.link".to_string(),
         access_token: token.to_string(),
         expires_at,
     }
@@ -237,11 +237,11 @@ fn urls_are_the_bare_endpoint_plus_the_otlp_path() {
     let credentials = credentials("t", 1e12);
     assert_eq!(
         credentials.url(Signal::Traces),
-        "https://v-notes-dev.desync.link/v1/traces"
+        "https://sovereign-notes-dev.desync.link/v1/traces"
     );
     assert_eq!(
         credentials.url(Signal::Logs),
-        "https://v-notes-dev.desync.link/v1/logs"
+        "https://sovereign-notes-dev.desync.link/v1/logs"
     );
     let trailing = Credentials {
         endpoint: "https://localhost:4318/".to_string(),

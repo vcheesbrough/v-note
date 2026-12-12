@@ -305,7 +305,7 @@ async fn an_operation_path_that_names_no_version_is_not_served() {
 /// `POST` there would be a `405` and a `GET` would be `index.html`.
 #[tokio::test]
 async fn an_operation_path_that_names_no_version_is_not_served_beside_the_spa() {
-    let dist = std::env::temp_dir().join(format!("v-note-api-{}", uuid::Uuid::new_v4()));
+    let dist = std::env::temp_dir().join(format!("sovereign-notes-api-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dist).expect("dist dir");
     std::fs::write(dist.join("index.html"), "<!doctype html><html></html>").expect("index.html");
     let spa_router = || crate::router(AppState::for_tests(), Some(dist.clone()));

@@ -100,16 +100,18 @@ async fn mobile_callback_attempts_custom_scheme_handoff() {
         .await
         .expect("body should be readable");
     let html = String::from_utf8(body.to_vec()).expect("callback HTML should be UTF-8");
-    assert!(html.contains("Returning to v-note"));
-    assert!(html.contains("link.desync.vnote:/oauth2redirect?code=test-code&amp;state=test-state"));
+    assert!(html.contains("Returning to sovereign-notes"));
     assert!(html.contains(
-        "const appUrl = 'link.desync.vnote:/oauth2redirect?code=test-code&state=test-state';"
+        "link.desync.sovereignnotes:/oauth2redirect?code=test-code&amp;state=test-state"
+    ));
+    assert!(html.contains(
+        "const appUrl = 'link.desync.sovereignnotes:/oauth2redirect?code=test-code&state=test-state';"
     ));
 }
 
 /// The shape the retired standalone Android provider used to mint: its own
 /// `client_id` as `aud` and its own application-slug issuer.
-const LEGACY_ANDROID_CLIENT_ID: &str = "v-note-android-test";
+const LEGACY_ANDROID_CLIENT_ID: &str = "sovereign-notes-android-test";
 const LEGACY_ANDROID_ISSUER: &str = "http://mock-oidc:8080/default-android";
 
 /// #274 collapsed the two providers into one. A token from the old Android
@@ -304,7 +306,7 @@ async fn login_no_longer_sends_a_client_secret_and_scopes_the_verifier_cookie() 
         "openid",
         "profile",
         "email",
-        "v-note:test:access",
+        "sovereign-notes:test:access",
         "telemetry:write",
     ] {
         assert!(

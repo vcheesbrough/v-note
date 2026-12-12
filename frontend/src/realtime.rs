@@ -32,13 +32,16 @@ fn connection_lost(
         ChannelError::Unauthorized(_) | ChannelError::Incompatible(_)
     );
     let mut attrs = vec![
-        telemetry::attr("vnote.channel", channel),
-        telemetry::attr("vnote.reconnect_attempt", i64::from(attempts)),
+        telemetry::attr("sovereign_notes.channel", channel),
+        telemetry::attr("sovereign_notes.reconnect_attempt", i64::from(attempts)),
         // Never page content: see `ChannelError::detail`.
-        telemetry::attr("vnote.reason", error.detail().to_string()),
+        telemetry::attr("sovereign_notes.reason", error.detail().to_string()),
     ];
     if let Some(page_id) = page_id {
-        attrs.push(telemetry::attr("vnote.page_id", page_id.to_string()));
+        attrs.push(telemetry::attr(
+            "sovereign_notes.page_id",
+            page_id.to_string(),
+        ));
     }
     let message = if keep_trying {
         format!("{channel} realtime connection lost; reconnecting")
@@ -97,7 +100,8 @@ async fn library_connection(
     // this is the trace of *opening* it, and the connection outlives the trace
     // the ticket belongs to. The server's own connection span is parented to
     // that ticket, which is what links the two.
-    let connect = telemetry::span("realtime.connect", parent).attr("vnote.channel", "library");
+    let connect =
+        telemetry::span("realtime.connect", parent).attr("sovereign_notes.channel", "library");
     let mut socket = match WebSocket::open(&ws_url) {
         Ok(socket) => {
             connect.end();
@@ -191,8 +195,8 @@ async fn page_connection(page_id: &str, channel: PageChannel) -> Result<(), Chan
     let ticket = api::realtime_ticket(parent, "page realtime ticket").await?;
     let ws_url = api::page_realtime_url(page_id, &ticket)?;
     let connect = telemetry::span("realtime.connect", parent)
-        .attr("vnote.channel", "page")
-        .attr("vnote.page_id", page_id.to_string());
+        .attr("sovereign_notes.channel", "page")
+        .attr("sovereign_notes.page_id", page_id.to_string());
     let socket = match WebSocket::open(&ws_url) {
         Ok(socket) => {
             connect.end();
@@ -210,8 +214,8 @@ async fn page_connection(page_id: &str, channel: PageChannel) -> Result<(), Chan
     // a reconnect had to ask for — the difference between a cheap resume and a
     // full replay.
     let subscribe = telemetry::span("realtime.subscribe", parent)
-        .attr("vnote.page_id", page_id.to_string())
-        .attr("vnote.from_seq", from_seq as i64);
+        .attr("sovereign_notes.page_id", page_id.to_string())
+        .attr("sovereign_notes.from_seq", from_seq as i64);
     if let Err(error) = write
         .send(Message::Text(
             serde_json::json!({ "type": "subscribe", "from_seq": from_seq }).to_string(),

@@ -27,7 +27,8 @@ struct Dist(PathBuf);
 
 impl Dist {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("v-note-csp-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("sovereign-notes-csp-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("dist dir");
         std::fs::write(
             dir.join("index.html"),
@@ -137,11 +138,15 @@ async fn the_telemetry_endpoint_origin_may_be_fetched() {
 
     // A deployed environment's endpoint is the app's own origin; listing it is
     // redundant with `'self'` but harmless, and the default port is not spelled.
-    let (_, csp) = csp_of(app(&dist, Some("https://v-notes-dev.desync.link/")), "/").await;
+    let (_, csp) = csp_of(
+        app(&dist, Some("https://sovereign-notes-dev.desync.link/")),
+        "/",
+    )
+    .await;
     assert!(
         csp.as_deref()
             .expect("csp")
-            .contains("connect-src 'self' https://v-notes-dev.desync.link;"),
+            .contains("connect-src 'self' https://sovereign-notes-dev.desync.link;"),
         "{csp:?}"
     );
 }

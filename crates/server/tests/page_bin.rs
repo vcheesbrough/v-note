@@ -499,7 +499,7 @@ async fn permanently_deleting_removes_everything_and_rejects_later_writes_distin
     for operation in ["bin_page", "restore_page"] {
         assert!(
             metrics.contains(&format!(
-                "v_note_page_mutations_total{{operation=\"{operation}\",result=\"page_gone\"}}"
+                "sovereign_notes_page_mutations_total{{operation=\"{operation}\",result=\"page_gone\"}}"
             )),
             "{operation} on a purged page counts page_gone"
         );

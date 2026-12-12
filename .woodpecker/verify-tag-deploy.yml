@@ -88,8 +88,8 @@ steps:
     settings:
       mode: publish
       images: &images
-        - registry.desync.link/v-note
-        - registry.desync.link/v-note-android
+        - registry.desync.link/sovereign-notes
+        - registry.desync.link/sovereign-notes-android
       registry_username: &registry-username
         from_secret: zot_ci_user
       registry_password: &registry-password
@@ -144,7 +144,7 @@ steps:
       file: authentik/blueprint-dev.yaml
       # Per-file instance names: two files sharing one instance would each
       # overwrite the other's stored content on every apply.
-      instance_name: v-note-dev
+      instance_name: sovereign-notes-dev
       timeout_seconds: 900
       # #274 made the provider public (PKCE), so the blueprint interpolates no
       # client secret. Its one placeholder is the live smoke user's password
@@ -153,8 +153,8 @@ steps:
       # step (the plugin refuses unresolved placeholders) before anything is
       # applied.
       vars:
-        V_NOTE_DEV_SMOKE_PASSWORD:
-          from_secret: v_note_dev_smoke_password
+        SOVEREIGN_NOTES_DEV_SMOKE_PASSWORD:
+          from_secret: sovereign_notes_dev_smoke_password
 
   # The SQL console's proxy provider is created by the blueprint above, but a
   # provider does nothing until an outpost serves it — the forward-auth endpoint
@@ -181,7 +181,7 @@ steps:
       AUTHENTIK_URL: https://auth.desync.link
       AUTHENTIK_TOKEN:
         from_secret: authentik_api_token
-      PROVIDER_NAME: v-note-sql-console-dev
+      PROVIDER_NAME: sovereign-notes-sql-console-dev
     commands:
       - apk add --no-cache curl jq bash
       - ./scripts/attach-sqltool-outpost.sh
@@ -200,31 +200,31 @@ steps:
     # the plain docker CLI image for the step that runs
     # `sovereign-config render`, and carries everything else it uses: Docker
     # 27.5.1 with the compose plugin (v2.33.0), sh and the busybox tools
-    # deploy-v-note.sh needs. Pinned by digest like every other image here.
+    # deploy-sovereign-notes.sh needs. Pinned by digest like every other image here.
     #
     # The CLI must match the running sovereign-config server, so this pin moves
     # when the server does: bump the tag and digest together, deliberately, as a
     # commit. Verified at pin time: CLI 3.1.1 against server 3.1.1 (protocol v6).
     image: ghcr.io/vcheesbrough/sovereign-config-cli:3.1.1@sha256:a1e181a5106236d6bf5444113092ab1b3934c55b705ff51ed15d7f9b4be5d99a
     volumes: *docker-socket
-    # The whole dev environment. deploy-v-note.sh takes no arguments and knows nothing about which
+    # The whole dev environment. deploy-sovereign-notes.sh takes no arguments and knows nothing about which
     # environment it is deploying — every environment-specific value reaches it
     # from here, either literally or through the `render` layer below, which is
     # what makes a second environment (#388) a new block, not a script change.
     environment:
       # The CLI's own credential, and the only Woodpecker secret this deploy
-      # still owns: a read-only connection rooted at /v-note/devops. `render`
+      # still owns: a read-only connection rooted at /sovereign-notes/devops. `render`
       # reads the layer with it and then strips it from the child's environment,
-      # so deploy-v-note.sh never sees it.
+      # so deploy-sovereign-notes.sh never sees it.
       #
       # Not to be confused with SOVEREIGN_CONFIG_ACCESS_URL_FILE below, which is
-      # the *app's* credential for /v-note/dev/server and arrives as one of the
+      # the *app's* credential for /sovereign-notes/dev/server and arrives as one of the
       # rendered values. Two URLs, near-identical names, different subtrees.
       SOVEREIGN_CONFIG_URL:
-        from_secret: v_note_devops_sovereign_access_url
-      # Shared infrastructure credentials — not v-note's to own, so they stay on
+        from_secret: sovereign_notes_devops_sovereign_access_url
+      # Shared infrastructure credentials — not Sovereign Notes' to own, so they stay on
       # the broker (#391). Every build and verify step needs them anyway, and
-      # aliasing them into /v-note/devops would only widen what the URL above can
+      # aliasing them into /sovereign-notes/devops would only widen what the URL above can
       # read.
       REGISTRY_USER:
         from_secret: zot_ci_user
@@ -234,31 +234,34 @@ steps:
       # are coupled to other in-repo facts — the blueprint's redirect URIs, the
       # smoke step's host, the Android flavour hosts — so moving a copy into the
       # store would open a new drift pair rather than close one, and COMPOSE_FILE
-      # and V_NOTE_IMAGE_REPOS describe the repo and must version with it.
+      # and SOVEREIGN_NOTES_IMAGE_REPOS describe the repo and must version with it.
       #
       # Being written here does NOT make them immutable from the store.
       # `render` layers the subtree's values *over* the inherited environment, so
-      # a leaf added to /v-note/devops/dev/compose under any name below wins over
+      # a leaf added to /sovereign-notes/devops/dev/compose under any name below wins over
       # the literal here — silently, since the step logs none of them. Write
-      # access to /v-note/devops is therefore equivalent to commit access for
-      # these values, including V_NOTE_IMAGE_REPOS, which decides which images
+      # access to /sovereign-notes/devops is therefore equivalent to commit access for
+      # these values, including SOVEREIGN_NOTES_IMAGE_REPOS, which decides which images
       # get pulled and run. That is a deliberate trade (the same subtree already
       # holds the database password and the app's access URL, so anyone who can
       # write there can redirect the deploy regardless), but it is a property to
       # know about rather than assume away: if it ever needs to stop being true,
       # move these after the `--` so `env` applies them on top of the render.
       # Read by `docker compose` itself, so the script needs no -p/-f flags.
-      COMPOSE_PROJECT_NAME: v-note-dev
-      COMPOSE_FILE: deploy/docker-compose.yml:deploy/docker-compose.android-apk.yml
-      V_NOTE_IMAGE_REPOS: registry.desync.link/v-note registry.desync.link/v-note-android
-      V_NOTE_HOST: v-notes-dev.desync.link
-      V_NOTE_CONTAINER_NAME: v-note-dev
-      DB_VOLUME: v-note-dev-db
+      COMPOSE_PROJECT_NAME: sovereign-notes-dev
+      # The third file is temporary (#658): it adds the one-shot `migrate` step
+      # that imports the pre-rename database into the new volume. Drop it (and
+      # the LEGACY_POSTGRES_PASSWORD leaf) once the old stack is removed.
+      COMPOSE_FILE: deploy/docker-compose.yml:deploy/docker-compose.android-apk.yml:deploy/docker-compose.legacy-db.yml
+      SOVEREIGN_NOTES_IMAGE_REPOS: registry.desync.link/sovereign-notes registry.desync.link/sovereign-notes-android
+      SOVEREIGN_NOTES_HOST: sovereign-notes-dev.desync.link
+      SOVEREIGN_NOTES_CONTAINER_NAME: sovereign-notes-dev
+      DB_VOLUME: sovereign-notes-dev-db
       # Enables the read-only SQL console (#299). Read by `docker compose`
-      # itself, like COMPOSE_FILE above, so deploy-v-note.sh needs no flag —
+      # itself, like COMPOSE_FILE above, so deploy-sovereign-notes.sh needs no flag —
       # and omitting it is how an environment opts out. Its credentials
       # (PGWEB_DB_PASSWORD, PGWEB_AUTH_USER, PGWEB_AUTH_PASS) are rendered from
-      # /v-note/devops/dev/compose like POSTGRES_PASSWORD, and deploy-v-note.sh
+      # /sovereign-notes/devops/dev/compose like POSTGRES_PASSWORD, and deploy-sovereign-notes.sh
       # requires them only when this profile is active.
       #
       # Anchored because smoke-sql-console-dev reads the same value: with the
@@ -267,9 +270,9 @@ steps:
       # can see) call "publicly readable" — failing every deployment. One edit
       # turns both off together.
       COMPOSE_PROFILES: &dev-compose-profiles sqltool
-    # POSTGRES_PASSWORD, SOVEREIGN_CONFIG_ACCESS_URL_FILE, V_NOTE_METRICS_ADDR and
+    # POSTGRES_PASSWORD, SOVEREIGN_CONFIG_ACCESS_URL_FILE, SOVEREIGN_NOTES_METRICS_ADDR and
     # APP_ENV are deliberately absent above: `render` reads them out of
-    # /v-note/devops/dev/compose and puts them in deploy-v-note.sh's environment
+    # /sovereign-notes/devops/dev/compose and puts them in deploy-sovereign-notes.sh's environment
     # (#391). Each is an *alias* of the very leaf the running server reads, so the
     # deploy and the app cannot disagree about the database password, the metrics
     # listener, or the environment label — which is exactly what a hand-kept
@@ -281,11 +284,11 @@ steps:
     # `org.opencontainers.image.revision` instead.
     #
     # `render` fails closed — an unreadable layer, or one contributing no values,
-    # means deploy-v-note.sh never runs at all.
+    # means deploy-sovereign-notes.sh never runs at all.
     #
     # Woodpecker masks `from_secret` values in step logs, and these four are no
     # longer from_secret, so nothing here may echo them: `docker compose config`
-    # keeps its --quiet, and deploy-v-note.sh must never gain `set -x`.
+    # keeps its --quiet, and deploy-sovereign-notes.sh must never gain `set -x`.
     #
     # The `sovereign-config` CLI is NOT installed here: it is baked into the step
     # image above. The in-pipeline installer pinned a version
@@ -300,7 +303,7 @@ steps:
     # why); telemetry is switched off by `client-telemetry/endpoint`, not by
     # dropping this layer.
     commands:
-      - sovereign-config render /v-note/devops/dev/compose /v-note/devops/dev/otlp-collector-oidc -- ./scripts/deploy-v-note.sh
+      - sovereign-config render /sovereign-notes/devops/dev/compose /sovereign-notes/devops/dev/otlp-collector-oidc -- ./scripts/deploy-sovereign-notes.sh
 
   # The gate #372 was missing. Everything upstream of this step passed while login
   # was down in both environments: the blueprint applied, the app was healthy, and
@@ -322,7 +325,7 @@ steps:
       - deploy-dev
     image: &smoke-image alpine:3.21@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
     environment:
-      V_NOTE_HOST: v-notes-dev.desync.link
+      SOVEREIGN_NOTES_HOST: sovereign-notes-dev.desync.link
     commands:
       - apk add --no-cache curl bash
       - ./scripts/smoke-oidc-login.sh
@@ -341,7 +344,7 @@ steps:
       - deploy-dev
     image: *smoke-image
     environment:
-      V_NOTE_HOST: v-notes-dev.desync.link
+      SOVEREIGN_NOTES_HOST: sovereign-notes-dev.desync.link
       # Same value as the deploy step's, by anchor — the check skips itself when
       # the console is not deployed.
       COMPOSE_PROFILES: *dev-compose-profiles
@@ -373,13 +376,13 @@ steps:
       - deploy-dev
     image: mcr.microsoft.com/playwright:v1.54.2-jammy@sha256:948dc1e8601eeb152b31ef57959a74c2170be6fe875c33518bf33aea424d8940
     environment:
-      V_NOTE_HOST: v-notes-dev.desync.link
-      # Identity, written here like V_NOTE_HOST; the blueprint's user entry must
+      SOVEREIGN_NOTES_HOST: sovereign-notes-dev.desync.link
+      # Identity, written here like SOVEREIGN_NOTES_HOST; the blueprint's user entry must
       # carry the same two values (scripts/test-authentik-blueprints.sh).
-      V_NOTE_SMOKE_USERNAME: v-note-smoke-dev
-      V_NOTE_SMOKE_EMAIL: v-note-smoke-dev@smoke.invalid
-      V_NOTE_SMOKE_PASSWORD:
-        from_secret: v_note_dev_smoke_password
+      SOVEREIGN_NOTES_SMOKE_USERNAME: sovereign-notes-smoke-dev
+      SOVEREIGN_NOTES_SMOKE_EMAIL: sovereign-notes-smoke-dev@smoke.invalid
+      SOVEREIGN_NOTES_SMOKE_PASSWORD:
+        from_secret: sovereign_notes_dev_smoke_password
     commands:
       - ./scripts/smoke-web-live.sh
 
@@ -419,7 +422,7 @@ steps:
     image: docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
     volumes: *docker-socket
     environment:
-      V_NOTE_HOST: v-notes-dev.desync.link
+      SOVEREIGN_NOTES_HOST: sovereign-notes-dev.desync.link
       ANDROID_API_LEVEL: "36"
     commands:
       - |
@@ -429,21 +432,21 @@ steps:
           --build-arg BUILD_BOX_IMAGE_NAME="$${BUILD_BOX_REF%@*}" \
           --build-arg BUILD_BOX_IMAGE_DIGEST="$${BUILD_BOX_REF#*@}" \
           --build-arg ANDROID_API_LEVEL="$$ANDROID_API_LEVEL" \
-          -t "v-note-android-emulator:api$$ANDROID_API_LEVEL" .
+          -t "sovereign-notes-android-emulator:api$$ANDROID_API_LEVEL" .
         echo "timing: docker build Dockerfile.android (emulator api$$ANDROID_API_LEVEL) took $$(( $$(date +%s) - $$START ))s"
       - |
         START=$$(date +%s)
         KVM=""
         if [ -c /dev/kvm ]; then KVM="--device=/dev/kvm"; fi
         docker run --rm -i --privileged $$KVM \
-          -e V_NOTE_HOST="$$V_NOTE_HOST" \
-          -e V_NOTE_RELEASE="$$(cat .release-tag)" \
-          "v-note-android-emulator:api$$ANDROID_API_LEVEL" \
+          -e SOVEREIGN_NOTES_HOST="$$SOVEREIGN_NOTES_HOST" \
+          -e SOVEREIGN_NOTES_RELEASE="$$(cat .release-tag)" \
+          "sovereign-notes-android-emulator:api$$ANDROID_API_LEVEL" \
           bash -c 'cat > /tmp/smoke-android-live.sh && exec bash /tmp/smoke-android-live.sh < /dev/null' \
           < scripts/smoke-android-live.sh
         echo "timing: Android live smoke docker run took $$(( $$(date +%s) - $$START ))s"
 
-  # Publishes deploy/grafana/v-note-overview.json to Grafana (Applications / v-note)
+  # Publishes deploy/grafana/sovereign-notes-overview.json to Grafana (Applications / sovereign-notes)
   # over the HTTP API — the dashboard counterpart of apply-authentik-blueprint.
   # Every deployment of dev, from whichever branch, right after deploy-dev: the
   # dashboard tracks whatever is deployed to dev, so a branch's panels go live
@@ -463,16 +466,16 @@ steps:
     image: alpine:3.21@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
     environment:
       GRAFANA_URL: https://grafana.desync.link
-      GRAFANA_FOLDER_UID: v-note
+      GRAFANA_FOLDER_UID: sovereign-notes
       GRAFANA_TOKEN:
         from_secret: grafana_api_token
     commands:
       - apk add --no-cache curl jq
-      - GRAFANA_MESSAGE_PREFIX="v-note $$CI_COMMIT_BRANCH" RELEASE_TAG="$$(cat .release-tag)" COMMIT_SHA="$$CI_COMMIT_SHA" ./scripts/publish-grafana-dashboard.sh deploy/grafana/v-note-overview.json
+      - GRAFANA_MESSAGE_PREFIX="sovereign-notes $$CI_COMMIT_BRANCH" RELEASE_TAG="$$(cat .release-tag)" COMMIT_SHA="$$CI_COMMIT_SHA" ./scripts/publish-grafana-dashboard.sh deploy/grafana/sovereign-notes-overview.json
       # NOT the alert rules (#439): the woodpecker-ci service account may not
       # write alerting — by design (mini-config OBSERVABILITY.md), and Grafana
       # also wants datasources:query on Prometheus, which it lacks. Until the
-      # platform grants that (mini-config #445), deploy/grafana/v-note-alerts.json
+      # platform grants that (mini-config #445), deploy/grafana/sovereign-notes-alerts.json
       # is published by an operator with scripts/publish-grafana-alerts.sh;
       # re-add it here once the grant lands.
 

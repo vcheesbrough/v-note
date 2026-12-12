@@ -115,7 +115,10 @@ pub(crate) fn to_json(document: &OpenApi) -> String {
 /// no client can negotiate its way to a different one — so the document must
 /// not change from one build to the next either.
 pub(crate) fn unversioned(outside_versions: OpenApi) -> OpenApi {
-    let mut info = Info::new("v-note API: outside the protocol versions", "unversioned");
+    let mut info = Info::new(
+        "sovereign-notes API: outside the protocol versions",
+        "unversioned",
+    );
     info.description = Some(format!(
         "What a client can call before it has negotiated a protocol version, and what never \
          belongs to one: the version handshake, the liveness probe, the browser's sign-in \
@@ -138,7 +141,7 @@ pub(crate) fn unversioned(outside_versions: OpenApi) -> OpenApi {
 pub(crate) fn for_version(version: &Version) -> OpenApi {
     let name = version.name;
     let root = version_root(name);
-    let mut info = Info::new(format!("v-note API {name}"), name.to_string());
+    let mut info = Info::new(format!("sovereign-notes API {name}"), name.to_string());
     let deprecation = version
         .deprecated_at
         .map(|date| {

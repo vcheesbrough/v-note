@@ -32,7 +32,7 @@ BEGIN
   -- create the role between the check and the CREATE. Catching the duplicate is
   -- the only race-free form.
   BEGIN
-    CREATE ROLE v_note_pgweb NOLOGIN;
+    CREATE ROLE sovereign_notes_pgweb NOLOGIN;
   EXCEPTION
     WHEN duplicate_object OR unique_violation THEN
       NULL;
@@ -43,20 +43,20 @@ DO $$
 DECLARE
   db text := quote_ident(current_database());
 BEGIN
-  -- Every environment names the database `v_note` today, but that name is
+  -- Every environment names the database `sovereign_notes` today, but that name is
   -- compose input rather than a constant, so it is read back rather than
   -- spelled out here.
-  EXECUTE format('GRANT CONNECT ON DATABASE %s TO v_note_pgweb', db);
+  EXECUTE format('GRANT CONNECT ON DATABASE %s TO sovereign_notes_pgweb', db);
 END $$;
 
-GRANT USAGE ON SCHEMA public TO v_note_pgweb;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO v_note_pgweb;
+GRANT USAGE ON SCHEMA public TO sovereign_notes_pgweb;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO sovereign_notes_pgweb;
 
 -- Covers tables that *future* migrations create, so this is a one-off rather
 -- than a chore every later migration has to remember. Per-database
 -- (pg_default_acl), so no cross-database race.
 --
--- `CURRENT_USER` rather than a literal `v_note`, for the same reason the
+-- `CURRENT_USER` rather than a literal `sovereign_notes`, for the same reason the
 -- database name above is read back: the owning role is compose input
 -- (`POSTGRES_USER`), not a constant. It also fails more gracefully — a wrong
 -- database name would silently grant nothing, whereas a wrong role name raises
@@ -65,7 +65,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO v_note_pgweb;
 -- Default privileges attach to the creating role, and every migration runs as
 -- exactly this one, so `CURRENT_USER` *is* the property the grant depends on.
 ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA public
-  GRANT SELECT ON TABLES TO v_note_pgweb;
+  GRANT SELECT ON TABLES TO sovereign_notes_pgweb;
 
 -- The per-role settings, applied `IN DATABASE` rather than cluster-wide.
 --
@@ -84,17 +84,17 @@ BEGIN
   -- role, and Postgres will not let a session unset it after its first query
   -- ("transaction read-write mode must be set before any query").
   EXECUTE format(
-    'ALTER ROLE v_note_pgweb IN DATABASE %s SET default_transaction_read_only = on', db);
+    'ALTER ROLE sovereign_notes_pgweb IN DATABASE %s SET default_transaction_read_only = on', db);
 
   -- A console invites the query that accidentally seq-scans every stroke batch.
   EXECUTE format(
-    'ALTER ROLE v_note_pgweb IN DATABASE %s SET statement_timeout = ''30s''', db);
+    'ALTER ROLE sovereign_notes_pgweb IN DATABASE %s SET statement_timeout = ''30s''', db);
   EXECUTE format(
-    'ALTER ROLE v_note_pgweb IN DATABASE %s SET idle_in_transaction_session_timeout = ''60s''', db);
+    'ALTER ROLE sovereign_notes_pgweb IN DATABASE %s SET idle_in_transaction_session_timeout = ''60s''', db);
 
   -- The audit trail. pgweb's own request log records method/path/status but not
   -- the query text, so this is the only record of what was actually run. Scoped
   -- to this role so the application's own (very chatty) sessions are untouched.
   EXECUTE format(
-    'ALTER ROLE v_note_pgweb IN DATABASE %s SET log_statement = ''all''', db);
+    'ALTER ROLE sovereign_notes_pgweb IN DATABASE %s SET log_statement = ''all''', db);
 END $$;

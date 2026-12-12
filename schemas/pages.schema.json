@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/pages.schema.json",
+  "$id": "https://sovereign-notes/schemas/pages.schema.json",
   "title": "ListPagesResponse",
   "type": "object",
   "additionalProperties": false,

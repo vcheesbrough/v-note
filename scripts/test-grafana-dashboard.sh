@@ -1,11 +1,11 @@
 #!/bin/sh
-# Offline checks for the v-note Grafana dashboard and the script that publishes it.
+# Offline checks for the Sovereign Notes Grafana dashboard and the script that publishes it.
 #
 # Every dev deployment publishes (verify-tag-deploy.yml `publish-grafana-dashboard`),
 # so a broken dashboard would otherwise land straight on the shared dashboard.
 # Everything here runs with no network and no token:
 #
-#   1. deploy/grafana/v-note-overview.json — parses, keeps its stable uid, commits
+#   1. deploy/grafana/sovereign-notes-overview.json — parses, keeps its stable uid, commits
 #      no numeric id, filters every query by `deployment_environment`, uses one Prometheus datasource
 #      by uid, charts only metrics the server actually registers, and never
 #      mentions an unbounded id (page/session/owner/client batch).
@@ -18,15 +18,15 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DASHBOARD="$ROOT/deploy/grafana/v-note-overview.json"
+DASHBOARD="$ROOT/deploy/grafana/sovereign-notes-overview.json"
 PUBLISH="$ROOT/scripts/publish-grafana-dashboard.sh"
 OBSERVABILITY_RS="$ROOT/crates/server/src/observability.rs"
 # #439: the client telemetry ingest's metrics, as the pinned image exports them
 # (proved by e2e/tests/client-telemetry.spec.ts), and the alert rules on them.
 INGEST_METRICS="$ROOT/deploy/grafana/otlp-collector-oidc-metrics.txt"
-ALERTS="$ROOT/deploy/grafana/v-note-alerts.json"
+ALERTS="$ROOT/deploy/grafana/sovereign-notes-alerts.json"
 PUBLISH_ALERTS="$ROOT/scripts/publish-grafana-alerts.sh"
-INGEST_SERVICE=v-note-otlp-collector-oidc
+INGEST_SERVICE=sovereign-notes-otlp-collector-oidc
 PROMETHEUS_UID=PBFA97CFB590B2093
 FAKE_TOKEN="fake-token-for-tests-3c9e1d"
 
@@ -67,7 +67,7 @@ if ! jq empty "$DASHBOARD" >/dev/null 2>&1; then
 fi
 pass "parses"
 
-dash_check "stable uid v-note-overview" '.uid == "v-note-overview"' '.uid'
+dash_check "stable uid sovereign-notes-overview" '.uid == "sovereign-notes-overview"' '.uid'
 # Grafana's numeric id is per-instance; the publish sends id: null and the uid
 # decides which dashboard is updated.
 dash_check "no committed numeric id" '(.id // null) == null' '.id'
@@ -110,11 +110,11 @@ dash_check "no datasource template variable" \
 # selector covers both. Anchored so it is not satisfied by a longer label that
 # merely ends in the same letters, and so a leftover bare `env=` fails.
 dash_check "every Prometheus metric selector filters deployment_environment=\"\$env\"" \
-  'prom_exprs | length > 0 and all([scan("(?:v_note|otelcol)_[a-z_]+(?:\\{[^}]*\\})?")] | length > 0 and all(test("[{,[:space:]]deployment_environment=\"\\$env\"")))' \
-  'prom_exprs | map(select([scan("(?:v_note|otelcol)_[a-z_]+(?:\\{[^}]*\\})?")] | length == 0 or any(test("[{,[:space:]]deployment_environment=\"\\$env\"") | not)))'
+  'prom_exprs | length > 0 and all([scan("(?:sovereign_notes|otelcol)_[a-z_]+(?:\\{[^}]*\\})?")] | length > 0 and all(test("[{,[:space:]]deployment_environment=\"\\$env\"")))' \
+  'prom_exprs | map(select([scan("(?:sovereign_notes|otelcol)_[a-z_]+(?:\\{[^}]*\\})?")] | length == 0 or any(test("[{,[:space:]]deployment_environment=\"\\$env\"") | not)))'
 # The ingest's `otelcol_*` names are every collector's names: without the
 # service filter a panel would sum another product's ingest (or the shared
-# Alloy's own collector metrics) into v-note's.
+# Alloy's own collector metrics) into Sovereign Notes'.
 dash_check "every otelcol_* selector is scoped to service_name=\"$INGEST_SERVICE\"" \
   'prom_exprs | all([scan("otelcol_[a-z_]+(?:\\{[^}]*\\})?")] | all(test("[{,[:space:]]service_name=\"'"$INGEST_SERVICE"'\"")))' \
   'prom_exprs | map(select([scan("otelcol_[a-z_]+(?:\\{[^}]*\\})?")] | any(test("service_name=\"'"$INGEST_SERVICE"'\"") | not)))'
@@ -137,14 +137,14 @@ dash_check "no reference to page_id, session_id, owner_id or client_batch_id" \
 
 echo "==> dashboard charts the card's panel set"
 for metric in \
-  v_note_realtime_message_bytes_bucket v_note_realtime_message_bytes_count \
-  v_note_realtime_replay_bytes_bucket v_note_realtime_replay_frames_bucket \
-  v_note_realtime_replay_duration_seconds_bucket v_note_realtime_message_handling_seconds_bucket \
-  v_note_realtime_active_connections v_note_realtime_channels v_note_realtime_events_total \
-  v_note_http_requests_total v_note_http_request_duration_seconds_bucket \
-  v_note_thumbnail_artifact_bytes_bucket v_note_thumbnail_generation_duration_seconds_bucket \
-  v_note_thumbnail_generation_duration_seconds_count v_note_thumbnail_queue_depth \
-  v_note_thumbnail_recoveries_total \
+  sovereign_notes_realtime_message_bytes_bucket sovereign_notes_realtime_message_bytes_count \
+  sovereign_notes_realtime_replay_bytes_bucket sovereign_notes_realtime_replay_frames_bucket \
+  sovereign_notes_realtime_replay_duration_seconds_bucket sovereign_notes_realtime_message_handling_seconds_bucket \
+  sovereign_notes_realtime_active_connections sovereign_notes_realtime_channels sovereign_notes_realtime_events_total \
+  sovereign_notes_http_requests_total sovereign_notes_http_request_duration_seconds_bucket \
+  sovereign_notes_thumbnail_artifact_bytes_bucket sovereign_notes_thumbnail_generation_duration_seconds_bucket \
+  sovereign_notes_thumbnail_generation_duration_seconds_count sovereign_notes_thumbnail_queue_depth \
+  sovereign_notes_thumbnail_recoveries_total \
   otelcol_receiver_accepted_spans otelcol_receiver_accepted_log_records \
   otelcol_oidcclientauth_rejections otelcol_processor_filter_spans_filtered; do
   dash_check "charts $metric" "prom_exprs | any(test(\"$metric\\\\b\"))"
@@ -155,7 +155,7 @@ dash_check "commit-batch handling latency has its own panel" \
   'panels | any((.targets // []) | length > 0 and all(.expr | test("message_handling_seconds_bucket") and test("commit-batch")))'
 
 echo "==> every charted metric is one the server registers"
-jq -r "$JQ_DEFS"' prom_exprs[] | scan("v_note_[a-z_]+")' "$DASHBOARD" \
+jq -r "$JQ_DEFS"' prom_exprs[] | scan("sovereign_notes_[a-z_]+")' "$DASHBOARD" \
   | sed -E 's/_(bucket|count|sum)$//' | sort -u > "$WORK/metrics"
 while read -r metric; do
   if grep -qF "\"$metric\"" "$OBSERVABILITY_RS"; then
@@ -200,12 +200,12 @@ else
   alert_check "every Prometheus query is pinned to deployment_environment=\"dev\" and the ingest's service" \
     'all(.rules[].grafana_alert.data[] | select(.datasourceUid != "__expr__") | .model.expr; test("deployment_environment=\"dev\"") and test("service_name=\"'"$INGEST_SERVICE"'\""))'
   alert_check "the ingest-volume alert exists (client-ingest.md, Operating it)" \
-    'any(.rules[]; .grafana_alert.uid == "v-note-client-ingest-volume" and (.grafana_alert.data[0].model.expr | test("otelcol_receiver_accepted_spans") and test("otelcol_receiver_accepted_log_records")))'
+    'any(.rules[]; .grafana_alert.uid == "sovereign-notes-client-ingest-volume" and (.grafana_alert.data[0].model.expr | test("otelcol_receiver_accepted_spans") and test("otelcol_receiver_accepted_log_records")))'
 fi
 
 echo "==> alert publish script"
 rc=0
-( unset GRAFANA_URL GRAFANA_TOKEN; GRAFANA_FOLDER_UID=v-note "$PUBLISH_ALERTS" --dry-run "$ALERTS" ) > "$WORK/alerts-dry" 2>&1 || rc=$?
+( unset GRAFANA_URL GRAFANA_TOKEN; GRAFANA_FOLDER_UID=sovereign-notes "$PUBLISH_ALERTS" --dry-run "$ALERTS" ) > "$WORK/alerts-dry" 2>&1 || rc=$?
 if [ "$rc" -eq 0 ] && jq -e --slurpfile file "$ALERTS" '. == $file[0]' "$WORK/alerts-dry" >/dev/null 2>&1; then
   pass "alert dry run needs no URL or token, and its body is the file"
 else
@@ -213,7 +213,7 @@ else
 fi
 echo '{"name":"g","rules":[{"grafana_alert":{"title":"no uid"}}]}' > "$WORK/no-uid-rules.json"
 rc=0
-GRAFANA_FOLDER_UID=v-note "$PUBLISH_ALERTS" --dry-run "$WORK/no-uid-rules.json" > "$WORK/alerts-out" 2>&1 || rc=$?
+GRAFANA_FOLDER_UID=sovereign-notes "$PUBLISH_ALERTS" --dry-run "$WORK/no-uid-rules.json" > "$WORK/alerts-out" 2>&1 || rc=$?
 if [ "$rc" -ne 0 ] && grep -qF "uid on every rule" "$WORK/alerts-out"; then
   pass "a rule without a uid is refused"
 else
@@ -264,9 +264,9 @@ run_publish() {
     export PATH="$WORK/bin:$PATH"
     export CURL_CALLS="$CALLS" CURL_STDIN="$WORK/curl-stdin" CURL_PAYLOAD="$WORK/curl-payload"
     export STUB_CURL_EXIT=0 STUB_CURL_STATUS=200
-    export STUB_CURL_BODY='{"id":7,"uid":"v-note-overview","url":"/d/v-note-overview/v-note-overview","status":"success","version":3}'
+    export STUB_CURL_BODY='{"id":7,"uid":"sovereign-notes-overview","url":"/d/sovereign-notes-overview/sovereign-notes-overview","status":"success","version":3}'
     export GRAFANA_URL=https://grafana.example.test/ GRAFANA_TOKEN="$FAKE_TOKEN"
-    export GRAFANA_FOLDER_UID=v-note RELEASE_TAG=9.9.9 COMMIT_SHA=0123abcd
+    export GRAFANA_FOLDER_UID=sovereign-notes RELEASE_TAG=9.9.9 COMMIT_SHA=0123abcd
     unset GRAFANA_MESSAGE_PREFIX
     eval "$mutation"
     "$PUBLISH" "$@"
@@ -290,14 +290,14 @@ else
   assert_no_curl "dry run" && pass "dry run needs no URL or token and makes no request"
   if jq -e --slurpfile file "$DASHBOARD" '
       (keys == ["dashboard", "folderUid", "message", "overwrite"])
-      and .folderUid == "v-note"
+      and .folderUid == "sovereign-notes"
       and .overwrite == true
       and (.dashboard | has("id")) and .dashboard.id == null
-      and .dashboard.uid == "v-note-overview"
-      and .message == "v-note 9.9.9 0123abcd"
+      and .dashboard.uid == "sovereign-notes-overview"
+      and .message == "sovereign-notes 9.9.9 0123abcd"
       and (.dashboard | del(.id)) == ($file[0] | del(.id))
     ' "$WORK/payload.json" >/dev/null 2>&1; then
-    pass "dry-run payload envelope: folderUid v-note, overwrite true, dashboard.id null, message names release and sha"
+    pass "dry-run payload envelope: folderUid sovereign-notes, overwrite true, dashboard.id null, message names release and sha"
   else
     fail "dry-run payload envelope: $(jq -c '{folderUid, overwrite, message, id: .dashboard.id, uid: .dashboard.uid, keys: keys}' "$WORK/payload.json" 2>&1)"
   fi
@@ -376,7 +376,7 @@ else
   else
     fail "the Authorization header did not reach curl on stdin"
   fi
-  if grep -qF "version 3" "$OUT" && grep -qF "v-note 9.9.9 0123abcd" "$OUT"; then
+  if grep -qF "version 3" "$OUT" && grep -qF "sovereign-notes 9.9.9 0123abcd" "$OUT"; then
     pass "success output names the new version and the version message"
   else
     fail "success output: $(cat "$OUT")"
@@ -410,10 +410,10 @@ rc=0
   export PATH="$WORK/bin:$PATH"
   export CURL_CALLS="$CALLS" CURL_STDIN="$WORK/curl-stdin" CURL_PAYLOAD="$WORK/curl-payload"
   export STUB_CURL_EXIT=0 STUB_CURL_STATUS=202 STUB_CURL_BODY='{"message":"rule group updated successfully"}'
-  export GRAFANA_URL=https://grafana.example.test/ GRAFANA_TOKEN="$FAKE_TOKEN" GRAFANA_FOLDER_UID=v-note
+  export GRAFANA_URL=https://grafana.example.test/ GRAFANA_TOKEN="$FAKE_TOKEN" GRAFANA_FOLDER_UID=sovereign-notes
   "$PUBLISH_ALERTS" "$ALERTS"
 ) > "$OUT" 2>&1 || rc=$?
-if [ "$rc" -eq 0 ] && grep -qF "https://grafana.example.test/api/ruler/grafana/api/v1/rules/v-note" "$CALLS" \
+if [ "$rc" -eq 0 ] && grep -qF "https://grafana.example.test/api/ruler/grafana/api/v1/rules/sovereign-notes" "$CALLS" \
   && jq -e --slurpfile file "$ALERTS" '. == $file[0]' "$WORK/curl-payload" >/dev/null 2>&1 \
   && ! grep -qF "$FAKE_TOKEN" "$CALLS" "$OUT" \
   && grep -qxF "Authorization: Bearer $FAKE_TOKEN" "$WORK/curl-stdin"; then
@@ -426,7 +426,7 @@ rc=0
   export PATH="$WORK/bin:$PATH"
   export CURL_CALLS="$CALLS" CURL_STDIN="$WORK/curl-stdin" CURL_PAYLOAD="$WORK/curl-payload"
   export STUB_CURL_EXIT=0 STUB_CURL_STATUS=403 STUB_CURL_BODY='{"message":"stub forbidden"}'
-  export GRAFANA_URL=https://grafana.example.test GRAFANA_TOKEN="$FAKE_TOKEN" GRAFANA_FOLDER_UID=v-note
+  export GRAFANA_URL=https://grafana.example.test GRAFANA_TOKEN="$FAKE_TOKEN" GRAFANA_FOLDER_UID=sovereign-notes
   "$PUBLISH_ALERTS" "$ALERTS"
 ) > "$OUT" 2>&1 || rc=$?
 if [ "$rc" -ne 0 ] && grep -qF "HTTP 403" "$OUT" && grep -qF "stub forbidden" "$OUT" && ! grep -qF "$FAKE_TOKEN" "$OUT"; then

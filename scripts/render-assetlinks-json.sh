@@ -12,7 +12,7 @@ SHA="${2:?sha256 fingerprint required (colon-separated, from keytool or signingR
 
 case "$ENV" in
   dev)
-    PACKAGE="link.desync.vnote.dev"
+    PACKAGE="link.desync.sovereignnotes.dev"
     ;;
   *)
     echo "ERROR: env must be dev (got: $ENV) — dev is the only environment; see #388" >&2

@@ -21,35 +21,35 @@ WORKDIR /app
 # Keep ENV before `COPY . .`: cargo does NOT track option_env! for rebuilds, so a
 # changed tag must bust this layer (and the trunk build below) to avoid baking a
 # stale version. Do not move the cache boundary below the build.
-ARG V_NOTE_RELEASE=
-ENV V_NOTE_RELEASE=${V_NOTE_RELEASE}
+ARG SOVEREIGN_NOTES_RELEASE=
+ENV SOVEREIGN_NOTES_RELEASE=${SOVEREIGN_NOTES_RELEASE}
 # sovereign-config-provider is a git+tag dep on a PRIVATE repo, so the cargo layers
 # need a credential. Use the git CLI so it honours the GIT_CONFIG_* rewrite exported
 # from the build secret (env-only — the token is never written to a layer).
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
 COPY . .
-# The crate cache is the whole CARGO_HOME (`v-note-cargo-home`), shared with the CI
+# The crate cache is the whole CARGO_HOME (`sovereign-notes-cargo-home`), shared with the CI
 # lint and test builds in Dockerfile.rust-ci, which run at the same time. It must be
 # the CARGO_HOME root, not just registry/ and git/: cargo's download lock lives at
 # the root, so sharing only the subdirs let concurrent builds collide on the same
 # git checkout. Exported per RUN rather than set with ENV so the trunk binary
 # installed above stays in the image's /usr/local/cargo/bin.
-RUN --mount=type=cache,id=v-note-cargo-home,target=/cargo-home \
-    --mount=type=cache,id=v-note-cargo-target,target=/app/target \
-    --mount=type=cache,id=v-note-trunk-cache,target=/root/.cache/trunk \
+RUN --mount=type=cache,id=sovereign-notes-cargo-home,target=/cargo-home \
+    --mount=type=cache,id=sovereign-notes-cargo-target,target=/app/target \
+    --mount=type=cache,id=sovereign-notes-trunk-cache,target=/root/.cache/trunk \
     --mount=type=secret,id=github_token \
     set -eu; \
     export CARGO_HOME=/cargo-home; \
     . /app/scripts/docker-git-credential.sh; \
     cd frontend && trunk build --release
-RUN --mount=type=cache,id=v-note-cargo-home,target=/cargo-home \
-    --mount=type=cache,id=v-note-cargo-target,target=/app/target \
+RUN --mount=type=cache,id=sovereign-notes-cargo-home,target=/cargo-home \
+    --mount=type=cache,id=sovereign-notes-cargo-target,target=/app/target \
     --mount=type=secret,id=github_token \
     set -eu; \
     export CARGO_HOME=/cargo-home; \
     . /app/scripts/docker-git-credential.sh; \
     cargo build --release -p server \
-    && cp /app/target/release/v-note-server /tmp/v-note-server
+    && cp /app/target/release/sovereign-notes-server /tmp/sovereign-notes-server
 
 FROM ${BASE_IMAGE_NAME}@${BASE_IMAGE_DIGEST}
 
@@ -60,35 +60,35 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl openssl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=builder /tmp/v-note-server ./v-note-server
+COPY --from=builder /tmp/sovereign-notes-server ./sovereign-notes-server
 COPY --from=builder /app/frontend/dist ./dist
 RUN openssl req -x509 -newkey rsa:4096 \
         -keyout /app/key.pem \
         -out /app/cert.pem \
         -days 3650 \
         -nodes \
-        -subj "/CN=v-note"
+        -subj "/CN=sovereign-notes"
 # Image-internal serving config, supplied through the config system's env-override
 # layer (the `server` group is never sourced from sovereign-config). Kebab-case leaf
 # segments match every other group; `__` separates path segments.
-ENV VNOTE__SERVER__TLS-CERT=/app/cert.pem
-ENV VNOTE__SERVER__TLS-KEY=/app/key.pem
-ENV VNOTE__SERVER__STATIC-DIR=/app/dist
+ENV SOVEREIGN_NOTES__SERVER__TLS-CERT=/app/cert.pem
+ENV SOVEREIGN_NOTES__SERVER__TLS-KEY=/app/key.pem
+ENV SOVEREIGN_NOTES__SERVER__STATIC-DIR=/app/dist
 EXPOSE 443
 # The single definition of "this container is up", owned by the image so every
-# consumer inherits it: the deploy gate (scripts/deploy-v-note.sh polls this
+# consumer inherits it: the deploy gate (scripts/deploy-sovereign-notes.sh polls this
 # status rather than running its own probe), the e2e stack's `service_healthy`
 # conditions, and a bare `docker run`.
 #
-# -k, not --cacert: the cert above is self-signed (CN=v-note) and this request
+# -k, not --cacert: the cert above is self-signed (CN=sovereign-notes) and this request
 # never leaves loopback. Pinning /app/cert.pem would verify for real but break
-# the moment VNOTE__SERVER__TLS-CERT points somewhere else.
+# the moment SOVEREIGN_NOTES__SERVER__TLS-CERT points somewhere else.
 # -sS, not -s: curl's error text is what lands in .State.Health.Log, which is the
 # first thing anyone reads when a deploy fails the gate.
 # `|| exit 1` normalises curl's exit codes — docker reserves 2, curl uses it.
 #
 # interval=30s deliberately, not 10s: every probe is a real request, so it emits
-# a request log line and increments v_note_http_requests_total{route="/health"}
+# a request log line and increments sovereign_notes_http_requests_total{route="/health"}
 # (crates/server/src/observability.rs). At 10s that is ~8.6k lines/day/container
 # of pure noise. start-interval keeps startup detection at ~1s despite the slow
 # steady-state interval; a pre-25 daemon ignores it and falls back to interval,
@@ -102,11 +102,11 @@ EXPOSE 443
 # caught by its run state, not by this probe.
 HEALTHCHECK --interval=30s --start-interval=1s --timeout=3s --start-period=60s --retries=3 \
     CMD curl -fsS -k --max-time 3 https://127.0.0.1:443/health || exit 1
-# Named `v-note-server`, not `server`, so the process is identifiable in `ps`,
+# Named `sovereign-notes-server`, not `server`, so the process is identifiable in `ps`,
 # `docker top` and the host's process list (#379). The name comes from the
 # `[[bin]]` in crates/server/Cargo.toml; scripts/test-container-health.sh
 # asserts this command and that the binary is where it points.
-CMD ["./v-note-server"]
+CMD ["./sovereign-notes-server"]
 
 # OCI image metadata, owned here so every build path (CI, `just run-compose`, a
 # bare `docker build`) produces the same label set. Only the three per-build
@@ -117,14 +117,14 @@ ARG BASE_IMAGE_DIGEST
 ARG OCI_IMAGE_VERSION=
 ARG OCI_IMAGE_REVISION=
 ARG OCI_IMAGE_CREATED=
-LABEL org.opencontainers.image.title="v-note" \
-      org.opencontainers.image.description="v-note server (Axum API + Leptos SPA static)" \
+LABEL org.opencontainers.image.title="sovereign-notes" \
+      org.opencontainers.image.description="sovereign-notes server (Axum API + Leptos SPA static)" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
-      org.opencontainers.image.url="https://github.com/vcheesbrough/v-note" \
-      org.opencontainers.image.source="https://github.com/vcheesbrough/v-note" \
+      org.opencontainers.image.url="https://github.com/vcheesbrough/sovereign-notes" \
+      org.opencontainers.image.source="https://github.com/vcheesbrough/sovereign-notes" \
       org.opencontainers.image.authors="Vincent Cheesbrough" \
       org.opencontainers.image.vendor="Vincent Cheesbrough" \
-      org.opencontainers.image.documentation="https://github.com/vcheesbrough/v-note/blob/master/docs/DEPLOY.md" \
+      org.opencontainers.image.documentation="https://github.com/vcheesbrough/sovereign-notes/blob/master/docs/DEPLOY.md" \
       org.opencontainers.image.base.name="${BASE_IMAGE_NAME}" \
       org.opencontainers.image.base.digest="${BASE_IMAGE_DIGEST}" \
       org.opencontainers.image.version="${OCI_IMAGE_VERSION}" \

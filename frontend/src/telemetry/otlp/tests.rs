@@ -231,7 +231,7 @@ fn the_resource_names_the_service_and_build_but_no_identity() {
         };
         assert_eq!(
             attribute("service.name"),
-            Some(json!("v-note-spa")),
+            Some(json!("sovereign-notes-spa")),
             "{body}"
         );
         assert_eq!(attribute("service.version"), Some(json!("1.2.3")), "{body}");

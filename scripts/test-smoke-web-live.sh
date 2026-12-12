@@ -48,7 +48,7 @@ cat > "$WORK/bin/npx" <<'STUB'
   echo "cwd=$(basename "$PWD")"
   echo "BASE_URL=$BASE_URL"
   echo "CI=$CI"
-  echo "password-set=$([ -n "${V_NOTE_SMOKE_PASSWORD:-}" ] && echo yes || echo no)"
+  echo "password-set=$([ -n "${SOVEREIGN_NOTES_SMOKE_PASSWORD:-}" ] && echo yes || echo no)"
 } >> "$STUB_LOG"
 exit "${STUB_NPX_EXIT:-0}"
 STUB
@@ -94,9 +94,9 @@ run() {
   : > "$WORK/log"
   set +e
   env PATH="$WORK/bin:$PATH" STUB_LOG="$WORK/log" \
-    V_NOTE_HOST="127.0.0.1:$PORT" SMOKE_SCHEME=http SMOKE_ATTEMPTS=2 SMOKE_DELAY=0 \
-    V_NOTE_SMOKE_USERNAME=v-note-smoke-dev V_NOTE_SMOKE_EMAIL=smoke@smoke.invalid \
-    V_NOTE_SMOKE_PASSWORD="$PASSWORD" \
+    SOVEREIGN_NOTES_HOST="127.0.0.1:$PORT" SMOKE_SCHEME=http SMOKE_ATTEMPTS=2 SMOKE_DELAY=0 \
+    SOVEREIGN_NOTES_SMOKE_USERNAME=sovereign-notes-smoke-dev SOVEREIGN_NOTES_SMOKE_EMAIL=smoke@smoke.invalid \
+    SOVEREIGN_NOTES_SMOKE_PASSWORD="$PASSWORD" \
     "$@" ./scripts/smoke-web-live.sh > "$WORK/out" 2>&1
   status=$?
   set -e
@@ -110,7 +110,7 @@ run() {
 ran_spec() { grep -q '^npx ' "$WORK/log"; }
 
 echo "==> missing inputs fail before anything runs"
-for var in V_NOTE_HOST V_NOTE_SMOKE_USERNAME V_NOTE_SMOKE_EMAIL V_NOTE_SMOKE_PASSWORD; do
+for var in SOVEREIGN_NOTES_HOST SOVEREIGN_NOTES_SMOKE_USERNAME SOVEREIGN_NOTES_SMOKE_EMAIL SOVEREIGN_NOTES_SMOKE_PASSWORD; do
   run "missing-$var" "$var="
   [ "$status" != 0 ] && ! ran_spec
   check $? "missing-$var: fails without running the spec"
@@ -119,7 +119,7 @@ for var in V_NOTE_HOST V_NOTE_SMOKE_USERNAME V_NOTE_SMOKE_EMAIL V_NOTE_SMOKE_PAS
 done
 
 echo "==> an app that never becomes healthy fails before the spec"
-run app-down V_NOTE_HOST="127.0.0.1:1"
+run app-down SOVEREIGN_NOTES_HOST="127.0.0.1:1"
 [ "$status" != 0 ] && ! ran_spec
 check $? "app-down: fails without running the spec"
 

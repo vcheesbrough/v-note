@@ -31,8 +31,8 @@ PORT="${TEST_PORT:-18457}"
 WORK=$(mktemp -d)
 STUB_PID=""
 RELEASE=0.100.7
-PACKAGE=link.desync.vnote.dev
-ACTIVITY=link.desync.vnote.MainActivity
+PACKAGE=link.desync.sovereignnotes.dev
+ACTIVITY=link.desync.sovereignnotes.MainActivity
 failures=0
 
 cleanup() {
@@ -52,7 +52,7 @@ echo "emulator: stub emulator output"
 STUB
 cat > "$WORK/bin/avdmanager" <<'STUB'
 #!/usr/bin/env bash
-[ -n "${STUB_NO_AVD:-}" ] || echo "    Name: vnote-ci-api-36"
+[ -n "${STUB_NO_AVD:-}" ] || echo "    Name: sovereign-notes-ci-api-36"
 STUB
 cat > "$WORK/bin/pkill" <<'STUB'
 #!/usr/bin/env bash
@@ -65,7 +65,7 @@ STUB
 cat > "$WORK/bin/adb" <<'STUB'
 #!/usr/bin/env bash
 node() { # node <text> <content-desc> <bounds>
-  printf '<node index="0" text="%s" resource-id="" class="android.view.View" package="link.desync.vnote.dev" content-desc="%s" clickable="true" bounds="%s" />' "$1" "$2" "$3"
+  printf '<node index="0" text="%s" resource-id="" class="android.view.View" package="link.desync.sovereignnotes.dev" content-desc="%s" clickable="true" bounds="%s" />' "$1" "$2" "$3"
 }
 screen() {
   printf '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hierarchy rotation="0">'
@@ -79,7 +79,7 @@ screen() {
     fi
   else
     node "" "Open main menu" "[0,84][147,231]"
-    node "v-note" "" "[147,84][900,231]"
+    node "Sovereign Notes" "" "[147,84][900,231]"
     node "${STUB_SCREEN_TITLE-Sign in to continue}" "" "[42,300][1038,400]"
   fi
   printf '</hierarchy>'
@@ -110,7 +110,7 @@ case "$*" in
       # A deep trace after the matching line: more than one pipe buffer, so a
       # reader that stops at the first match leaves this writer with SIGPIPE.
       for i in $(seq 1 "${STUB_CRASH_FRAMES:-0}"); do
-        echo "E AndroidRuntime:     at link.desync.vnote.Frame.call$i(Frame.kt:$i)"
+        echo "E AndroidRuntime:     at link.desync.sovereignnotes.Frame.call$i(Frame.kt:$i)"
       done
     fi
     ;;
@@ -119,7 +119,7 @@ case "$*" in
   "shell uiautomator dump "*) ;;
   "exec-out cat "*) screen ;;
   "shell dumpsys activity activities")
-    printf '  topResumedActivity=ActivityRecord{1a2b3c u0 %s t12}\r\n' "${STUB_RESUMED-link.desync.vnote.dev/link.desync.vnote.MainActivity}"
+    printf '  topResumedActivity=ActivityRecord{1a2b3c u0 %s t12}\r\n' "${STUB_RESUMED-link.desync.sovereignnotes.dev/link.desync.sovereignnotes.MainActivity}"
     # As above: plenty after the match, and on lines the script's own
     # 'ResumedActivity' filter lets through — that filter is the writer.
     for i in $(seq 1 20000); do printf '    ResumedActivity: ActivityRecord{other #%s}\r\n' "$i"; done
@@ -200,7 +200,7 @@ run() {
   env PATH="$WORK/bin:$PATH" ANDROID_HOME="$WORK/no-sdk" \
     STUB_LOG="$WORK/log" STUB_STATE="$WORK/state" \
     STUB_BASE_URL="http://127.0.0.1:$PORT" STUB_VERSION_NAME="$RELEASE" \
-    V_NOTE_HOST="127.0.0.1:$PORT" V_NOTE_RELEASE="$RELEASE" \
+    SOVEREIGN_NOTES_HOST="127.0.0.1:$PORT" SOVEREIGN_NOTES_RELEASE="$RELEASE" \
     SMOKE_SCHEME=http SMOKE_ATTEMPTS=2 SMOKE_DELAY=0 \
     SMOKE_SCREEN_TIMEOUT_SEC=1 SMOKE_POLL_DELAY=1 \
     "$@" ./scripts/smoke-android-live.sh > "$WORK/out" 2>&1
@@ -213,7 +213,7 @@ run() {
 
 serve_release() {
   if [ -n "$1" ]; then
-    printf 'attachment; filename="v-note-%s-dev-debug.apk"\n' "$1" > "$WORK/disposition"
+    printf 'attachment; filename="sovereign-notes-%s-dev-debug.apk"\n' "$1" > "$WORK/disposition"
   else
     : > "$WORK/disposition"
   fi
@@ -234,7 +234,7 @@ fails() {
 serve_release "$RELEASE"
 
 echo "==> missing inputs fail before anything runs"
-for var in V_NOTE_HOST V_NOTE_RELEASE; do
+for var in SOVEREIGN_NOTES_HOST SOVEREIGN_NOTES_RELEASE; do
   run "missing-$var" "$var="
   fails "missing-$var" "$var must be set"
   ! booted && [ ! -s "$WORK/requests" ]
@@ -242,7 +242,7 @@ for var in V_NOTE_HOST V_NOTE_RELEASE; do
 done
 
 echo "==> a host that never becomes healthy fails before the emulator boots"
-run app-down V_NOTE_HOST="127.0.0.1:1"
+run app-down SOVEREIGN_NOTES_HOST="127.0.0.1:1"
 fails app-down "/health never answered 2xx"
 ! booted
 check $? "app-down: the emulator never boots"
@@ -251,7 +251,7 @@ echo "==> an APK that is not this release fails before the emulator boots"
 serve_release 0.99.4
 run stale-apk
 fails stale-apk "is not release $RELEASE"
-says 'v-note-0.99.4-dev-debug.apk'
+says 'sovereign-notes-0.99.4-dev-debug.apk'
 check $? "stale-apk: names the release the host served"
 ! booted && ! installed
 check $? "stale-apk: the emulator never boots and nothing is installed"
@@ -263,7 +263,7 @@ fails no-disposition "Content-Disposition is '<absent>'"
 check $? "no-disposition: the emulator never boots"
 
 # The filename must be the whole value, not a prefix of it.
-printf 'attachment; filename="v-note-%s-dev-debug.apk.old"\n' "$RELEASE" > "$WORK/disposition"
+printf 'attachment; filename="sovereign-notes-%s-dev-debug.apk.old"\n' "$RELEASE" > "$WORK/disposition"
 run near-miss-disposition
 fails near-miss-disposition "is not release $RELEASE"
 serve_release "$RELEASE"
@@ -277,7 +277,7 @@ check $? "slow-apk-router: asked /dl/apk again after the answer without the head
 
 echo "==> an image without the AVD fails before the emulator boots"
 run no-avd STUB_NO_AVD=1
-fails no-avd "AVD vnote-ci-api-36 is not in this image"
+fails no-avd "AVD sovereign-notes-ci-api-36 is not in this image"
 ! booted
 check $? "no-avd: the emulator never boots"
 
@@ -299,7 +299,7 @@ run healthy
 check "$status" "healthy: passes"
 grep -qx "/dl/apk?release=$RELEASE" "$WORK/requests"
 check $? "healthy: downloads /dl/apk for this release from the host"
-grep -q '^emulator -avd vnote-ci-api-36 -no-window ' "$WORK/log"
+grep -q '^emulator -avd sovereign-notes-ci-api-36 -no-window ' "$WORK/log"
 check $? "healthy: boots the pre-baked AVD headless"
 grep -Eq '^adb install -r -t .*/app\.apk$' "$WORK/log"
 check $? "healthy: installs the downloaded APK"

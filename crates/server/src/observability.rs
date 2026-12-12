@@ -135,7 +135,7 @@ impl HttpMetrics {
                 registry,
                 IntCounterVec::new(
                     Opts::new(
-                        "v_note_http_requests_total",
+                        "sovereign_notes_http_requests_total",
                         "HTTP requests by route and status",
                     ),
                     &["method", "route", "status"],
@@ -146,7 +146,7 @@ impl HttpMetrics {
                 registry,
                 HistogramVec::new(
                     HistogramOpts::new(
-                        "v_note_http_request_duration_seconds",
+                        "sovereign_notes_http_request_duration_seconds",
                         "HTTP request latency by route and status",
                     ),
                     &["method", "route", "status"],
@@ -164,7 +164,7 @@ impl ThumbnailMetrics {
                 registry,
                 HistogramVec::new(
                     HistogramOpts::new(
-                        "v_note_thumbnail_generation_duration_seconds",
+                        "sovereign_notes_thumbnail_generation_duration_seconds",
                         "Thumbnail generation duration by result",
                     ),
                     &["result"],
@@ -174,7 +174,7 @@ impl ThumbnailMetrics {
             queue_depth: register(
                 registry,
                 IntGauge::new(
-                    "v_note_thumbnail_queue_depth",
+                    "sovereign_notes_thumbnail_queue_depth",
                     "Thumbnail generations awaiting completion",
                 )
                 .expect("thumbnail queue gauge should build"),
@@ -183,7 +183,7 @@ impl ThumbnailMetrics {
                 registry,
                 IntCounterVec::new(
                     Opts::new(
-                        "v_note_thumbnail_recoveries_total",
+                        "sovereign_notes_thumbnail_recoveries_total",
                         "Thumbnail generation recovery attempts by result",
                     ),
                     &["result"],
@@ -194,7 +194,7 @@ impl ThumbnailMetrics {
                 registry,
                 Histogram::with_opts(
                     HistogramOpts::new(
-                        "v_note_thumbnail_artifact_bytes",
+                        "sovereign_notes_thumbnail_artifact_bytes",
                         "Stored thumbnail PNG size in bytes",
                     )
                     .buckets(vec![
@@ -214,7 +214,7 @@ impl RealtimeMetrics {
                 registry,
                 IntCounterVec::new(
                     Opts::new(
-                        "v_note_realtime_events_total",
+                        "sovereign_notes_realtime_events_total",
                         "Realtime WebSocket events by channel and result",
                     ),
                     &["channel", "result"],
@@ -224,7 +224,7 @@ impl RealtimeMetrics {
             active_connections: register(
                 registry,
                 IntGauge::new(
-                    "v_note_realtime_active_connections",
+                    "sovereign_notes_realtime_active_connections",
                     "Currently open realtime WebSocket connections",
                 )
                 .expect("active realtime gauge should build"),
@@ -235,7 +235,7 @@ impl RealtimeMetrics {
                     registry,
                     IntGaugeVec::new(
                         Opts::new(
-                            "v_note_realtime_channels",
+                            "sovereign_notes_realtime_channels",
                             "Realtime broadcast channels in memory, by channel kind \
                              (one per open page / per owner with a library socket)",
                         ),
@@ -257,7 +257,7 @@ impl RealtimeMetrics {
                 registry,
                 HistogramVec::new(
                     HistogramOpts::new(
-                        "v_note_realtime_message_bytes",
+                        "sovereign_notes_realtime_message_bytes",
                         "Serialized size of realtime frames sent, by channel and message type",
                     )
                     .buckets(REALTIME_BYTES_BUCKETS.to_vec()),
@@ -269,7 +269,7 @@ impl RealtimeMetrics {
                 registry,
                 Histogram::with_opts(
                     HistogramOpts::new(
-                        "v_note_realtime_replay_bytes",
+                        "sovereign_notes_realtime_replay_bytes",
                         "Total bytes sent for one page-channel subscribe replay",
                     )
                     .buckets(REALTIME_BYTES_BUCKETS.to_vec()),
@@ -280,7 +280,7 @@ impl RealtimeMetrics {
                 registry,
                 Histogram::with_opts(
                     HistogramOpts::new(
-                        "v_note_realtime_replay_frames",
+                        "sovereign_notes_realtime_replay_frames",
                         "Frames sent for one page-channel subscribe replay, including the closing synced",
                     )
                     .buckets(REALTIME_REPLAY_FRAMES_BUCKETS.to_vec()),
@@ -291,7 +291,7 @@ impl RealtimeMetrics {
                 registry,
                 Histogram::with_opts(
                     HistogramOpts::new(
-                        "v_note_realtime_replay_duration_seconds",
+                        "sovereign_notes_realtime_replay_duration_seconds",
                         "Wall time from a subscribe being received to its synced being sent",
                     )
                     .buckets(REALTIME_REPLAY_DURATION_BUCKETS.to_vec()),
@@ -302,7 +302,7 @@ impl RealtimeMetrics {
                 registry,
                 HistogramVec::new(
                     HistogramOpts::new(
-                        "v_note_realtime_message_handling_seconds",
+                        "sovereign_notes_realtime_message_handling_seconds",
                         "Server-side handling time of inbound page-channel messages, by message type \
                          (not end-to-end latency)",
                     )
@@ -323,7 +323,7 @@ impl Metrics {
             &registry,
             IntCounterVec::new(
                 Opts::new(
-                    "v_note_auth_failures_total",
+                    "sovereign_notes_auth_failures_total",
                     "Authentication failures by reason",
                 ),
                 &["reason"],
@@ -334,7 +334,7 @@ impl Metrics {
             &registry,
             IntCounterVec::new(
                 Opts::new(
-                    "v_note_api_requests_total",
+                    "sovereign_notes_api_requests_total",
                     "API requests by the protocol version their route named",
                 ),
                 &["api_version"],
@@ -345,7 +345,7 @@ impl Metrics {
             &registry,
             IntCounterVec::new(
                 Opts::new(
-                    "v_note_handshake_client_versions_total",
+                    "sovereign_notes_handshake_client_versions_total",
                     "Protocol versions clients listed in the handshake",
                 ),
                 &["api_version"],
@@ -356,7 +356,7 @@ impl Metrics {
             &registry,
             IntCounterVec::new(
                 Opts::new(
-                    "v_note_page_mutations_total",
+                    "sovereign_notes_page_mutations_total",
                     "Page and ink mutations by operation/result",
                 ),
                 &["operation", "result"],
@@ -367,7 +367,7 @@ impl Metrics {
             &registry,
             IntCounterVec::new(
                 Opts::new(
-                    "v_note_settings_updates_total",
+                    "sovereign_notes_settings_updates_total",
                     "Drawing-settings updates by result",
                 ),
                 &["result"],
@@ -377,9 +377,12 @@ impl Metrics {
         let thumbnails = ThumbnailMetrics::new(&registry);
         let realtime = RealtimeMetrics::new(&registry);
         let build_info = IntGauge::with_opts(
-            Opts::new("v_note_build_info", "v-note build and protocol metadata")
-                .const_label("protocol", PROTOCOL_VERSION)
-                .const_label("version", crate::app_version()),
+            Opts::new(
+                "sovereign_notes_build_info",
+                "sovereign-notes build and protocol metadata",
+            )
+            .const_label("protocol", PROTOCOL_VERSION)
+            .const_label("version", crate::app_version()),
         )
         .expect("build info gauge should build");
         build_info.set(1);
@@ -662,7 +665,7 @@ const HEALTH_ROUTE: &str = "/health";
 
 /// The `http.request` span, parented to the W3C trace context in the request's
 /// `traceparent` header. Traefik starts every trace at the edge and forwards that
-/// header, so adopting it nests v-note's spans under Traefik's rather than
+/// header, so adopting it nests Sovereign Notes' spans under Traefik's rather than
 /// starting a disconnected trace. Without a valid `traceparent` (a request that
 /// did not come through Traefik) the span is a new root.
 fn request_span(
@@ -1105,7 +1108,7 @@ where
         .with_filter(filters.stdout_filter());
     let span_layer = tracer_provider.map(|provider| {
         tracing_opentelemetry::layer()
-            .with_tracer(provider.tracer("v-note"))
+            .with_tracer(provider.tracer("sovereign-notes"))
             .with_filter(filters.stdout_filter())
     });
     let log_layer = logger_provider.map(|provider| {
@@ -1290,7 +1293,7 @@ fn insert_trace_fields(line: &mut String, context: &TraceLogContext) {
 }
 
 /// One `Resource` for every signal the server exports, so `service.name`,
-/// `deployment.environment`, `service.version` and `vnote.protocol` cannot
+/// `deployment.environment`, `service.version` and `sovereign_notes.protocol` cannot
 /// drift between a span and the log line written inside it.
 ///
 /// `deployment.environment`, not semconv's `deployment.environment.name`: the
@@ -1309,7 +1312,7 @@ pub(crate) fn telemetry_resource(observability: &ObservabilityConfig) -> Resourc
         .with_attributes([
             KeyValue::new("deployment.environment", observability.environment.clone()),
             KeyValue::new("service.version", crate::app_version()),
-            KeyValue::new("vnote.protocol", PROTOCOL_VERSION),
+            KeyValue::new("sovereign_notes.protocol", PROTOCOL_VERSION),
             KeyValue::new(TELEMETRY_SOURCE, "otlp"),
         ])
         .build()
@@ -1427,7 +1430,7 @@ fn generate_request_id() -> String {
 /// The route label. A version's routes share the label of the operation they
 /// serve (`/api/v10/pages` is `/api/pages`), so a dashboard reads one series per
 /// operation whichever version carried it; which version did is
-/// `v_note_api_requests_total`.
+/// `sovereign_notes_api_requests_total`.
 fn normalized_route(path: &str) -> String {
     let path = protocol::versioning::unversioned_path(path);
     let path = path.as_ref();

@@ -3,7 +3,7 @@
 #
 # The lane-skip plugin skips e2e-web and the emulator lanes when their key has
 # already passed, so a key that misses an input is a green that never tested
-# the change. The plugin owns the key itself (and its tests); this is v-note's
+# the change. The plugin owns the key itself (and its tests); this is Sovereign Notes'
 # policy over lanes.yml: every repo path a lane's workflow names,
 # and every path its e2e compose files reach outside e2e/, must be covered.
 #

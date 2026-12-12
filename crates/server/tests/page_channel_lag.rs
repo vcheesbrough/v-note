@@ -160,7 +160,7 @@ async fn expect_welcome(socket: &mut Socket) -> Paper {
     }
 }
 
-/// `v_note_realtime_events_total{channel="page",result="lagged"}`, read the
+/// `sovereign_notes_realtime_events_total{channel="page",result="lagged"}`, read the
 /// way Prometheus reads it.
 async fn page_lagged_total() -> f64 {
     let response = server::observability::metrics_handler().await;
@@ -171,7 +171,7 @@ async fn page_lagged_total() -> f64 {
         .expect("utf-8")
         .lines()
         .find(|line| {
-            line.starts_with("v_note_realtime_events_total{")
+            line.starts_with("sovereign_notes_realtime_events_total{")
                 && line.contains(r#"channel="page""#)
                 && line.contains(r#"result="lagged""#)
         })

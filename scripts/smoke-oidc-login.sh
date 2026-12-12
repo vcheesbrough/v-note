@@ -11,7 +11,7 @@
 #
 # So this drives the one hop the mock can never model: app → real IdP.
 #
-#   1. GET https://$V_NOTE_HOST/auth/login  → expect a redirect to the IdP's
+#   1. GET https://$SOVEREIGN_NOTES_HOST/auth/login  → expect a redirect to the IdP's
 #      authorize endpoint (proves the app resolved its OIDC config and built a
 #      request).
 #   2. GET that authorize URL              → expect the IdP to hand back its
@@ -22,18 +22,18 @@
 # IdP rejects redirects to the app's own callback carrying `?error=...`, which the
 # server then renders as the bare `authentication denied: ...` page users saw.
 #
-#   3. GET https://$V_NOTE_HOST/            → expect the app's own CSP (#444),
+#   3. GET https://$SOVEREIGN_NOTES_HOST/            → expect the app's own CSP (#444),
 #      not one a proxy substituted.
 #
 # No credentials and no session: this deliberately stops at the login page rather
 # than authenticating, so it needs no test user and is safe to run against any
 # live environment.
 #
-# Usage: V_NOTE_HOST=v-notes-dev.desync.link ./scripts/smoke-oidc-login.sh
+# Usage: SOVEREIGN_NOTES_HOST=sovereign-notes-dev.desync.link ./scripts/smoke-oidc-login.sh
 
 set -euo pipefail
 
-HOST="${V_NOTE_HOST:?V_NOTE_HOST must be set (e.g. v-notes-dev.desync.link)}"
+HOST="${SOVEREIGN_NOTES_HOST:?SOVEREIGN_NOTES_HOST must be set (e.g. sovereign-notes-dev.desync.link)}"
 ATTEMPTS="${SMOKE_ATTEMPTS:-10}"
 DELAY="${SMOKE_DELAY:-6}"
 # Always https in the pipeline; scripts/test-smoke-oidc-login.sh overrides it to

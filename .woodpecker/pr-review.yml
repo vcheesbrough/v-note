@@ -1,8 +1,8 @@
-# Automated PR review agent for vcheesbrough/v-note.
+# Automated PR review agent for vcheesbrough/sovereign-notes.
 # See https://github.com/vcheesbrough/claude-pr-agent and docs/PR-AGENT.md.
 #
 # Required Woodpecker secrets (served by the Woodpecker secret broker from
-# sovereign-config /woodpecker/repos/vcheesbrough/v-note/):
+# sovereign-config /woodpecker/repos/vcheesbrough/sovereign-notes/):
 #   claude_oauth_token
 #   pr_reviewer_gh_app_id
 #   pr_reviewer_gh_app_installation_id

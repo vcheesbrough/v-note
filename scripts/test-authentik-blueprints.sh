@@ -94,8 +94,8 @@ for env, doc in loaded.items():
         e for e in entries if e["model"].endswith("oauth2provider") and e.get("state") != "absent"
     ]
     check(
-        len(providers) == 1 and providers[0]["identifiers"]["name"] == f"v-note-{env}",
-        f"{env}: exactly one live provider, named v-note-{env}",
+        len(providers) == 1 and providers[0]["identifiers"]["name"] == f"sovereign-notes-{env}",
+        f"{env}: exactly one live provider, named sovereign-notes-{env}",
     )
     if providers:
         attrs = providers[0]["attrs"]
@@ -110,6 +110,21 @@ for env, doc in loaded.items():
         check(
             all(r.get("matching_mode") == "strict" for r in attrs.get("redirect_uris", [])),
             f"{env}: every redirect URI is strict-matched",
+        )
+        # #658: the renamed hostname only, with no fallback to the old one. A
+        # redirect URI is matched strictly, so the provider accepts a callback
+        # on exactly these and refuses any other host.
+        origin = f"https://sovereign-notes-{env}.desync.link"
+        check(
+            sorted(urls) == [f"{origin}/auth/callback", f"{origin}/auth/mobile/callback"],
+            f"{env}: the redirect URIs are exactly the two on {origin}",
+        )
+        proxies = [
+            e for e in entries if e["model"].endswith("proxyprovider") and e.get("state") != "absent"
+        ]
+        check(
+            all(e["attrs"].get("external_host") == origin for e in proxies),
+            f"{env}: every proxy provider's external_host is {origin}",
         )
 
         # #372: a blueprint-created provider defaults to an empty grant list, and
@@ -155,7 +170,7 @@ for env, doc in loaded.items():
         for e in entries
         if e.get("state") == "absent"
     }
-    for name in (f"v-note-android-{env}", f"v-note-browser-{env}"):
+    for name in (f"sovereign-notes-android-{env}", f"sovereign-notes-browser-{env}"):
         check(name in retired, f"{env}: {name} is retired (state: absent)")
 
     # The retirements must come last, or the application would be deleted while
@@ -200,7 +215,7 @@ for env, doc in loaded.items():
             f"{env}: console external_host is a bare https host with no path (got {host!r})",
         )
 
-    admins = f"v-note-{env}-admins"
+    admins = f"sovereign-notes-{env}-admins"
     groups = {
         e["identifiers"].get("name")
         for e in entries
@@ -209,7 +224,7 @@ for env, doc in loaded.items():
     check(admins in groups, f"{env}: {admins} group is declared")
 
     # The console must be gated by the admins group, never by the ordinary user
-    # group: "can use v-note" and "can read every row of everyone's notes" are
+    # group: "can use sovereign-notes" and "can read every row of everyone's notes" are
     # different facts and collapsing them is invisible until it matters.
     #
     # `!Find` tags load as None, so a binding's target and group cannot be
@@ -246,7 +261,7 @@ for env, doc in loaded.items():
         continue
     user = users[0]
     attrs = user.get("attrs", {})
-    username = f"v-note-smoke-{env}"
+    username = f"sovereign-notes-smoke-{env}"
     check(user.get("state", "present") == "present", f"{env}: smoke user is present")
     check(
         user["identifiers"].get("username") == username and attrs.get("username") == username,
@@ -257,8 +272,8 @@ for env, doc in loaded.items():
     check(attrs.get("type") == "external", f"{env}: smoke user is type external")
     check(not attrs.get("is_superuser"), f"{env}: smoke user is not a superuser")
     check(
-        (attrs.get("attributes") or {}).get("v-note/smoke-user") is True,
-        f"{env}: smoke user carries the v-note/smoke-user marker",
+        (attrs.get("attributes") or {}).get("sovereign-notes/smoke-user") is True,
+        f"{env}: smoke user carries the sovereign-notes/smoke-user marker",
     )
     # `!Find` loads as None, so the group is checked on the raw text: exactly one
     # group, and it is the ordinary users group — never the admins group, which
@@ -271,13 +286,13 @@ for env, doc in loaded.items():
     # The entry ends at the first blank line.
     user_block = user_block.split("\n\n", 1)[0]
     check(
-        f"!Find [authentik_core.group, [name, v-note-{env}-users]]" in user_block
-        and f"v-note-{env}-admins" not in user_block,
-        f"{env}: the smoke user's one group is v-note-{env}-users",
+        f"!Find [authentik_core.group, [name, sovereign-notes-{env}-users]]" in user_block
+        and f"sovereign-notes-{env}-admins" not in user_block,
+        f"{env}: the smoke user's one group is sovereign-notes-{env}-users",
     )
     # The password is a placeholder the plugin fills from a Woodpecker secret —
     # a literal here would be a committed credential.
-    placeholder = f"${{V_NOTE_{env.upper()}_SMOKE_PASSWORD}}"
+    placeholder = f"${{SOVEREIGN_NOTES_{env.upper()}_SMOKE_PASSWORD}}"
     check(attrs.get("password") == placeholder, f"{env}: smoke password is the {placeholder} placeholder")
     check("password_hash" not in attrs, f"{env}: no password_hash alongside password")
 
@@ -286,12 +301,12 @@ for env, doc in loaded.items():
     for name in (f"smoke-web-live-{env}",):
         environment = smoke_steps.get(name, {}).get("environment", {})
         check(
-            environment.get("V_NOTE_SMOKE_USERNAME") == username,
-            f"{env}: {name} V_NOTE_SMOKE_USERNAME matches the blueprint",
+            environment.get("SOVEREIGN_NOTES_SMOKE_USERNAME") == username,
+            f"{env}: {name} SOVEREIGN_NOTES_SMOKE_USERNAME matches the blueprint",
         )
         check(
-            environment.get("V_NOTE_SMOKE_EMAIL") == attrs.get("email"),
-            f"{env}: {name} V_NOTE_SMOKE_EMAIL matches the blueprint's email",
+            environment.get("SOVEREIGN_NOTES_SMOKE_EMAIL") == attrs.get("email"),
+            f"{env}: {name} SOVEREIGN_NOTES_SMOKE_EMAIL matches the blueprint's email",
         )
     blueprint_vars = [
         s.get("settings", {}).get("vars", {})
@@ -300,8 +315,8 @@ for env, doc in loaded.items():
     ]
     check(
         blueprint_vars
-        and all(f"V_NOTE_{env.upper()}_SMOKE_PASSWORD" in v for v in blueprint_vars),
-        f"{env}: every step applying {FILES[env]} supplies V_NOTE_{env.upper()}_SMOKE_PASSWORD",
+        and all(f"SOVEREIGN_NOTES_{env.upper()}_SMOKE_PASSWORD" in v for v in blueprint_vars),
+        f"{env}: every step applying {FILES[env]} supplies SOVEREIGN_NOTES_{env.upper()}_SMOKE_PASSWORD",
     )
 
 if failures:

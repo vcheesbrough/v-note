@@ -6,36 +6,36 @@ services:
     image: postgres:16-alpine@sha256:16bc17c64a573ef34162af9298258d1aec548232985b33ed7b1eac33ba35c229
     restart: unless-stopped
     environment:
-      POSTGRES_DB: v_note
-      POSTGRES_USER: v_note
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (deploy/.env locally, rendered from /v-note/devops/<env>/compose in CI)}
+      POSTGRES_DB: sovereign_notes
+      POSTGRES_USER: sovereign_notes
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (deploy/.env locally, rendered from /sovereign-notes/devops/<env>/compose in CI)}
     volumes:
-      - v-note-db:/var/lib/postgresql/data
+      - sovereign-notes-db:/var/lib/postgresql/data
     networks:
-      - v-note-net
+      - sovereign-notes-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U v_note -d v_note"]
+      test: ["CMD-SHELL", "pg_isready -U sovereign_notes -d sovereign_notes"]
       interval: 5s
       timeout: 5s
       retries: 5
 
-  v-note:
+  sovereign-notes:
     # No `build:` here on purpose: this file defines production and the web image
     # has a canonical CI build (.woodpecker/web.yml `build-web`). Compose may
     # build images that exist only for one stack (the e2e Playwright and
     # legacy-migration fixtures) — never the deployed application image. Local
     # dev builds the same image with the same Dockerfile via `just run-compose`.
-    image: registry.desync.link/v-note:${V_NOTE_IMAGE_TAG:-local}
-    container_name: ${V_NOTE_CONTAINER_NAME:?V_NOTE_CONTAINER_NAME is required}
+    image: registry.desync.link/sovereign-notes:${SOVEREIGN_NOTES_IMAGE_TAG:-local}
+    container_name: ${SOVEREIGN_NOTES_CONTAINER_NAME:?SOVEREIGN_NOTES_CONTAINER_NAME is required}
     restart: unless-stopped
     environment:
       # Runtime config (database / oidc / observability / android) comes from
       # sovereign-config, reached via the access-URL secret below — including
       # `observability/metrics-addr`, which the deploy step reads through its own
-      # /v-note/devops/<env>/compose layer to derive the Alloy scrape labels
+      # /sovereign-notes/devops/<env>/compose layer to derive the Alloy scrape labels
       # further down.
       # Set to an empty value (docker-compose.local.yml) to disable the
-      # sovereign-config layer and fall back to plain VNOTE__* env.
+      # sovereign-config layer and fall back to plain SOVEREIGN_NOTES__* env.
       # Points at the docker secret below; the provider reads the URL from that file.
       SOVEREIGN_CONFIG_ACCESS_URL_FILE: /run/secrets/SOVEREIGN_CONFIG_ACCESS_URL_FILE
     secrets:
@@ -44,17 +44,17 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - v-note-net
+      - sovereign-notes-net
       - proxy-backend
     labels:
       - traefik.enable=true
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}.entrypoints=websecure
-      # `:?` here is the only thing that makes V_NOTE_HOST required: it is a
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}.entrypoints=websecure
+      # `:?` here is the only thing that makes SOVEREIGN_NOTES_HOST required: it is a
       # compose-level variable (Traefik routing), never container env, so an
       # unset value would otherwise resolve to an unroutable Host(``).
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}.rule=Host(`${V_NOTE_HOST:?V_NOTE_HOST is required}`)
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}.tls=true
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}.tls.certresolver=myresolver
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}.rule=Host(`${SOVEREIGN_NOTES_HOST:?SOVEREIGN_NOTES_HOST is required}`)
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}.tls=true
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}.tls.certresolver=myresolver
       # Not mini-config's `security-headers@docker` (#444): it sets
       # `Content-Security-Policy: frame-ancestors 'self'`, and a Traefik headers
       # middleware *replaces* the backend's header of the same name (checked
@@ -64,32 +64,32 @@ services:
       # rest in step with mini-config's infra-stack definition.
       # scripts/smoke-oidc-login.sh checks after every deploy that the app's
       # policy reaches the browser.
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}.middlewares=lan-vpn-only@docker,rate-limit@docker,${V_NOTE_CONTAINER_NAME}-security-headers@docker
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-security-headers.headers.stsSeconds=31536000
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-security-headers.headers.stsIncludeSubdomains=true
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-security-headers.headers.stsPreload=true
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-security-headers.headers.contentTypeNosniff=true
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-security-headers.headers.frameDeny=true
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-security-headers.headers.browserXssFilter=true
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-security-headers.headers.referrerPolicy=strict-origin-when-cross-origin
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-security-headers.headers.permissionsPolicy=camera=(), microphone=(), geolocation=(), payment=()
-      - traefik.http.services.${V_NOTE_CONTAINER_NAME}.loadbalancer.server.port=443
-      - traefik.http.services.${V_NOTE_CONTAINER_NAME}.loadbalancer.server.scheme=https
-      # Derived by deploy-v-note.sh from the one `observability/metrics-addr`
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}.middlewares=lan-vpn-only@docker,rate-limit@docker,${SOVEREIGN_NOTES_CONTAINER_NAME}-security-headers@docker
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-security-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-security-headers.headers.stsIncludeSubdomains=true
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-security-headers.headers.stsPreload=true
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-security-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-security-headers.headers.frameDeny=true
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-security-headers.headers.browserXssFilter=true
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-security-headers.headers.referrerPolicy=strict-origin-when-cross-origin
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-security-headers.headers.permissionsPolicy=camera=(), microphone=(), geolocation=(), payment=()
+      - traefik.http.services.${SOVEREIGN_NOTES_CONTAINER_NAME}.loadbalancer.server.port=443
+      - traefik.http.services.${SOVEREIGN_NOTES_CONTAINER_NAME}.loadbalancer.server.scheme=https
+      # Derived by deploy-sovereign-notes.sh from the one `observability/metrics-addr`
       # value the app itself reads, so the listener and the thing scraping it
       # cannot disagree. Written by docker at container-create time, which is why
       # they must be resolved outside the container.
-      - observability.metrics.scrape=${V_NOTE_METRICS_SCRAPE:-true}
-      - observability.metrics.port=${V_NOTE_METRICS_PORT:-9090}
+      - observability.metrics.scrape=${SOVEREIGN_NOTES_METRICS_SCRAPE:-true}
+      - observability.metrics.port=${SOVEREIGN_NOTES_METRICS_PORT:-9090}
       - observability.metrics.path=/metrics
       - observability.metrics.scheme=http
-      - observability.service.name=v-note
+      - observability.service.name=sovereign-notes
       - observability.deployment.environment=${APP_ENV:-dev}
       - observability.release=${APP_VERSION:-unknown}
       # No `observability.protocol` label: the protocol version is a compile-time
-      # constant, not configuration. `v_note_build_info{protocol=…}` states it
+      # constant, not configuration. `sovereign_notes_build_info{protocol=…}` states it
       # from the same constant the binary uses and cannot go stale. Join with
-      # `… * on(instance) group_left(protocol) v_note_build_info` to filter.
+      # `… * on(instance) group_left(protocol) sovereign_notes_build_info` to filter.
 
   # Read-only SQL console (#299). Off unless COMPOSE_PROFILES names `sqltool`,
   # which the dev deploy step sets and nothing else does.
@@ -113,10 +113,10 @@ services:
       # `:?` here fails `docker compose config` even when this service is
       # switched off, breaking every deploy that does not run the console (and
       # local compose, and the test harness). Verified against this compose
-      # version. The guard lives in deploy-v-note.sh instead, where it can be
+      # version. The guard lives in deploy-sovereign-notes.sh instead, where it can be
       # conditional on the profile actually being active — same loud failure,
       # applied only when it means something.
-      PGWEB_DATABASE_URL: postgres://v_note_pgweb:${PGWEB_DB_PASSWORD}@postgres:5432/v_note?sslmode=disable
+      PGWEB_DATABASE_URL: postgres://sovereign_notes_pgweb:${PGWEB_DB_PASSWORD}@postgres:5432/sovereign_notes?sslmode=disable
       PGWEB_URL_PREFIX: dbconsole
       # Locks the session to the connection string above. Verified on the #299
       # spike: POST /api/connect and /api/disconnect both return
@@ -131,7 +131,7 @@ services:
       # if the outpost is down, the provider is misconfigured, or the profile is
       # ever enabled somewhere no auth is attached. Traefik injects the matching
       # header after authentik approves, so nobody is prompted for it.
-      # Guarded in deploy-v-note.sh, not here — see the note above.
+      # Guarded in deploy-sovereign-notes.sh, not here — see the note above.
       PGWEB_AUTH_USER: ${PGWEB_AUTH_USER}
       PGWEB_AUTH_PASS: ${PGWEB_AUTH_PASS}
     # Only these six have PGWEB_* env vars (confirmed against `pgweb --help` for
@@ -154,7 +154,7 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      - v-note-net
+      - sovereign-notes-net
       - proxy-backend
     # Asserts liveness *and* that the basic-auth gate is on, in one probe: an
     # unauthenticated request must be refused. If auth were ever accidentally
@@ -172,14 +172,14 @@ services:
       # Traefik's default priority is rule length, so `Host(…) && PathPrefix(…)`
       # already outranks the app's bare `Host(…)`. Set explicitly anyway: the
       # app serving the console's URL instead is a silent failure, not a loud one.
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool.entrypoints=websecure
-      # V_NOTE_HOST carries its `:?` on the app service, which is not profiled and
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool.entrypoints=websecure
+      # SOVEREIGN_NOTES_HOST carries its `:?` on the app service, which is not profiled and
       # so always fires — no need to repeat it here (and see the env note above
       # for why repeating it would be actively wrong).
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool.rule=Host(`${V_NOTE_HOST}`) && PathPrefix(`/dbconsole`)
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool.priority=100
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool.tls=true
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool.tls.certresolver=myresolver
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool.rule=Host(`${SOVEREIGN_NOTES_HOST}`) && PathPrefix(`/dbconsole`)
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool.priority=100
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool.tls=true
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool.tls.certresolver=myresolver
       # Middlewares are per router — `lan-vpn-only@docker` does NOT carry over
       # from the app's router and has to be repeated. Order matters: a denied
       # forward-auth short-circuits the chain, so the credential injector below
@@ -194,8 +194,8 @@ services:
       # is this role's 30s statement_timeout, so a loop of 30-second seq scans
       # is a self-inflicted DoS on the application's own database — from an
       # already-authenticated session.
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool.middlewares=lan-vpn-only@docker,rate-limit@docker,authentik@docker,${V_NOTE_CONTAINER_NAME}-sqltool-auth@docker
-      - traefik.http.services.${V_NOTE_CONTAINER_NAME}-sqltool.loadbalancer.server.port=8081
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool.middlewares=lan-vpn-only@docker,rate-limit@docker,authentik@docker,${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool-auth@docker
+      - traefik.http.services.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool.loadbalancer.server.port=8081
 
       # --- router 2: the forward-auth callback --------------------------
       # Load-bearing, and the least obvious thing in this file.
@@ -215,14 +215,14 @@ services:
       # The backend is irrelevant — `authentik@docker` intercepts these requests
       # and answers them itself, so nothing is ever proxied to pgweb. It points
       # at this service only because a Traefik router needs one.
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool-callback.entrypoints=websecure
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool-callback.rule=Host(`${V_NOTE_HOST}`) && PathPrefix(`/outpost.goauthentik.io`)
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool-callback.priority=100
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool-callback.tls=true
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool-callback.tls.certresolver=myresolver
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool-callback.entrypoints=websecure
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool-callback.rule=Host(`${SOVEREIGN_NOTES_HOST}`) && PathPrefix(`/outpost.goauthentik.io`)
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool-callback.priority=100
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool-callback.tls=true
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool-callback.tls.certresolver=myresolver
       # No credential injector here: this router never reaches pgweb.
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool-callback.middlewares=lan-vpn-only@docker,authentik@docker
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-sqltool-callback.service=${V_NOTE_CONTAINER_NAME}-sqltool
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool-callback.middlewares=lan-vpn-only@docker,authentik@docker
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool-callback.service=${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool
 
       # --- the credential injector --------------------------------------
       # Satisfies pgweb's own basic auth on behalf of an already-authenticated
@@ -231,19 +231,19 @@ services:
       # Authorization header has it replaced rather than honoured — there is no
       # bypass surface here.
       #
-      # Derived by deploy-v-note.sh from PGWEB_AUTH_USER/PGWEB_AUTH_PASS above,
+      # Derived by deploy-sovereign-notes.sh from PGWEB_AUTH_USER/PGWEB_AUTH_PASS above,
       # so the header and the credential pgweb checks cannot drift apart.
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-sqltool-auth.headers.customrequestheaders.Authorization=Basic ${PGWEB_AUTH_B64}
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-sqltool-auth.headers.customrequestheaders.Authorization=Basic ${PGWEB_AUTH_B64}
 
       # Scraped by Alloy exactly as the app is. Charted nowhere: the dashboard
       # validator (scripts/test-grafana-dashboard.sh) rejects any charted
-      # `v_note_*` metric not registered in observability.rs, and pgweb's metric
-      # names are not v-note's.
+      # `sovereign_notes_*` metric not registered in observability.rs, and pgweb's metric
+      # names are not Sovereign Notes'.
       - observability.metrics.scrape=true
       - observability.metrics.port=9191
       - observability.metrics.path=/metrics
       - observability.metrics.scheme=http
-      - observability.service.name=v-note-sql-console
+      - observability.service.name=sovereign-notes-sql-console
       - observability.deployment.environment=${APP_ENV:-dev}
       - observability.release=${APP_VERSION:-unknown}
 
@@ -257,13 +257,13 @@ services:
   # `client-telemetry/endpoint` (this environment's own origin): Traefik routes
   # OTLP's own paths on the app's host here, so the SPA's export is same-origin.
   #
-  # Unproven upstream — v-note is its first real deployment — so it is pinned by
-  # tag and digest, never `:edge`, and every behaviour v-note relies on is
+  # Unproven upstream — Sovereign Notes is its first real deployment — so it is pinned by
+  # tag and digest, never `:edge`, and every behaviour Sovereign Notes relies on is
   # asserted against this exact build in e2e/tests/client-telemetry.spec.ts. A
   # gap is fixed in vcheesbrough/otlp-collector-oidc and re-pinned, never worked
   # around here. Bump the pin in e2e/docker-compose.test.yml with this one.
   #
-  # 🚫 Not in deploy-v-note.sh's health gate, and nothing `depends_on` it:
+  # 🚫 Not in deploy-sovereign-notes.sh's health gate, and nothing `depends_on` it:
   # telemetry must never fail a deploy of the product. Its own HEALTHCHECK says
   # the process works, nothing about the provider or the upstream.
   otlp-collector-oidc:
@@ -271,12 +271,12 @@ services:
     # Per environment, like the app's: `proxy-backend` is shared by every
     # environment on the host, and a bare service name would resolve to all of
     # them once a second one exists (#388).
-    container_name: ${V_NOTE_CONTAINER_NAME}-otlp-collector-oidc
+    container_name: ${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp-collector-oidc
     restart: unless-stopped
     environment:
-      # Rendered from /v-note/devops/<env>/otlp-collector-oidc by the deploy
+      # Rendered from /sovereign-notes/devops/<env>/otlp-collector-oidc by the deploy
       # step (sovereign-config `render`), where the first two are aliases of the
-      # app's own /v-note/<env>/server/oidc/{issuer-url,client-id} — one stored
+      # app's own /sovereign-notes/<env>/server/oidc/{issuer-url,client-id} — one stored
       # value each, so the ingest and the app cannot disagree about the
       # provider. The audience check is what keeps other applications' tokens
       # out; the issuer keeps its trailing slash.
@@ -289,12 +289,12 @@ services:
       # "never fail a deploy" rule is about the latter. Switching client
       # telemetry off is `client-telemetry/endpoint` unset, not removing this
       # layer; retiring the ingest removes the service and the layer together.
-      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?OIDC_ISSUER_URL is required (/v-note/devops/<env>/otlp-collector-oidc)}
-      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?OIDC_AUDIENCE is required (/v-note/devops/<env>/otlp-collector-oidc)}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?OIDC_ISSUER_URL is required (/sovereign-notes/devops/<env>/otlp-collector-oidc)}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?OIDC_AUDIENCE is required (/sovereign-notes/devops/<env>/otlp-collector-oidc)}
       # A regular expression over the whole `service.name`: a resource that does
       # not match is dropped and counted. `service.name` becomes a stream label
       # downstream, so this is the cardinality guard on client-stated names.
-      ALLOWED_SERVICE_NAMES: ${ALLOWED_SERVICE_NAMES:?ALLOWED_SERVICE_NAMES is required (/v-note/devops/<env>/otlp-collector-oidc)}
+      ALLOWED_SERVICE_NAMES: ${ALLOWED_SERVICE_NAMES:?ALLOWED_SERVICE_NAMES is required (/sovereign-notes/devops/<env>/otlp-collector-oidc)}
       # Stamped onto every client resource over what the client sent: the
       # environment (by the contract's name) and the estate's path marker.
       CLIENT_RESOURCE_ATTRIBUTES: deployment.environment.name=${APP_ENV:-dev},telemetry_source=client
@@ -307,7 +307,7 @@ services:
       # The ingest's OWN identity, on its own logs and `:8888` metrics. Named per
       # product, because two products' ingests are otherwise indistinguishable
       # in the shared Prometheus and Loki.
-      OTEL_SERVICE_NAME: v-note-otlp-collector-oidc
+      OTEL_SERVICE_NAME: sovereign-notes-otlp-collector-oidc
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${APP_ENV:-dev},telemetry_source=otlp
       # Its own logs over OTLP only: Alloy also ships every container's stdout
       # to Loki, and `both` would store each line twice.
@@ -339,29 +339,29 @@ services:
       # and the gRPC method paths. The app lives under `/api`, `/auth` and the
       # SPA, so `/v1/` is free; the explicit priority keeps the app's bare
       # `Host(…)` router from ever answering these with the SPA's index.html.
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-otlp.entrypoints=websecure
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-otlp.rule=Host(`${V_NOTE_HOST}`) && (PathPrefix(`/v1/`) || PathPrefix(`/opentelemetry.proto.collector`))
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-otlp.priority=100
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-otlp.tls=true
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-otlp.tls.certresolver=myresolver
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp.entrypoints=websecure
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp.rule=Host(`${SOVEREIGN_NOTES_HOST}`) && (PathPrefix(`/v1/`) || PathPrefix(`/opentelemetry.proto.collector`))
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp.priority=100
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp.tls=true
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp.tls.certresolver=myresolver
       # The same network gate as the app (the same users send to it), plus a
       # rate limit of its own by source IP: the image has none. Its own rather
       # than the shared `rate-limit@docker` so that telemetry and the app never
       # spend one budget. A healthy SPA sends two requests per 5 s tick, Android
       # two per 30 s; this leaves a household behind one NAT ample headroom and a
       # runaway client throttled.
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-otlp.middlewares=lan-vpn-only@docker,${V_NOTE_CONTAINER_NAME}-otlp-ratelimit@docker
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-otlp-ratelimit.ratelimit.average=10
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-otlp-ratelimit.ratelimit.burst=40
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-otlp-ratelimit.ratelimit.period=1s
-      - traefik.http.middlewares.${V_NOTE_CONTAINER_NAME}-otlp-ratelimit.ratelimit.sourcecriterion.ipstrategy.depth=0
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp.middlewares=lan-vpn-only@docker,${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp-ratelimit@docker
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp-ratelimit.ratelimit.average=10
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp-ratelimit.ratelimit.burst=40
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp-ratelimit.ratelimit.period=1s
+      - traefik.http.middlewares.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp-ratelimit.ratelimit.sourcecriterion.ipstrategy.depth=0
       # The one TLS port, re-encrypted to the image's embedded self-signed
       # certificate — accepted by Traefik's global `serversTransport`
       # (`insecureSkipVerify`), exactly as for the app's own container. HTTP/2
       # to the backend is negotiated by ALPN, which gRPC needs.
-      - traefik.http.routers.${V_NOTE_CONTAINER_NAME}-otlp.service=${V_NOTE_CONTAINER_NAME}-otlp
-      - traefik.http.services.${V_NOTE_CONTAINER_NAME}-otlp.loadbalancer.server.port=4318
-      - traefik.http.services.${V_NOTE_CONTAINER_NAME}-otlp.loadbalancer.server.scheme=https
+      - traefik.http.routers.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp.service=${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp
+      - traefik.http.services.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp.loadbalancer.server.port=4318
+      - traefik.http.services.${SOVEREIGN_NOTES_CONTAINER_NAME}-otlp.loadbalancer.server.scheme=https
       # Its own metrics (accepted, refused by reason, dropped) on `:8888`,
       # scraped by the shared Alloy like the app's and charted on the
       # dashboard's Client telemetry row. The ingest-volume alert reads them.
@@ -369,14 +369,14 @@ services:
       - observability.metrics.port=8888
       - observability.metrics.path=/metrics
       - observability.metrics.scheme=http
-      - observability.service.name=v-note-otlp-collector-oidc
+      - observability.service.name=sovereign-notes-otlp-collector-oidc
       - observability.deployment.environment=${APP_ENV:-dev}
       # No `observability.release`: the shared Alloy no longer reads it
       # (mini-config OBSERVABILITY.md), and a hand-written version here would go
       # stale on the next re-pin. The build is `target_info{service_version}`.
 
 secrets:
-  # Sourced straight from /v-note/devops/<env>/compose/SOVEREIGN_CONFIG_ACCESS_URL_FILE,
+  # Sourced straight from /sovereign-notes/devops/<env>/compose/SOVEREIGN_CONFIG_ACCESS_URL_FILE,
   # which `sovereign-config render` puts in the deploy step's environment (#391). Compose
   # materialises it as a file mounted at /run/secrets/SOVEREIGN_CONFIG_ACCESS_URL_FILE.
   # The connection URL is itself a secret and selects the env: which environment's
@@ -387,12 +387,12 @@ secrets:
     environment: SOVEREIGN_CONFIG_ACCESS_URL_FILE
 
 volumes:
-  v-note-db:
+  sovereign-notes-db:
     name: ${DB_VOLUME:?DB_VOLUME is required}
     external: true
 
 networks:
-  v-note-net:
-    name: ${DOCKER_NETWORK:-v-note-net}
+  sovereign-notes-net:
+    name: ${DOCKER_NETWORK:-sovereign-notes-net}
   proxy-backend:
     external: true

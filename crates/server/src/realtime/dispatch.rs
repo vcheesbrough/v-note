@@ -1169,7 +1169,7 @@ mod tests {
         assert!(drain(&mut library).is_empty());
     }
 
-    // Leaves the process-wide `v_note_thumbnail_queue_depth` gauge three higher:
+    // Leaves the process-wide `sovereign_notes_thumbnail_queue_depth` gauge three higher:
     // the render jobs it spawns are cancelled with the test runtime, so their
     // decrements never run. Only this test moves that gauge in this binary.
     #[tokio::test]

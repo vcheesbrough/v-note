@@ -14,7 +14,7 @@ import { expect, test } from '../csp-guard';
  * postgres image creates as a superuser, that "read-only" console returned the
  * contents of /etc/passwd via `pg_read_file`. So the privilege separation has
  * to come from Postgres, and this is that finding turned into a regression
- * test: if anyone ever reconnects the console as `v_note`, these fail.
+ * test: if anyone ever reconnects the console as `sovereign_notes`, these fail.
  */
 
 const CONSOLE_URL = process.env.SQL_CONSOLE_URL;
@@ -75,7 +75,7 @@ test('the console connects as a non-superuser role', async ({ request }) => {
     request,
     'select current_user, (select usesuper from pg_user where usename = current_user)',
   );
-  expect(user).toBe('v_note_pgweb');
+  expect(user).toBe('sovereign_notes_pgweb');
   // The whole point. A superuser here re-opens arbitrary host-file read.
   expect(isSuper).toBe(false);
 });
@@ -131,7 +131,7 @@ test('the connection cannot be repointed from the browser', async ({ request }) 
   // database — including back at the superuser — from the UI.
   const connect = await request.post(`${CONSOLE_URL}/api/connect`, {
     headers: authHeader(),
-    form: { url: 'postgres://v_note:test-password@postgres:5432/v_note?sslmode=disable' },
+    form: { url: 'postgres://sovereign_notes:test-password@postgres:5432/sovereign_notes?sslmode=disable' },
   });
   expect(connect.status()).toBe(400);
   expect(await connect.text()).toContain('Session is locked');
@@ -143,7 +143,7 @@ test('the connection cannot be repointed from the browser', async ({ request }) 
 
   // And it really is still the read-only role afterwards.
   const [[user]] = await rows(request, 'select current_user');
-  expect(user).toBe('v_note_pgweb');
+  expect(user).toBe('sovereign_notes_pgweb');
 });
 
 test('tables created after the grants are readable without a new grant', async ({ request }) => {

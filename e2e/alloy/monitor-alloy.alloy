@@ -1,7 +1,7 @@
 // e2e stand-in for the SHARED monitoring Alloy (`monitor-alloy`) (#417).
 //
 // An e2e FIXTURE, not a deployed artifact. The real one is
-// mini-config/monitoring-stack/config.alloy, which v-note does not own and does
+// mini-config/monitoring-stack/config.alloy, which Sovereign Notes does not own and does
 // not ship. This file mirrors the parts of it the server's own telemetry goes
 // through, so e2e exercises the server against the collector it is deployed
 // against. Mirrored from mini-config master 984587b (mini-config PR #47):
@@ -20,7 +20,7 @@
 //      socket sees every container on the machine.
 //
 // Not mirrored: the metrics half of the `apps` pipeline (the server does not
-// push metrics, #417 deviation 1) and everything unrelated to v-note.
+// push metrics, #417 deviation 1) and everything unrelated to Sovereign Notes.
 //
 // MIRROR DRIFT IS THE RISK. Nothing checks this file against config.alloy. A
 // green e2e run proves the *server* exports correct OTLP to a collector of this

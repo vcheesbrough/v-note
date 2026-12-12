@@ -61,7 +61,7 @@ test.describe('SPA render performance', () => {
     const burst = await page.evaluate(async () => {
       const target = document.querySelector('[data-testid="ink-canvas"]')!;
       const rect = target.getBoundingClientRect();
-      const draws = () => ((window as any).__vNoteInkDraws as number | undefined) ?? 0;
+      const draws = () => ((window as any).__sovereignNotesInkDraws as number | undefined) ?? 0;
       const yieldTask = () =>
         new Promise<void>((resolve) => {
           const channel = new MessageChannel();
@@ -134,7 +134,7 @@ async function panBenchmark(page: Page): Promise<{ meanMs: number; p95Ms: number
     intervals.sort((a, b) => a - b);
     const mean = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
     const round = (value: number) => Math.round(value * 10) / 10;
-    const lastDraw = (window as any).__vNoteInkLastDrawMs as number | undefined;
+    const lastDraw = (window as any).__sovereignNotesInkLastDrawMs as number | undefined;
     return {
       meanMs: round(mean),
       p95Ms: round(intervals[Math.floor(intervals.length * 0.95)]),

@@ -1075,7 +1075,7 @@ fn inkless_page_renders_blank_white_and_terminates() {
 #[tokio::test]
 async fn cleanup_failure_is_non_fatal() {
     let pool = PgPoolOptions::new()
-        .connect_lazy("postgresql://localhost/v_note")
+        .connect_lazy("postgresql://localhost/sovereign_notes")
         .expect("test pool URL should parse");
     pool.close().await;
 

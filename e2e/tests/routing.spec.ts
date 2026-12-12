@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '../csp-guard';
 
 // #189: the SPA used to keep the open page in a signal and nowhere else, so the
-// browser's Back button had no entry of ours to pop and walked out of v-note,
+// browser's Back button had no entry of ours to pop and walked out of Sovereign Notes,
 // and no page had a URL to link, bookmark or reload. `/p/{page_id}` is now the
 // viewer's address; these tests drive the browser's own controls, not just the
 // in-app ones, because those are what the bug was about.
@@ -69,7 +69,7 @@ test.describe('SPA routing', () => {
       await expect(page).toHaveURL(new RegExp(`/p/${pageId}$`));
 
       // Nothing was pushed, so the back arrow rewrites the URL instead of
-      // stepping out of v-note.
+      // stepping out of Sovereign Notes.
       await page.getByRole('button', { name: 'Back to library', exact: true }).click();
       await expect(page.getByLabel('Page library')).toBeVisible();
       await expect(page).toHaveURL(/\/$/);

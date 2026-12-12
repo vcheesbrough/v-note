@@ -1,11 +1,11 @@
 #!/bin/sh
-# Offline checks for the one Alloy config v-note still commits: the e2e
+# Offline checks for the one Alloy config Sovereign Notes still commits: the e2e
 # stand-in for the shared monitoring Alloy (e2e/alloy/monitor-alloy.alloy).
 #
 # Until #439 this validated deploy/alloy/client-telemetry.alloy, the client
 # telemetry sidecar. That sidecar is gone — client telemetry goes through the
 # otlp-collector-oidc image, which carries its own tests — and no deployed
-# artifact of v-note is an Alloy config any more. What is left is the fixture
+# artifact of Sovereign Notes is an Alloy config any more. What is left is the fixture
 # every e2e run depends on, and this is the fast check that it still parses:
 #
 #   1. Every file that names the Alloy image names the same one, so the fixture

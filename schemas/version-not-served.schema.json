@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/version-not-served.schema.json",
+  "$id": "https://sovereign-notes/schemas/version-not-served.schema.json",
   "title": "VersionNotServed",
   "description": "Body of the version-not-served error (HTTP 426): the route named a protocol version this server does not serve. Unversioned, so this shape is frozen.",
   "type": "object",

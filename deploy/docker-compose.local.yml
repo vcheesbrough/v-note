@@ -14,46 +14,46 @@ services:
     volumes:
       - ./mock-oidc.local.json:/config/mock-oidc.local.json:ro
     networks:
-      - v-note-net
+      - sovereign-notes-net
 
-  v-note:
-    container_name: ${V_NOTE_CONTAINER_NAME:-v-note-local}
+  sovereign-notes:
+    container_name: ${SOVEREIGN_NOTES_CONTAINER_NAME:-sovereign-notes-local}
     ports:
-      - "${V_NOTE_PORT:-8443}:443"
-      - "${V_NOTE_METRICS_PORT:-9090}:9090"
+      - "${SOVEREIGN_NOTES_PORT:-8443}:443"
+      - "${SOVEREIGN_NOTES_METRICS_PORT:-9090}:9090"
     networks: !override
-      - v-note-net
+      - sovereign-notes-net
     labels: !override
       - traefik.enable=false
     # No sovereign-config server locally: blank the access URL so that layer is
-    # skipped, and supply every group from the plain VNOTE__* env layer instead.
+    # skipped, and supply every group from the plain SOVEREIGN_NOTES__* env layer instead.
     # Multi-word leaf segments are kebab-case to match sovereign-config paths.
     secrets: !override []
     environment:
       SOVEREIGN_CONFIG_ACCESS_URL_FILE: ""
-      VNOTE__DATABASE__HOST: postgres
-      VNOTE__DATABASE__PORT: "5432"
-      VNOTE__DATABASE__NAME: v_note
-      VNOTE__DATABASE__USER: v_note
-      VNOTE__DATABASE__PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (deploy/.env locally)}
-      VNOTE__OIDC__ISSUER-URL: ${OIDC_ISSUER_URL:?Set OIDC_ISSUER_URL (deploy/compose.env)}
-      VNOTE__OIDC__AUTHORIZE-URL: ${OIDC_AUTHORIZE_URL:-}
-      VNOTE__OIDC__CLIENT-ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID (deploy/compose.env)}
-      VNOTE__OIDC__REDIRECT-URI: ${OIDC_REDIRECT_URI:?Set OIDC_REDIRECT_URI (deploy/compose.env)}
-      VNOTE__OIDC__REQUIRED-SCOPE: ${REQUIRED_SCOPE:?Set REQUIRED_SCOPE (deploy/compose.env)}
+      SOVEREIGN_NOTES__DATABASE__HOST: postgres
+      SOVEREIGN_NOTES__DATABASE__PORT: "5432"
+      SOVEREIGN_NOTES__DATABASE__NAME: sovereign_notes
+      SOVEREIGN_NOTES__DATABASE__USER: sovereign_notes
+      SOVEREIGN_NOTES__DATABASE__PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (deploy/.env locally)}
+      SOVEREIGN_NOTES__OIDC__ISSUER-URL: ${OIDC_ISSUER_URL:?Set OIDC_ISSUER_URL (deploy/compose.env)}
+      SOVEREIGN_NOTES__OIDC__AUTHORIZE-URL: ${OIDC_AUTHORIZE_URL:-}
+      SOVEREIGN_NOTES__OIDC__CLIENT-ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID (deploy/compose.env)}
+      SOVEREIGN_NOTES__OIDC__REDIRECT-URI: ${OIDC_REDIRECT_URI:?Set OIDC_REDIRECT_URI (deploy/compose.env)}
+      SOVEREIGN_NOTES__OIDC__REQUIRED-SCOPE: ${REQUIRED_SCOPE:?Set REQUIRED_SCOPE (deploy/compose.env)}
       # Unset by default — mock OIDC has no end-session endpoint — but forwarded so
       # pointing local compose at real Authentik gets RP-initiated logout.
-      VNOTE__OIDC__END-SESSION-URL: ${OIDC_END_SESSION_URL:-}
-      VNOTE__OBSERVABILITY__ENVIRONMENT: ${APP_ENV:-dev}
+      SOVEREIGN_NOTES__OIDC__END-SESSION-URL: ${OIDC_END_SESSION_URL:-}
+      SOVEREIGN_NOTES__OBSERVABILITY__ENVIRONMENT: ${APP_ENV:-dev}
       # Unset by default (no local collector), but forwarded so a developer can
       # export traces without editing this file. Keeps the pre-migration variable
       # name so anything already exporting it keeps working; blank means "absent",
       # which correctly leaves trace export disabled.
-      VNOTE__OBSERVABILITY__OTLP-ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      VNOTE__ANDROID__ASSETLINKS-JSON: ${ASSETLINKS_JSON:-}
+      SOVEREIGN_NOTES__OBSERVABILITY__OTLP-ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      SOVEREIGN_NOTES__ANDROID__ASSETLINKS-JSON: ${ASSETLINKS_JSON:-}
       # Client telemetry (#439): unset, clients are told nothing and send
       # nothing. See the otlp-collector-oidc service below.
-      VNOTE__CLIENT-TELEMETRY__ENDPOINT: ${CLIENT_TELEMETRY_ENDPOINT:-}
+      SOVEREIGN_NOTES__CLIENT-TELEMETRY__ENDPOINT: ${CLIENT_TELEMETRY_ENDPOINT:-}
     depends_on:
       mock-oidc:
         condition: service_started
@@ -68,20 +68,20 @@ services:
   # right behaviour for "no backend here"; point OTEL_EXPORTER_OTLP_ENDPOINT at
   # your own collector to see the output.
   otlp-collector-oidc:
-    container_name: ${V_NOTE_CONTAINER_NAME:-v-note-local}-otlp-collector-oidc
+    container_name: ${SOVEREIGN_NOTES_CONTAINER_NAME:-sovereign-notes-local}-otlp-collector-oidc
     ports:
       - "${OTLP_INGEST_PORT:-4318}:4318"
     environment:
       OIDC_AUDIENCE: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID (deploy/compose.env)}
       OIDC_DISCOVERY_RETRY: 5s
-      CORS_ALLOWED_ORIGINS: https://localhost:${V_NOTE_PORT:-8443}
+      CORS_ALLOWED_ORIGINS: https://localhost:${SOVEREIGN_NOTES_PORT:-8443}
       LOG_OUTPUT: stdout
     networks: !override
-      - v-note-net
+      - sovereign-notes-net
     labels: !override
       - traefik.enable=false
 
 volumes:
-  v-note-db:
-    name: ${DB_VOLUME:-v-note-local-db}
+  sovereign-notes-db:
+    name: ${DB_VOLUME:-sovereign-notes-local-db}
     external: false

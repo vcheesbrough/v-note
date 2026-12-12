@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "v-note API v10",
+    "title": "sovereign-notes API v10",
     "description": "The operations of protocol version `v10`, all under `/api/v10/`. A client uses them only after `POST /api/versions` (see `/api/openapi.json`) has listed `v10`; once the version is retired every route here answers `426` `version_not_served`.\n\nProtected operations take the OIDC access token either as a bearer token (the Android app) or in the session cookie the browser sign-in sets (the web app).\n\nThe two realtime routes are WebSocket upgrades and appear here only as the HTTP request that opens them. The frames they carry are specified by the JSON Schemas in the repository's `schemas/` directory, which with the fixtures in `contracts/fixtures/` remain the source of truth for every message's JSON.\n\nAn error response's body is a short `text/plain` message for a person reading a log. It is not part of the contract: clients act on the status alone.",
     "version": "v10"
   },

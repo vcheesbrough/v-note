@@ -31,9 +31,9 @@ pub const TEST_RSA_E: &str = "AQAB";
 pub fn test_auth_config() -> AuthConfig {
     AuthConfig {
         issuer_url: "http://mock-oidc:8080/default".to_string(),
-        client_id: "v-note-test".to_string(),
+        client_id: "sovereign-notes-test".to_string(),
         redirect_uri: "https://app:443/auth/callback".to_string(),
-        required_scope: "v-note:test:access".to_string(),
+        required_scope: "sovereign-notes:test:access".to_string(),
         end_session_url: None,
         authorize_endpoint: "http://mock-oidc:8080/default/authorize".to_string(),
         token_endpoint: "http://mock-oidc:8080/default/token".to_string(),

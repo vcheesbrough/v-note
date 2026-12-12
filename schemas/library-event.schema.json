@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://v-note/schemas/library-event.schema.json",
+  "$id": "https://sovereign-notes/schemas/library-event.schema.json",
   "title": "LibraryEvent",
   "oneOf": [
     {

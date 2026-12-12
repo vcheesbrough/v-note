@@ -48,7 +48,7 @@ CLI_IMAGE = re.compile(
 )
 DEPLOY = ".woodpecker/verify-tag-deploy.yml"
 BUILDS = (".woodpecker/web.yml", ".woodpecker/android.yml")
-IMAGES = ["registry.desync.link/v-note", "registry.desync.link/v-note-android"]
+IMAGES = ["registry.desync.link/sovereign-notes", "registry.desync.link/sovereign-notes-android"]
 DEV_CHANGING = {
     "apply-authentik-blueprint-dev",
     "attach-sqltool-outpost-dev",
@@ -69,7 +69,7 @@ SMOKES = {
 # Anything touching shared infrastructure must be caught on the build path too,
 # not only the steps named above: the blueprint plugin, the deploy image, or a
 # secret that writes somewhere.
-WRITE_SECRETS = {"authentik_api_token", "grafana_api_token", "v_note_devops_sovereign_access_url"}
+WRITE_SECRETS = {"authentik_api_token", "grafana_api_token", "sovereign_notes_devops_sovereign_access_url"}
 # A step "writes .release-tag" when it names the file other than to read it.
 READS_RELEASE_TAG = re.compile(r"\$\$?\(cat \.release-tag\)|cat \.release-tag")
 
@@ -231,10 +231,10 @@ def check(docs, raws):
        "smoke-android-live-dev builds only the emulator target (never the Gradle builder)")
     ok("< scripts/smoke-android-live.sh" in commands,
        "smoke-android-live-dev runs scripts/smoke-android-live.sh in the emulator image")
-    ok('-e V_NOTE_RELEASE="$$(cat .release-tag)"' in commands,
+    ok('-e SOVEREIGN_NOTES_RELEASE="$$(cat .release-tag)"' in commands,
        "smoke-android-live-dev checks the APK against the release resolve chose")
-    ok((android.get("environment") or {}).get("V_NOTE_HOST")
-       == (steps.get("deploy-dev", {}).get("environment") or {}).get("V_NOTE_HOST"),
+    ok((android.get("environment") or {}).get("SOVEREIGN_NOTES_HOST")
+       == (steps.get("deploy-dev", {}).get("environment") or {}).get("SOVEREIGN_NOTES_HOST"),
        "smoke-android-live-dev smokes the host deploy-dev deploys")
     ok(not secrets(android), "smoke-android-live-dev holds no secret (it signs nobody in)")
     build_android = docs[".woodpecker/android.yml"]["steps"].get("build-android", {})
@@ -329,8 +329,8 @@ def android_smoke_ignores_resolve(d):
 
 
 def android_smoke_with_a_secret(d):
-    step(d, DEPLOY, "smoke-android-live-dev")["environment"]["V_NOTE_SMOKE_PASSWORD"] = {
-        "from_secret": "v_note_dev_smoke_password"
+    step(d, DEPLOY, "smoke-android-live-dev")["environment"]["SOVEREIGN_NOTES_SMOKE_PASSWORD"] = {
+        "from_secret": "sovereign_notes_dev_smoke_password"
     }
 
 

@@ -16,13 +16,13 @@ This pipeline is **standalone**. It does not depend on the push workflows (`.woo
 Woodpecker runs the `review` step when:
 
 - **Event:** `pull_request` (open, sync, reopen)
-- **Repo:** `vcheesbrough/v-note` must be registered in Woodpecker and have this pipeline enabled
+- **Repo:** `vcheesbrough/sovereign-notes` must be registered in Woodpecker and have this pipeline enabled
 
 The agent fetches the PR diff via the GitHub API, runs Claude Code headless with the repo prompt, and posts a GitHub review (summary + optional inline comments).
 
 ## Required secrets
 
-Woodpecker YAML uses `from_secret: <name>`. Values are **not** stored in Woodpecker itself — the Woodpecker secret broker serves them from **sovereign-config**. Add or rotate values under **`/woodpecker/repos/vcheesbrough/v-note/`** (same pattern as bored: `/woodpecker/repos/vcheesbrough/<repo>/`).
+Woodpecker YAML uses `from_secret: <name>`. Values are **not** stored in Woodpecker itself — the Woodpecker secret broker serves them from **sovereign-config**. Add or rotate values under **`/woodpecker/repos/vcheesbrough/sovereign-notes/`** (same pattern as bored: `/woodpecker/repos/vcheesbrough/<repo>/`).
 
 | Secret | Env var in container | Purpose |
 | --- | --- | --- |
@@ -37,13 +37,13 @@ Woodpecker YAML uses `from_secret: <name>`. Values are **not** stored in Woodpec
 
 ## GitHub App
 
-The reviewer authenticates as a **GitHub App** (not a PAT). The app must be **installed on `vcheesbrough/v-note`** with at least:
+The reviewer authenticates as a **GitHub App** (not a PAT). The app must be **installed on `vcheesbrough/sovereign-notes`** with at least:
 
 - Pull requests: read & write (post reviews and comments)
 - Contents: read (fetch changed files)
 - Metadata: read
 
-If v-note shares the same app as bored/mini-config, add a **new installation** or extend the existing installation to include `vcheesbrough/v-note` and use the matching `pr_reviewer_gh_app_installation_id` for this repo’s sovereign-config path.
+If Sovereign Notes shares the same app as bored/mini-config, add a **new installation** or extend the existing installation to include `vcheesbrough/sovereign-notes` and use the matching `pr_reviewer_gh_app_installation_id` for this repo’s sovereign-config path.
 
 ## Disabling quickly
 

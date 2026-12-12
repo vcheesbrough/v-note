@@ -1,14 +1,14 @@
-# Agent guide — v-note
+# Agent guide — Sovereign Notes
 
-This file holds the **v-note-specific** working rules. The machine-global rules
+This file holds the **sovereign-notes-specific** working rules. The machine-global rules
 common to every repo — Kanban/bored workflow, iteration & versioning defaults,
 branching & git safety, CI-after-push, PR self-review + comment loop, test
 coverage, and MCP/secrets discipline — live in the shared **agent-shared
 baseline**, imported on this machine via `~/.codex/AGENTS.md` and
 `~/.claude/CLAUDE.md`. **Read that baseline first;** this file only records what
-is specific to v-note or overrides the baseline.
+is specific to Sovereign Notes or overrides the baseline.
 
-If you change a v-note rule, change it here — there is no parallel copy.
+If you change a Sovereign Notes rule, change it here — there is no parallel copy.
 Cross-repo rules change in `agent-shared`, not here.
 
 **Product, stack, and architecture** live in [`docs/PLAN.md`](docs/PLAN.md) —
@@ -21,8 +21,8 @@ treat that document as the spec source of truth. **Repository overview** is in
 
 | Item | Value |
 | --- | --- |
-| **Local path** | `/home/vincent/dev/v-note` |
-| **Remote / `gh` repo** | [vcheesbrough/v-note](https://github.com/vcheesbrough/v-note) |
+| **Local path** | `/home/vincent/dev/sovereign-notes` |
+| **Remote / `gh` repo** | [vcheesbrough/sovereign-notes](https://github.com/vcheesbrough/sovereign-notes) |
 | **Trunk** | `master` |
 | **Layout** | **Monorepo** (server, SPA, Android, deploy, schemas — when scaffolded) |
 | **License** | **PolyForm Noncommercial 1.0.0** — see [`LICENSE`](LICENSE), [`LICENSE-TIER.md`](LICENSE-TIER.md) |
@@ -57,8 +57,8 @@ runbook, expected paths, and out-of-scope — not the repo. **One deliverable pe
 request** — ticket update **or** plan update **or** implementation. **Verify
 before writing** facts into a card/plan by reading **this repo's** pipeline,
 plugins, and scripts; do not copy formats from **bored** or other repos unless
-v-note uses the same mechanism. Use placeholders like **`{release}`** and define
-them once (v-note: the release-versions plugin's **`version`** step (build) or
+Sovereign Notes uses the same mechanism. Use placeholders like **`{release}`** and define
+them once (sovereign-notes: the release-versions plugin's **`version`** step (build) or
 **`resolve`** step (deployment) → **`.release-tag`**, plain semver
 `MAJOR.MINOR.PATCH`).
 
@@ -68,9 +68,9 @@ implementation in the same turn unless the user then asks to start work.
 
 ### bored MCP — repo note
 
-`bored` MCP is used for **v-notes** board task tracking and shares the same
+`bored` MCP is used for task tracking on the Kanban board above and shares the same
 `bored-mcp` binary as the bored product repo (rebuild `cargo build -p mcp --release`
-in the [bored](/home/vincent/dev/bored) repo when MCP **code** changes). v-note
+in the [bored](/home/vincent/dev/bored) repo when MCP **code** changes). Sovereign Notes
 has **no repo-shipped MCP launcher** during bootstrap.
 
 ---
@@ -89,7 +89,7 @@ has **no repo-shipped MCP launcher** during bootstrap.
 ## 2. CI / pipelines (repo specifics)
 
 Run the **`ci-watch`** skill (baseline §4) once push CI exists. Skill
-parameters: `OWNER=vcheesbrough`, `REPO=v-note`. Repo specifics:
+parameters: `OWNER=vcheesbrough`, `REPO=sovereign-notes`. Repo specifics:
 
 - **PR review agent — disabled, do not rely on it.**
   [`.woodpecker/pr-review.yml`](.woodpecker/pr-review.yml) is gated behind
@@ -127,7 +127,7 @@ parameters: `OWNER=vcheesbrough`, `REPO=v-note`. Repo specifics:
   'refs/builds/*'` (built). Agents may start dev deployments (Woodpecker API, as
   the MCP has no deploy action) when a card's change needs the live check.
   `smoke-web-live-dev` (#179) signs in to dev through the **real** Authentik as
-  the blueprint's `v-note-smoke-dev` user and inks a page (`e2e/live/`, its own
+  the blueprint's `sovereign-notes-smoke-dev` user and inks a page (`e2e/live/`, its own
   Playwright config — never part of the mock-IdP suite); it fails the deployment.
   `smoke-android-live-dev` (#457) installs the APK dev serves on an API 36
   emulator, starts it and waits for the app's own `/health` verdict on dev
@@ -146,8 +146,8 @@ parameters: `OWNER=vcheesbrough`, `REPO=v-note`. Repo specifics:
   workflow wait on unrelated slow steps (#320). Reproduce commands per
   [`docs/DEV.md`](docs/DEV.md):
   - `just rust-ci lint` / `just rust-ci test` (`Dockerfile.rust-ci`, as the `lint` / `rust-test` steps)
-  - `docker build -f Dockerfile.web -t v-note:ci-local --secret id=github_token,env=GITHUB_TOKEN .`
-  - `TEST_IMAGE=v-note:ci-local docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml up --build --force-recreate --abort-on-container-exit --exit-code-from playwright`
+  - `docker build -f Dockerfile.web -t sovereign-notes:ci-local --secret id=github_token,env=GITHUB_TOKEN .`
+  - `TEST_IMAGE=sovereign-notes:ci-local docker compose -f e2e/docker-compose.test.yml -f e2e/docker-compose.android-apk.test.yml up --build --force-recreate --abort-on-container-exit --exit-code-from playwright`
   - **All push workflows, including `e2e-web` and both Android lanes, must be green** before an iteration is done.
   - **Lane keys skip unchanged tests (#467, #476).** The lane-skip plugin
     hashes exactly what each lane reads (the files the lane's `.dockerignore`
@@ -175,10 +175,10 @@ parameters: `OWNER=vcheesbrough`, `REPO=v-note`. Repo specifics:
   on it and its one step is `failure: ignore`, so it can never fail or hold up
   a build (`scripts/test-code-vitals-workflow.sh`, in `checks`); a missed run
   is caught up by the next. It is a code-vitals plugin step configured here
-  (#569, code-vitals README § Measuring a repo): its `settings:` are v-note's
+  (#569, code-vitals README § Measuring a repo): its `settings:` are Sovereign Notes'
   measurement config (trunk, version sources, area rules), and code-vitals'
   deployments re-read them from this file, so they live nowhere else. Changing
-  the area rules needs a new `areas.version`, which re-measures v-note's
+  the area rules needs a new `areas.version`, which re-measures Sovereign Notes'
   history. It runs the moving `code-vitals-plugin:stable` tag (code-vitals'
   approved digest-pinning exception) and takes `code_vitals_prod_writer_password`
   from the broker's shared layer.
@@ -211,21 +211,21 @@ parameters: `OWNER=vcheesbrough`, `REPO=v-note`. Repo specifics:
     policy, and widening the policy is a token-exposure review. **Never put
     `security-headers@docker` (or any Traefik middleware that sets a CSP) back
     on the app router**: Traefik replaces the app's header, silently.
-  - **The image is pinned and unproven.** v-note is its first real deployment.
-    Every behaviour v-note relies on is asserted against the pinned tag in
+  - **The image is pinned and unproven.** Sovereign Notes is its first real deployment.
+    Every behaviour Sovereign Notes relies on is asserted against the pinned tag in
     `e2e/tests/client-telemetry.spec.ts`; a gap is fixed upstream in
     `vcheesbrough/otlp-collector-oidc` and re-pinned, **never** worked around
     here (no proxy, no rewriting in the app). Bump the pin in both compose files.
 - **Telemetry deviations from the cross-repo `observability` contract**
   (recorded per its §2, "Deviations are recorded"; written down by #417, which
-  changed none of them). v-note predates the contract; this list is what
+  changed none of them). Sovereign Notes predates the contract; this list is what
   grandfathers it, and each line says what closing it would take:
   1. **Metrics are scraped, not pushed.** `/metrics` on `:9090` plus the shared
      Prometheus label contract (Docker `observability.*` labels). Closing it
      needs an OTLP metric exporter, a stable `service.instance.id` (absent
      today), and the collector promoting the resource to series labels.
   2. **Telemetry is configured by product keys, not the standard `OTEL_*`
-     variables** — `VNOTE__OBSERVABILITY__OTLP-*`, and the `otlp-log-filter`
+     variables** — `SOVEREIGN_NOTES__OBSERVABILITY__OTLP-*`, and the `otlp-log-filter`
      #417 added. Closing it means reading the standard variables instead; a
      per-signal log filter has no standard variable, so that one key stays
      whatever happens.
@@ -250,6 +250,20 @@ parameters: `OWNER=vcheesbrough`, `REPO=v-note`. Repo specifics:
      itself; a failed or dropped batch shows only as a `warn` on the
      `opentelemetry*` targets on stdout. Closing it means wrapping the
      exporters to count what they drop and exporting that counter.
+- **`migrate` (#658), temporary.** `sovereign-notes-server migrate` is a
+  one-shot step that exists only in `deploy/docker-compose.legacy-db.yml`, which
+  dev's `COMPOSE_FILE` lists until the pre-rename stack is removed. Steps, in
+  order: legacy import (copies the pre-rename database into the new volume
+  once, read-only on the old side, row counts verified), then schema. Its only
+  privileged credential is the old database's password, a compose secret file
+  from `LEGACY_POSTGRES_PASSWORD` in `/sovereign-notes/devops/dev/compose`. The
+  server still applies migrations at startup; the full `migrations` contract is
+  not adopted. `docs/DEPLOY.md` → *The rename to Sovereign Notes*.
+- **The old product name is banned (#658).** `scripts/test-no-old-name.sh`
+  (`checks`) fails on any spelling of it in a path or a file. Its allowlist is
+  the legacy import overlay and the bored board's slug, nothing else; the board
+  keeps its old slug until the user renames it, after which a chore replaces
+  the links and drops that entry.
 - Until push CI exists, run **local** sanity checks when you touch code
   (`cargo check`, `trunk build`, Gradle tasks) — only after those trees exist.
 
@@ -262,7 +276,7 @@ Run the **`pr-review-loop`** skill (baseline §5: Part A hands the review to the
 triage loop; treat remote review agents — Woodpecker `pr-review`, Cursor
 Automation — as supplementary and unreliable, and note that `pr-review` is
 currently disabled outright, see §2). Skill parameters: `OWNER=vcheesbrough`,
-`REPO=v-note`. Review criteria are the baseline five plus the E2E policy in §2 —
+`REPO=sovereign-notes`. Review criteria are the baseline five plus the E2E policy in §2 —
 there is no repo rubric file. The squash-merge + branch-cleanup below is
 repo-specific and runs at ship time (not part of the skill).
 

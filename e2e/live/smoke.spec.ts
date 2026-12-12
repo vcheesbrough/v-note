@@ -20,9 +20,9 @@ import { isAbandonedSmokePage, smokeTitle } from './leftovers';
 // Nothing here may print the password: no logging of env, and the config keeps
 // tracing off because a trace records every `fill`.
 
-const username = required('V_NOTE_SMOKE_USERNAME');
-const password = required('V_NOTE_SMOKE_PASSWORD');
-const expectedEmail = required('V_NOTE_SMOKE_EMAIL');
+const username = required('SOVEREIGN_NOTES_SMOKE_USERNAME');
+const password = required('SOVEREIGN_NOTES_SMOKE_PASSWORD');
+const expectedEmail = required('SOVEREIGN_NOTES_SMOKE_EMAIL');
 const baseURL = required('BASE_URL');
 const appHost = new URL(baseURL).hostname;
 

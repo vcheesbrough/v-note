@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use protocol::Paper;
 use sqlx::PgPool;
 
-/// A paper no version of v-note has had.
+/// A paper no version of Sovereign Notes has had.
 const MADE_UP_PAPER: &str = "ruled-margin-huge";
 
 /// Assert `table`'s paper CHECK admits exactly `Paper::ALL`.

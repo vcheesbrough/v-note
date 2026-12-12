@@ -18,10 +18,10 @@
 # is never printed: no `set -x`, and nothing below echoes the environment.
 #
 # Usage (see docs/DEPLOY.md → Post-deploy smoke for running it by hand):
-#   V_NOTE_HOST=v-notes-dev.desync.link \
-#   V_NOTE_SMOKE_USERNAME=v-note-smoke-dev \
-#   V_NOTE_SMOKE_EMAIL=v-note-smoke-dev@smoke.invalid \
-#   V_NOTE_SMOKE_PASSWORD=… ./scripts/smoke-web-live.sh
+#   SOVEREIGN_NOTES_HOST=sovereign-notes-dev.desync.link \
+#   SOVEREIGN_NOTES_SMOKE_USERNAME=sovereign-notes-smoke-dev \
+#   SOVEREIGN_NOTES_SMOKE_EMAIL=sovereign-notes-smoke-dev@smoke.invalid \
+#   SOVEREIGN_NOTES_SMOKE_PASSWORD=… ./scripts/smoke-web-live.sh
 
 set -euo pipefail
 
@@ -32,14 +32,14 @@ fail() {
   exit 1
 }
 
-HOST="${V_NOTE_HOST:-}"
-[ -n "$HOST" ] || fail "V_NOTE_HOST must be set (e.g. v-notes-dev.desync.link)"
-[ -n "${V_NOTE_SMOKE_USERNAME:-}" ] || fail "V_NOTE_SMOKE_USERNAME must be set"
-[ -n "${V_NOTE_SMOKE_EMAIL:-}" ] || fail "V_NOTE_SMOKE_EMAIL must be set"
+HOST="${SOVEREIGN_NOTES_HOST:-}"
+[ -n "$HOST" ] || fail "SOVEREIGN_NOTES_HOST must be set (e.g. sovereign-notes-dev.desync.link)"
+[ -n "${SOVEREIGN_NOTES_SMOKE_USERNAME:-}" ] || fail "SOVEREIGN_NOTES_SMOKE_USERNAME must be set"
+[ -n "${SOVEREIGN_NOTES_SMOKE_EMAIL:-}" ] || fail "SOVEREIGN_NOTES_SMOKE_EMAIL must be set"
 # Named but never shown. An empty value is how a missing broker leaf would look
 # if Woodpecker ever stopped refusing it, and signing in with it would fail as a
 # confusing "wrong password" deep inside the spec.
-[ -n "${V_NOTE_SMOKE_PASSWORD:-}" ] || fail "V_NOTE_SMOKE_PASSWORD must be set (Woodpecker secret v_note_dev_smoke_password)"
+[ -n "${SOVEREIGN_NOTES_SMOKE_PASSWORD:-}" ] || fail "SOVEREIGN_NOTES_SMOKE_PASSWORD must be set (Woodpecker secret sovereign_notes_dev_smoke_password)"
 
 ATTEMPTS="${SMOKE_ATTEMPTS:-10}"
 DELAY="${SMOKE_DELAY:-6}"

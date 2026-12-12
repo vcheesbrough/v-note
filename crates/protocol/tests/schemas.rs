@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 
 /// The `$id` prefix every schema declares; `$ref`s between schemas resolve
 /// relative to it.
-const SCHEMA_BASE: &str = "https://v-note/schemas/";
+const SCHEMA_BASE: &str = "https://sovereign-notes/schemas/";
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")

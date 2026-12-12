@@ -8,20 +8,20 @@ export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/c
 export ADB_INSTALL_TIMEOUT=120
 
 ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-36}"
-AVD_NAME="${AVD_NAME:-vnote-ci-api-${ANDROID_API_LEVEL}}"
+AVD_NAME="${AVD_NAME:-sovereign-notes-ci-api-${ANDROID_API_LEVEL}}"
 SYSTEM_IMAGE="${SYSTEM_IMAGE:-system-images;android-${ANDROID_API_LEVEL};google_apis;x86_64}"
 BOOT_TIMEOUT_SEC="${BOOT_TIMEOUT_SEC:-900}"
 APP_APK="${APP_APK:-/workspace/android/app/build/outputs/apk/dev/debug/app-dev-debug.apk}"
 TEST_APK="${TEST_APK:-/workspace/android/app/build/outputs/apk/androidTest/dev/debug/app-dev-debug-androidTest.apk}"
 # The app's own runner (#464): AndroidJUnitRunner plus the loopback-only network
 # guard. Must match testInstrumentationRunner in android/app/build.gradle.kts.
-TEST_RUNNER="${TEST_RUNNER:-link.desync.vnote.dev.test/link.desync.vnote.VNoteTestRunner}"
+TEST_RUNNER="${TEST_RUNNER:-link.desync.sovereignnotes.dev.test/link.desync.sovereignnotes.SovereignNotesTestRunner}"
 # Measurement fixtures are run by hand against a real device, never by CI. They
 # are excluded here rather than skipped at runtime, because the result check
 # below treats *any* negative status code as a failure — including the -4 an
 # assumption failure reports. Keeping that check strict is the point: a test
 # that silently stops running must not leave CI green.
-EXCLUDED_ANNOTATION="${EXCLUDED_ANNOTATION:-link.desync.vnote.MeasurementFixture}"
+EXCLUDED_ANNOTATION="${EXCLUDED_ANNOTATION:-link.desync.sovereignnotes.MeasurementFixture}"
 
 ensure_avd() {
   if avdmanager list avd 2>/dev/null | grep -q "Name: ${AVD_NAME}"; then

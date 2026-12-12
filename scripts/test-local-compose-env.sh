@@ -7,7 +7,7 @@
 # says why. Every other case here is secondary to "a second run keeps it".
 #
 # POSIX sh, not bash: this runs in the `docker:27-cli` CI image (no bash, no
-# python) alongside test-deploy-v-note.sh.
+# python) alongside test-deploy-sovereign-notes.sh.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

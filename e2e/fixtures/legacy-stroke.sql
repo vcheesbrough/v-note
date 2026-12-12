@@ -1,7 +1,7 @@
 INSERT INTO pages (id, owner_id, title, created_at, updated_at, ink_revision)
 VALUES (
     'page_legacy_v2',
-    'v-note-test-service-account',
+    'sovereign-notes-test-service-account',
     'Legacy protocol 2 page',
     '2026-07-01T12:00:00Z',
     '2026-07-01T12:00:00Z',
@@ -22,7 +22,7 @@ SET strokes = EXCLUDED.strokes;
 INSERT INTO pages (id, owner_id, title, created_at, updated_at, ink_revision)
 VALUES (
     'page_revision_history',
-    'v-note-test-service-account',
+    'sovereign-notes-test-service-account',
     'Revision migration fixture',
     '2026-07-01T12:00:00Z',
     '2026-07-01T12:00:00Z',

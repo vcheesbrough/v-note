@@ -109,7 +109,7 @@ check() {
 run_mode() {
   echo "$1" > "$WORK/mode"
   set +e
-  V_NOTE_HOST="127.0.0.1:${PORT}" \
+  SOVEREIGN_NOTES_HOST="127.0.0.1:${PORT}" \
   SMOKE_SCHEME=http \
   SMOKE_IDP_HOST=stub-idp.invalid \
   SMOKE_ATTEMPTS="${ATTEMPTS_OVERRIDE:-1}" \
