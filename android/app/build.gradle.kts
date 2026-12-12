@@ -124,11 +124,6 @@ android {
         debug {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
-            // Coverage of the JVM unit tests (#338): attaches the JaCoCo agent to the
-            // unit-test tasks and adds `create*UnitTestCoverageReport`. It leaves the
-            // APK alone. Never turn on `enableAndroidTestCoverage` here: that one
-            // rewrites the app's classes, and this build type is the APK that ships.
-            enableUnitTestCoverage = true
         }
         release {
             // Client telemetry's `code.*` attributes (#453, telemetry/CallSite.kt)
@@ -245,31 +240,6 @@ abstract class SyncVersionFromWorkspace : DefaultTask() {
 
 tasks.register<SyncVersionFromWorkspace>("syncVersionFromWorkspace") {
     workspaceRoot.set(repoRoot)
-}
-
-// The coverage report CI shows (#338). JaCoCo writes HTML and XML only and CI keeps
-// no artifacts, so this prints the XML as a table in the build log. No outputs on
-// purpose: it must print on every build, also when the report itself came from cache.
-abstract class PrintCoverageSummary : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val report: RegularFileProperty
-
-    @get:Input
-    abstract val title: Property<String>
-
-    @TaskAction
-    fun print() {
-        logger.lifecycle(CoverageSummary.render(title.get(), report.get().asFile.readText()))
-    }
-}
-
-tasks.register<PrintCoverageSummary>("devDebugUnitTestCoverageSummary") {
-    group = "verification"
-    description = "Prints the devDebug unit-test coverage report as a table."
-    dependsOn("createDevDebugUnitTestCoverageReport")
-    title.set("Android unit tests (devDebug)")
-    report.set(layout.buildDirectory.file("reports/coverage/test/dev/debug/report.xml"))
 }
 
 tasks.matching { it.name.startsWith("pre") && it.name.contains("Build") }.configureEach {
