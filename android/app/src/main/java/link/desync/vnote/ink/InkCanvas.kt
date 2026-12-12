@@ -19,6 +19,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -93,10 +98,27 @@ internal fun InkCanvas(
                 .clipToBounds()
                 .background(Color.White)
                 .testTag("ink-canvas")
+                .pointerInput(input) { awaitPenLeavingCanvas(input) }
                 .pointerInteropFilter { event -> input.onMotionEvent(event) },
     ) {
         CommittedInkLayer(input, paper, strokes)
         LiveInkLayer(input, drawingStyle, eraserRadiusPx)
+    }
+}
+
+// A hovering pen that moves off the canvas, onto the top bar or the palette,
+// leaves range there, where the canvas hears nothing more of it (#691). The
+// interop filter only sees raw events, so Compose's own Exit is watched here,
+// in the Final pass: after the filter has handled the same event.
+private suspend fun PointerInputScope.awaitPenLeavingCanvas(input: CanvasInputController) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Final)
+            if (event.type != PointerEventType.Exit) continue
+            event.changes
+                .firstOrNull { it.type == PointerType.Stylus || it.type == PointerType.Eraser }
+                ?.let { input.onPenLeftCanvas(it.uptimeMillis) }
+        }
     }
 }
 

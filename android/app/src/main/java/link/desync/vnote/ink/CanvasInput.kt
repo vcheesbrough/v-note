@@ -176,6 +176,12 @@ internal class CanvasInputController(
         pen.forget()
     }
 
+    // Compose says the hovering pen left the canvas: off its edge, or out of
+    // range over it. The canvas will not see that pen's button again.
+    fun onPenLeftCanvas(eventTime: Long) {
+        pen.leave(eventTime)
+    }
+
     private fun onHover(
         event: MotionEvent,
         action: Int,
@@ -229,6 +235,7 @@ internal class CanvasInputController(
         if (action == MotionEvent.ACTION_DOWN) {
             router.reset()
             stylus.clear()
+            pen.streamStarted()
         }
         // The side-button latch outlives a button let go where the canvas
         // cannot see it (#691). A contact long after the pen was last seen is

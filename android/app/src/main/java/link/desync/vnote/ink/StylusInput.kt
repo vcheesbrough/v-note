@@ -139,8 +139,29 @@ internal class PenPresence {
         action: Int,
         eventTime: Long,
     ) {
-        hovering = action != MotionEvent.ACTION_HOVER_EXIT
+        when (action) {
+            MotionEvent.ACTION_HOVER_EXIT -> hovering = false
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                hovering = true
+                touching = false
+            }
+            // A button event says the pen is in range, not where: one pressed
+            // mid-stroke must not leave it hovering once it lifts.
+            else -> hovering = hovering || !touching
+        }
         lastSeenAt = eventTime
+    }
+
+    // The pen left the canvas while hovering: off its edge, or out of range.
+    fun leave(eventTime: Long) {
+        hovering = false
+        lastSeenAt = eventTime
+    }
+
+    // A stream starts with nothing down, so a lift the canvas missed cannot
+    // leave the pen touching.
+    fun streamStarted() {
+        touching = false
     }
 
     fun land(eventTime: Long) {
