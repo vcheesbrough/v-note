@@ -39,14 +39,17 @@ const PASSED_THROUGH: &[&str] = &[
     "PROTOCOL_VERSION",
     "REQUEST_ID_HEADER",
     "is_page_id",
-    // ---- Wire types of protocol 9, passed through ----
+    // ---- Wire types of protocol 10, passed through ----
     "CreatePageRequest",
+    "DrawingSettings",
+    "DrawingSettingsUpdate",
     "FORBIDDEN_ERROR",
     "HealthResponse",
     "LibraryEvent",
     "ListPagesResponse",
     "MeResponse",
     "PAGE_DELETED_ERROR",
+    "PEN_TOOL_ID",
     "PageClientMessage",
     "PageIds",
     "PageReplay",
@@ -62,6 +65,7 @@ const PASSED_THROUGH: &[&str] = &[
     "TelemetryConfigResponse",
     "ThumbnailMetadata",
     "TombstoneBatch",
+    "ToolPreset",
 ];
 
 fn source_files(dir: &Path, out: &mut Vec<PathBuf>) {

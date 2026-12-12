@@ -39,6 +39,9 @@ interface Dialer {
 
     fun telemetryConfig(): ApiRoute
 
+    // The user's drawing settings (#260).
+    val drawingSettings: ApiRoute
+
     fun libraryChannel(): ApiRoute
 
     fun pageChannel(pageId: String): ApiRoute
@@ -59,11 +62,11 @@ fun thumbnailParts(url: String): Pair<String, String>? =
             sourceSeq
     }
 
-// Protocol 9, under `/api/v9`.
-internal object V9Dialer : Dialer {
-    private const val ROOT = "/api/v9"
+// Protocol 10, under `/api/v10`.
+internal object V10Dialer : Dialer {
+    private const val ROOT = "/api/v10"
 
-    override val version = ApiVersion.V9
+    override val version = ApiVersion.V10
 
     override fun me() = ApiRoute.fixed("$ROOT/me")
 
@@ -84,7 +87,11 @@ internal object V9Dialer : Dialer {
 
     override fun telemetryConfig() = ApiRoute.fixed("$ROOT/telemetry/config")
 
-    override fun libraryChannel() = ApiRoute.fixed("$ROOT/realtime")
+    override val drawingSettings = ApiRoute.fixed("$ROOT/settings/drawing")
+
+    // The app asks for the user's drawing-settings events (#260); a client
+    // that does not ask — the web app — is never sent them.
+    override fun libraryChannel() = ApiRoute("$ROOT/realtime?drawing_settings=true", "$ROOT/realtime")
 
     override fun pageChannel(pageId: String) = ApiRoute("$ROOT/pages/$pageId/realtime", "$ROOT/pages/{page_id}/realtime")
 }
@@ -120,7 +127,7 @@ class VersionedTransport private constructor(
                 version,
                 baseUrl.trimEnd('/'),
                 when (version) {
-                    ApiVersion.V9 -> V9Dialer
+                    ApiVersion.V10 -> V10Dialer
                 },
             )
     }

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://v-note/schemas/drawing-settings-update.schema.json",
+  "title": "DrawingSettingsUpdate",
+  "description": "PATCH /settings/drawing (#260, protocol 10): a change to some of the user's drawing settings. What it does not name is left as it is. `crates/protocol::DrawingSettingsUpdate` is the source of truth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "client_id",
+    "client_seq"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "tools"
+      ]
+    },
+    {
+      "required": [
+        "new_page_paper"
+      ]
+    }
+  ],
+  "properties": {
+    "client_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{8,64}$",
+      "description": "The installation that made the change: an id it mints once and keeps."
+    },
+    "client_seq": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807,
+      "description": "That installation's own counter, higher for every change it makes. An update at or below the highest already applied for client_id is answered with the settings as they stand and not applied."
+    },
+    "tools": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Tools to configure, replacing the preset of each tool id named; an id at most once.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "style"
+        ],
+        "properties": {
+          "id": {
+            "const": "pen",
+            "description": "Which tool this configures. Only the pen exists in protocol 10."
+          },
+          "style": {
+            "$ref": "stroke-style.schema.json"
+          }
+        }
+      }
+    },
+    "new_page_paper": {
+      "enum": [
+        "none",
+        "ruled-margin-narrow",
+        "ruled-margin-wide",
+        "ruled-narrow",
+        "ruled-wide",
+        "squared-small",
+        "squared-large"
+      ],
+      "description": "The paper new pages start with, when it changes."
+    }
+  }
+}

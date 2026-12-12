@@ -246,7 +246,7 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
         assertEquals("the previous identity's changes are gone", 0, store.outbox.read.unsyncedCount())
         awaitTag("create-page-button")
         // The new identity's library loads with its token: sync is running.
-        composeRule.waitUntil(timeoutMillis = 10_000) { usedTheNewToken().contains("/api/v9/pages") }
+        composeRule.waitUntil(timeoutMillis = 10_000) { usedTheNewToken().contains("/api/v10/pages") }
         assertEquals(
             "nothing used the new token before the user confirmed",
             emptyList<String>(),
@@ -280,7 +280,7 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.url.encodedPath
                 val withTheNewToken = request.headers["Authorization"] == "Bearer $NEW_TOKEN"
-                if (withTheNewToken && path == "/api/v9/me") {
+                if (withTheNewToken && path == "/api/v10/me") {
                     meAskedAt.compareAndSet(0L, SystemClock.elapsedRealtime())
                     meAsks.incrementAndGet()
                     return whoSignedIn()
@@ -291,13 +291,13 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
                         tokenRequests.incrementAndGet()
                         json("""{"access_token":"$NEW_TOKEN","refresh_token":"new-refresh","expires_in":3600}""")
                     }
-                    "/api/v9/me" -> json("""{"sub":"${PREVIOUS.sub}","email":"${PREVIOUS.email}"}""")
+                    "/api/v10/me" -> json("""{"sub":"${PREVIOUS.sub}","email":"${PREVIOUS.email}"}""")
                     // The page is the previous identity's: another's library is empty.
-                    "/api/v9/pages" -> {
+                    "/api/v10/pages" -> {
                         val pages = if (withTheNewToken && signsInAs != PREVIOUS) JSONArray() else JSONArray().put(pageJson())
                         json(JSONObject().put("pages", pages).toString())
                     }
-                    "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
+                    "/api/v10/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
                     PAGE_CHANNEL -> {
                         pageUpgrades.incrementAndGet()
                         MockResponse(code = 503)
@@ -373,6 +373,6 @@ class IdentitySwitchWhileSyncingInstrumentedTest {
                 createdAt = "2026-11-28T00:00:00Z",
                 updatedAt = "2026-11-28T00:00:00Z",
             )
-        val PAGE_CHANNEL = "/api/v9/pages/${PAGE.id}/realtime"
+        val PAGE_CHANNEL = "/api/v10/pages/${PAGE.id}/realtime"
     }
 }

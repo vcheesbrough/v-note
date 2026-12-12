@@ -344,8 +344,8 @@ class SyncEngineInstrumentedTest {
         object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.url.encodedPath
-                if (!path.startsWith("/api/v9/pages/") || !path.endsWith("/realtime")) return MockResponse(code = 404)
-                val pageId = path.removePrefix("/api/v9/pages/").removeSuffix("/realtime")
+                if (!path.startsWith("/api/v10/pages/") || !path.endsWith("/realtime")) return MockResponse(code = 404)
+                val pageId = path.removePrefix("/api/v10/pages/").removeSuffix("/realtime")
                 upgrades.getOrPut(pageId) { AtomicInteger() }.incrementAndGet()
                 return if (pageId in
                     purged

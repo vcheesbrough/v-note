@@ -1,4 +1,4 @@
-//! The `v9` shim: protocol 9's routes, under `/api/v9`.
+//! The `v10` shim: protocol 10's routes, under `/api/v10`.
 //!
 //! Every operation's wire shape is the one `routes` and `realtime` already
 //! speak, so the shim is the route table and its [`Mount`] — there is nothing
@@ -23,20 +23,20 @@ use crate::AppState;
 use crate::auth::auth_middleware;
 
 pub(crate) const VERSION: Version = Version {
-    name: "v9",
+    name: "v10",
     deprecated_at: None,
     shim,
     document,
 };
 
-/// Where v9's operations answer, and what they say about themselves there.
-pub(crate) const MOUNT: Mount = Mount::new("/api/v9", protocol::PROTOCOL_VERSION);
+/// Where v10's operations answer, and what they say about themselves there.
+pub(crate) const MOUNT: Mount = Mount::new("/api/v10", protocol::PROTOCOL_VERSION);
 
 fn shim(state: &AppState) -> Router {
     operations(state, MOUNT)
 }
 
-/// Protocol 9's operations, relative to wherever `mount` says they answer.
+/// Protocol 10's operations, relative to wherever `mount` says they answer.
 pub(crate) fn operations(state: &AppState, mount: Mount) -> Router {
     let protected = Router::from(protected_routes()).route_layer(middleware::from_fn_with_state(
         state.clone(),
@@ -50,7 +50,7 @@ pub(crate) fn operations(state: &AppState, mount: Mount) -> Router {
         .with_state(state.clone())
 }
 
-/// Protocol 9's OpenAPI document, its paths relative to the version's root:
+/// Protocol 10's OpenAPI document, its paths relative to the version's root:
 /// the same three tables [`operations`] routes. What the middleware adds to
 /// the protected ones — the credentials, and its `401` and `403` — is added
 /// here, where the middleware is, rather than restated on every handler.
@@ -87,6 +87,10 @@ fn protected_routes() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(crate::routes::pages::purge_page))
         .routes(routes!(crate::routes::pages::get_thumbnail))
+        .routes(routes!(
+            crate::routes::settings::get_drawing_settings,
+            crate::routes::settings::update_drawing_settings
+        ))
         .routes(routes!(crate::realtime::realtime_ticket))
         .routes(routes!(crate::routes::telemetry_config::telemetry_config))
 }

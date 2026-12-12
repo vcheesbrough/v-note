@@ -1,12 +1,12 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "v-note API v9",
-    "description": "The operations of protocol version `v9`, all under `/api/v9/`. A client uses them only after `POST /api/versions` (see `/api/openapi.json`) has listed `v9`; once the version is retired every route here answers `426` `version_not_served`.\n\nProtected operations take the OIDC access token either as a bearer token (the Android app) or in the session cookie the browser sign-in sets (the web app).\n\nThe two realtime routes are WebSocket upgrades and appear here only as the HTTP request that opens them. The frames they carry are specified by the JSON Schemas in the repository's `schemas/` directory, which with the fixtures in `contracts/fixtures/` remain the source of truth for every message's JSON.\n\nAn error response's body is a short `text/plain` message for a person reading a log. It is not part of the contract: clients act on the status alone.",
-    "version": "v9"
+    "title": "v-note API v10",
+    "description": "The operations of protocol version `v10`, all under `/api/v10/`. A client uses them only after `POST /api/versions` (see `/api/openapi.json`) has listed `v10`; once the version is retired every route here answers `426` `version_not_served`.\n\nProtected operations take the OIDC access token either as a bearer token (the Android app) or in the session cookie the browser sign-in sets (the web app).\n\nThe two realtime routes are WebSocket upgrades and appear here only as the HTTP request that opens them. The frames they carry are specified by the JSON Schemas in the repository's `schemas/` directory, which with the fixtures in `contracts/fixtures/` remain the source of truth for every message's JSON.\n\nAn error response's body is a short `text/plain` message for a person reading a log. It is not part of the contract: clients act on the status alone.",
+    "version": "v10"
   },
   "paths": {
-    "/api/v9/bin": {
+    "/api/v10/bin": {
       "get": {
         "tags": [
           "bin"
@@ -101,7 +101,7 @@
         ]
       }
     },
-    "/api/v9/bin/{page_id}": {
+    "/api/v10/bin/{page_id}": {
       "delete": {
         "tags": [
           "bin"
@@ -147,7 +147,7 @@
         ]
       }
     },
-    "/api/v9/me": {
+    "/api/v10/me": {
       "get": {
         "tags": [
           "session"
@@ -183,7 +183,7 @@
         ]
       }
     },
-    "/api/v9/meta": {
+    "/api/v10/meta": {
       "get": {
         "tags": [
           "meta"
@@ -205,7 +205,7 @@
         }
       }
     },
-    "/api/v9/pages": {
+    "/api/v10/pages": {
       "get": {
         "tags": [
           "pages"
@@ -313,7 +313,7 @@
         ]
       }
     },
-    "/api/v9/pages/{page_id}": {
+    "/api/v10/pages/{page_id}": {
       "get": {
         "tags": [
           "pages"
@@ -410,7 +410,7 @@
         ]
       }
     },
-    "/api/v9/pages/{page_id}/realtime": {
+    "/api/v10/pages/{page_id}/realtime": {
       "get": {
         "tags": [
           "realtime"
@@ -468,7 +468,7 @@
         ]
       }
     },
-    "/api/v9/pages/{page_id}/restore": {
+    "/api/v10/pages/{page_id}/restore": {
       "post": {
         "tags": [
           "bin"
@@ -521,7 +521,7 @@
         ]
       }
     },
-    "/api/v9/pages/{page_id}/thumbnails/{source_seq}": {
+    "/api/v10/pages/{page_id}/thumbnails/{source_seq}": {
       "get": {
         "tags": [
           "pages"
@@ -584,7 +584,7 @@
         ]
       }
     },
-    "/api/v9/realtime": {
+    "/api/v10/realtime": {
       "get": {
         "tags": [
           "realtime"
@@ -601,6 +601,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "drawing_settings",
+            "in": "query",
+            "description": "`true` to also be sent `drawing-settings-changed` when the caller's drawing settings change. Absent or `false`, the settings are never sent on this socket.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -608,7 +617,7 @@
             "description": "Switching protocols: the library channel is open."
           },
           "400": {
-            "description": "Not a well-formed WebSocket upgrade."
+            "description": "Not a well-formed WebSocket upgrade, or a `drawing_settings` that is not `true` or `false`."
           },
           "401": {
             "description": "No ticket or bearer token, or one that is spent, expired or invalid."
@@ -627,7 +636,7 @@
         ]
       }
     },
-    "/api/v9/realtime-ticket": {
+    "/api/v10/realtime-ticket": {
       "post": {
         "tags": [
           "realtime"
@@ -663,7 +672,102 @@
         ]
       }
     },
-    "/api/v9/telemetry/config": {
+    "/api/v10/settings/drawing": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "The caller's drawing settings",
+        "description": "The pen preset and the paper new pages start with, as they follow the caller from device to device. A caller who has never changed a setting is answered the defaults, at revision `0`.",
+        "operationId": "get_drawing_settings",
+        "responses": {
+          "200": {
+            "description": "The settings, whole.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrawingSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "The token lacks the scope this deployment requires."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Change the caller's drawing settings",
+        "description": "Changes the settings the body names and leaves the rest. Updates are applied in the order the server receives them. An update whose `client_seq` is not above the highest already applied for its `client_id` — a duplicate, a retry whose answer was lost, or one that was overtaken — is not applied. Either way the answer is the settings as they now stand. An applied update is sent to the caller's library sockets that asked for it, as `drawing-settings-changed`.",
+        "operationId": "update_drawing_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrawingSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The settings as they now stand, whether or not this update was applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrawingSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not valid JSON."
+          },
+          "401": {
+            "description": "No token was sent, or it is expired or otherwise invalid."
+          },
+          "403": {
+            "description": "The token lacks the scope this deployment requires."
+          },
+          "415": {
+            "description": "The request is not `Content-Type: application/json`."
+          },
+          "422": {
+            "description": "The JSON does not have the request's shape, or names a value that is not accepted: an unknown paper or tool, a style outside the stroke style's rules, a malformed `client_id`, a `client_seq` below 1, or nothing to change. Nothing was stored."
+          },
+          "500": {
+            "description": "The database operation failed."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "session_cookie": []
+          }
+        ]
+      }
+    },
+    "/api/v10/telemetry/config": {
       "get": {
         "tags": [
           "telemetry"
@@ -724,6 +828,72 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "DrawingSettings": {
+        "type": "object",
+        "description": "A user's drawing settings, as `GET /settings/drawing` answers them and the\n`drawing-settings-changed` library event carries them. Always whole: every\ntool this version knows is in `tools`, changed or not.",
+        "required": [
+          "revision",
+          "tools",
+          "new_page_paper"
+        ],
+        "properties": {
+          "new_page_paper": {
+            "$ref": "#/components/schemas/Paper",
+            "description": "The paper a page the user creates starts with."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Counts the updates applied to this user's settings; `0` for a user who\nhas never changed any. A device keeps the highest it has seen and\nignores anything older, so a late answer or event never rolls it back.",
+            "minimum": 0
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolPreset"
+            },
+            "description": "The configured tools, one per tool id."
+          }
+        }
+      },
+      "DrawingSettingsUpdate": {
+        "type": "object",
+        "description": "`PATCH /settings/drawing`: a change to some of the settings. What it does\nnot name is left as it is, so two devices changing different settings never\nundo each other.",
+        "required": [
+          "client_id",
+          "client_seq"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The installation that made the change: an id it mints once and keeps\n(8 to 64 of `A-Z a-z 0-9 _ -`). Only ever compared for equality."
+          },
+          "client_seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "That installation's own counter, from `1`, higher for every change it\nmakes. An update at or below the highest already applied for\n`client_id` is not applied.",
+            "minimum": 0
+          },
+          "new_page_paper": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Paper",
+                "description": "The paper new pages start with, when it changes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolPreset"
+            },
+            "description": "Tools to configure, replacing the preset of each tool id named."
           }
         }
       },
@@ -871,6 +1041,51 @@
           }
         }
       },
+      "SolidRoundParameters": {
+        "type": "object",
+        "required": [
+          "color",
+          "width",
+          "cap_style",
+          "join_style"
+        ],
+        "properties": {
+          "cap_style": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "join_style": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "StrokeStyle": {
+        "type": "object",
+        "required": [
+          "tool_kind",
+          "style_version",
+          "parameters"
+        ],
+        "properties": {
+          "parameters": {
+            "$ref": "#/components/schemas/SolidRoundParameters"
+          },
+          "style_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "tool_kind": {
+            "type": "string"
+          }
+        }
+      },
       "TelemetryConfigResponse": {
         "type": "object",
         "description": "`GET /api/telemetry/config` (#439): where a signed-in client sends its OTLP,\nand the credential to send it with. Only ever a `200` body — an environment\nwith client telemetry off answers `204` with no body, which a client treats\nexactly like a failed fetch: telemetry is never initialised.\n\nAdditive: no protocol bump. A client talking to a server that predates the\nroute gets a `404`, which is \"no configuration\" by the same rule.",
@@ -977,6 +1192,23 @@
             }
           }
         ]
+      },
+      "ToolPreset": {
+        "type": "object",
+        "description": "One configured tool: which tool, and the style it draws with.",
+        "required": [
+          "id",
+          "style"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Which tool this configures. Only [`PEN_TOOL_ID`] exists in protocol 10."
+          },
+          "style": {
+            "$ref": "#/components/schemas/StrokeStyle"
+          }
+        }
       }
     },
     "securitySchemes": {

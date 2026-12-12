@@ -43,7 +43,7 @@ fn request_id() -> String {
 ///
 /// `route` is the *template*, never the concrete path: a span attribute with an
 /// id in it is fine, but this one is also how spans are grouped, and
-/// `/api/v9/pages/abc123` as a name makes every page its own operation.
+/// `/api/v10/pages/abc123` as a name makes every page its own operation.
 ///
 /// `location` is the request function that asked (#453), handed down by
 /// [`call`], so the span is not located at the one line every `http.client`

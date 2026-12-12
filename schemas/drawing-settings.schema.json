@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://v-note/schemas/drawing-settings.schema.json",
+  "title": "DrawingSettings",
+  "description": "A user's drawing settings (#260, protocol 10), always whole: the answer of GET and PATCH /settings/drawing and the payload of the drawing-settings-changed library event. `crates/protocol::DrawingSettings` is the source of truth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "revision",
+    "tools",
+    "new_page_paper"
+  ],
+  "properties": {
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Counts the updates applied to this user's settings; 0 for a user who has never changed any. A device ignores settings older than the newest it has seen."
+    },
+    "tools": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The configured tools, one per tool id.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "style"
+        ],
+        "properties": {
+          "id": {
+            "const": "pen",
+            "description": "Which tool this configures. Only the pen exists in protocol 10."
+          },
+          "style": {
+            "$ref": "stroke-style.schema.json"
+          }
+        }
+      }
+    },
+    "new_page_paper": {
+      "enum": [
+        "none",
+        "ruled-margin-narrow",
+        "ruled-margin-wide",
+        "ruled-narrow",
+        "ruled-wide",
+        "squared-small",
+        "squared-large"
+      ],
+      "description": "The paper a page the user creates starts with."
+    }
+  }
+}

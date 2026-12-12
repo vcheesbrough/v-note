@@ -110,11 +110,11 @@ class IncompatibleVersionInstrumentedTest {
         assertNotNull("the session is kept", tokenStore.accessToken())
         assertEquals("only the handshake was asked", setOf("POST /api/versions"), received.toSet())
 
-        serving = "v9"
+        serving = "v10"
         composeRule.onNodeWithText("Retry").performClick()
         awaitTag("create-page-button")
 
-        // Mid-session, the server is redeployed without v9: the channel
+        // Mid-session, the server is redeployed without v10: the channel
         // drops, and its reconnect is refused.
         serving = "v9000"
         received.clear()

@@ -1,6 +1,7 @@
 package link.desync.vnote.library
 
 import link.desync.vnote.ink.Paper
+import link.desync.vnote.model.DrawingSettings
 import link.desync.vnote.model.LibraryEvent
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.model.ThumbnailMetadata
@@ -149,6 +150,16 @@ class LibraryPagesTest {
         assertEquals(thumbnail, bin.binApplying(LibraryEvent.PageThumbnailUpdated("b", thumbnail)).single().thumbnail)
         assertSame(bin, bin.binApplying(LibraryEvent.PageCreated(page("c", "2026-07-22T12:00:00Z"))))
         assertSame(bin, bin.binApplying(LibraryEvent.PageUpdated("b", "2026-07-22T13:00:00Z")))
+    }
+
+    // #260: the user's drawing settings are no page event.
+    @Test
+    fun aDrawingSettingsEventChangesNeitherList() {
+        val pages = listOf(page("a", "2026-07-22T10:00:00Z"))
+        val event = LibraryEvent.DrawingSettingsChanged(DrawingSettings(revision = 1))
+
+        assertSame(pages, pages.applying(event))
+        assertSame(pages, pages.binApplying(event))
     }
 
     private fun page(

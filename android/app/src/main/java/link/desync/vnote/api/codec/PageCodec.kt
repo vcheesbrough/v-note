@@ -65,6 +65,7 @@ internal fun decodeLibraryEvent(json: JSONObject): LibraryEvent =
                 json.getString("page_id"),
                 json.getString("updated_at"),
             )
+        "drawing-settings-changed" -> LibraryEvent.DrawingSettingsChanged(decodeDrawingSettings(json.getJSONObject("settings")))
         else -> error("Unknown realtime event type: $type")
     }
 

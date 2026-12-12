@@ -6,7 +6,7 @@ import { isAbandonedSmokePage, smokeTitle } from './leftovers';
 // pipeline steps smoke-web-live-* in .woodpecker/verify-tag-deploy.yml.
 //
 // One test, in order, because each step needs the session the previous one
-// built and the point is the whole journey a user makes: sign in → /api/v9/me →
+// built and the point is the whole journey a user makes: sign in → /api/v10/me →
 // create a page → commit a stroke → both survive a reload → delete (to the bin,
 // then permanently, #631) → sign out.
 //
@@ -35,9 +35,9 @@ test('a real user signs in, inks a page that persists, and signs out', async ({ 
       await expect(page.locator('summary[aria-label="Open main menu"]')).toBeVisible({ timeout: 15_000 });
     });
 
-    await test.step('GET /api/v9/me returns the smoke user', async () => {
-      const me = await context.request.get('/api/v9/me');
-      expect(me.status(), '/api/v9/me with the session the real login set').toBe(200);
+    await test.step('GET /api/v10/me returns the smoke user', async () => {
+      const me = await context.request.get('/api/v10/me');
+      expect(me.status(), '/api/v10/me with the session the real login set').toBe(200);
       const body = await me.json();
       expect(typeof body.sub === 'string' && body.sub.length > 0, 'a subject').toBeTruthy();
       expect(body.email, 'the identity is the blueprint smoke user').toBe(expectedEmail);
@@ -47,7 +47,7 @@ test('a real user signs in, inks a page that persists, and signs out', async ({ 
       const now = Date.now();
       // Live pages and binned ones alike: a run killed between the two steps
       // of `deletePage` leaves its page in the bin.
-      for (const leftover of [...(await listPages(context)), ...(await listPages(context, '/api/v9/bin'))]) {
+      for (const leftover of [...(await listPages(context)), ...(await listPages(context, '/api/v10/bin'))]) {
         if (isAbandonedSmokePage(leftover.title, now)) {
           await deletePage(context, leftover.id);
         }
@@ -56,7 +56,7 @@ test('a real user signs in, inks a page that persists, and signs out', async ({ 
 
     const title = smokeTitle(Date.now(), Math.random().toString(16).slice(2, 10));
     await test.step('create a page; it is in the library after a reload', async () => {
-      const created = await context.request.post('/api/v9/pages', { data: { title } });
+      const created = await context.request.post('/api/v10/pages', { data: { title } });
       expect(created.status()).toBe(201);
       pageId = (await created.json()).page.id as string;
 
@@ -100,7 +100,7 @@ test('a real user signs in, inks a page that persists, and signs out', async ({ 
       await deletePage(context, pageId!);
       deleted = true;
       expect((await listPages(context)).some((p) => p.id === pageId)).toBe(false);
-      expect((await listPages(context, '/api/v9/bin')).some((p) => p.id === pageId)).toBe(false);
+      expect((await listPages(context, '/api/v10/bin')).some((p) => p.id === pageId)).toBe(false);
     });
 
     await test.step('sign out ends the session', async () => {
@@ -115,8 +115,8 @@ test('a real user signs in, inks a page that persists, and signs out', async ({ 
       expect(logout.status(), '/auth/logout redirects').toBe(303);
       const session = (await context.cookies(baseURL)).find((c) => c.name === 'auth' && c.value !== '');
       expect(session, 'the session cookie is cleared').toBeFalsy();
-      const me = await context.request.get('/api/v9/me');
-      expect(me.status(), '/api/v9/me after sign-out').toBe(401);
+      const me = await context.request.get('/api/v10/me');
+      expect(me.status(), '/api/v10/me after sign-out').toBe(401);
     });
   } finally {
     // Cleanup on failure. Best effort: the assertion that failed is the one to
@@ -194,19 +194,19 @@ async function currentFlowStages(page: Page): Promise<string[]> {
   });
 }
 
-/// Deletes a page for good (#631): `DELETE /api/v9/pages/{id}` only moves it to
+/// Deletes a page for good (#631): `DELETE /api/v10/pages/{id}` only moves it to
 /// the bin, and the smoke user's bin is never emptied otherwise. Both steps are
 /// idempotent, so a page already binned or already gone passes.
 async function deletePage(context: BrowserContext, pageId: string) {
-  const binned = await context.request.delete(`/api/v9/pages/${pageId}`);
+  const binned = await context.request.delete(`/api/v10/pages/${pageId}`);
   expect([204, 410]).toContain(binned.status());
-  const purged = await context.request.delete(`/api/v9/bin/${pageId}`);
+  const purged = await context.request.delete(`/api/v10/bin/${pageId}`);
   expect(purged.status()).toBe(204);
 }
 
 async function listPages(
   context: BrowserContext,
-  uri = '/api/v9/pages',
+  uri = '/api/v10/pages',
 ): Promise<Array<{ id: string; title: string }>> {
   const res = await context.request.get(uri);
   expect(res.status()).toBe(200);
@@ -214,7 +214,7 @@ async function listPages(
 }
 
 async function realtimeTicket(context: BrowserContext): Promise<string> {
-  const res = await context.request.post('/api/v9/realtime-ticket');
+  const res = await context.request.post('/api/v10/realtime-ticket');
   expect(res.status()).toBe(200);
   return (await res.json()).ticket;
 }
@@ -249,7 +249,7 @@ async function driveSocket(
 ): Promise<{ opened: boolean; messages: any[] }> {
   return page.evaluate(
     async ({ pageId, ticket, messages }) => {
-      const url = `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
+      const url = `${location.origin.replace(/^http/, 'ws')}/api/v10/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
       const ws = new WebSocket(url);
       const received: any[] = [];
       ws.addEventListener('message', (event) => {

@@ -1,6 +1,7 @@
 package link.desync.vnote.library
 
 import link.desync.vnote.api.ConnectionFailure
+import link.desync.vnote.model.DrawingSettings
 import link.desync.vnote.store.LocalStore
 import link.desync.vnote.sync.ErrorClass
 import link.desync.vnote.sync.SyncStatus
@@ -17,6 +18,10 @@ internal class LibraryLocal(
     private val kick: () -> Unit = {},
     private val retryNow: () -> Unit = kick,
 ) {
+    // The user's drawing settings changed on some device (#260): told by the
+    // library channel, which carries them, to whoever keeps them.
+    var onDrawingSettings: (DrawingSettings) -> Unit = {}
+
     fun onLocalEdit() {
         status?.refresh()
         kick()

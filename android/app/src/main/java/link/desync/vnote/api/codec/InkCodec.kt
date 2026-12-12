@@ -104,7 +104,7 @@ internal fun encodeStroke(stroke: Stroke): JSONObject {
         .put("points", pointsArray)
 }
 
-private fun decodeStrokeStyle(json: JSONObject): StrokeStyle {
+internal fun decodeStrokeStyle(json: JSONObject): StrokeStyle {
     val parameters = json.getJSONObject("parameters")
     return StrokeStyle(
         toolKind = json.getString("tool_kind"),
@@ -119,7 +119,7 @@ private fun decodeStrokeStyle(json: JSONObject): StrokeStyle {
     )
 }
 
-private fun encodeStrokeStyle(style: StrokeStyle): JSONObject =
+internal fun encodeStrokeStyle(style: StrokeStyle): JSONObject =
     JSONObject()
         .put("tool_kind", style.toolKind)
         .put("style_version", style.styleVersion)

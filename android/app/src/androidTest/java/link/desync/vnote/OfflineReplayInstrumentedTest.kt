@@ -28,7 +28,6 @@ import link.desync.vnote.api.hostOf
 import link.desync.vnote.auth.AuthConfig
 import link.desync.vnote.auth.AuthRepository
 import link.desync.vnote.auth.TokenStore
-import link.desync.vnote.ink.DrawingToolPreferences
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.store.LocalStore
 import link.desync.vnote.store.OpState
@@ -107,7 +106,6 @@ class OfflineReplayInstrumentedTest {
     private val environmentRule =
         object : ExternalResource() {
             override fun before() {
-                DrawingToolPreferences.clear(context)
                 batches[PAGE_ID] = CopyOnWriteArrayList()
                 startServer(java.net.ServerSocket(0).use { it.localPort })
                 val serverUrl = server.url("/").toString().removeSuffix("/")
@@ -127,7 +125,6 @@ class OfflineReplayInstrumentedTest {
                 clients.forEach { it.shutdown() }
                 silentServer?.close()
                 if (::tokenStore.isInitialized) tokenStore.clear()
-                DrawingToolPreferences.clear(context)
                 if (::server.isInitialized && !serverClosed) server.close()
             }
         }
@@ -824,14 +821,14 @@ class OfflineReplayInstrumentedTest {
                 }
                 return when {
                     path == "/health" -> json("""{"status":"ok"}""")
-                    path == "/api/v9/me" -> json("""{"sub":"replay-user","email":"test@example.com"}""")
-                    path == "/api/v9/pages" && request.method == "POST" -> create(JSONObject(request.body?.utf8().orEmpty()))
+                    path == "/api/v10/me" -> json("""{"sub":"replay-user","email":"test@example.com"}""")
+                    path == "/api/v10/pages" && request.method == "POST" -> create(JSONObject(request.body?.utf8().orEmpty()))
                     // A permanently deleted page is not in the library any more.
-                    path == "/api/v9/pages" ->
+                    path == "/api/v10/pages" ->
                         json(JSONObject().put("pages", JSONArray().apply { if (PAGE_ID !in purged) put(pageJson(PAGE_ID)) }).toString())
-                    path == "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(libraryChannel()).build()
-                    path.startsWith("/api/v9/pages/") && path.endsWith("/realtime") -> {
-                        val pageId = path.removePrefix("/api/v9/pages/").removeSuffix("/realtime")
+                    path == "/api/v10/realtime" -> MockResponse.Builder().webSocketUpgrade(libraryChannel()).build()
+                    path.startsWith("/api/v10/pages/") && path.endsWith("/realtime") -> {
+                        val pageId = path.removePrefix("/api/v10/pages/").removeSuffix("/realtime")
                         if (pageId in purged) {
                             purgedUpgrades.incrementAndGet()
                             MockResponse(code = 410)

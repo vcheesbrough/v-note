@@ -170,8 +170,8 @@ class ThumbnailOfflineInstrumentedTest {
         object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.url.encodedPath) {
-                    "/api/v9/me" -> json("""{"sub":"thumbnail-user","email":"test@example.com"}""")
-                    "/api/v9/pages" ->
+                    "/api/v10/me" -> json("""{"sub":"thumbnail-user","email":"test@example.com"}""")
+                    "/api/v10/pages" ->
                         json(
                             """{"pages":[{"id":"$PAGE_ID","title":"",""" +
                                 """"created_at":"2026-11-25T00:00:00Z","updated_at":"2026-11-25T00:00:00Z",""" +
@@ -184,7 +184,7 @@ class ThumbnailOfflineInstrumentedTest {
                             .addHeader("Content-Type", "image/png")
                             .body(Buffer().write(solidPng(android.graphics.Color.RED)))
                             .build()
-                    "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(libraryListener()).build()
+                    "/api/v10/realtime" -> MockResponse.Builder().webSocketUpgrade(libraryListener()).build()
                     else -> MockResponse(code = 404)
                 }
         }
@@ -217,7 +217,7 @@ class ThumbnailOfflineInstrumentedTest {
 
     private companion object {
         const val PAGE_ID = "page_thumbnail"
-        const val THUMBNAIL_URL = "/api/v9/pages/$PAGE_ID/thumbnails/3"
+        const val THUMBNAIL_URL = "/api/v10/pages/$PAGE_ID/thumbnails/3"
         const val TIMEOUT_MILLIS = 15_000L
     }
 }

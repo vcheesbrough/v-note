@@ -16,7 +16,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import link.desync.vnote.api.ApiClient
 import link.desync.vnote.api.OkHttpApiClient
 import link.desync.vnote.auth.TokenStore
-import link.desync.vnote.ink.DrawingToolPreferences
 import link.desync.vnote.ink.PageInkSession
 import link.desync.vnote.ink.PageStatusKind
 import link.desync.vnote.model.Stroke
@@ -71,7 +70,6 @@ class SyncStatusIconInstrumentedTest {
         object : ExternalResource() {
             override fun before() {
                 val context = InstrumentationRegistry.getInstrumentation().targetContext
-                DrawingToolPreferences.clear(context)
                 server = MockWebServer()
                 server.dispatcher = dispatcher()
                 server.start(InetAddress.getByName("127.0.0.1"), 0)
@@ -97,7 +95,6 @@ class SyncStatusIconInstrumentedTest {
                 MainActivity.apiClientFactory = null
                 if (::apiClient.isInitialized) apiClient.shutdown()
                 if (::tokenStore.isInitialized) tokenStore.clear()
-                DrawingToolPreferences.clear(InstrumentationRegistry.getInstrumentation().targetContext)
                 if (::server.isInitialized) server.close()
             }
         }
@@ -268,14 +265,14 @@ class SyncStatusIconInstrumentedTest {
         object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.url.encodedPath) {
-                    "/api/v9/me" -> json("""{"sub":"banner-test-user","email":"test@example.com"}""")
-                    "/api/v9/pages" ->
+                    "/api/v10/me" -> json("""{"sub":"banner-test-user","email":"test@example.com"}""")
+                    "/api/v10/pages" ->
                         json(
                             """{"pages":[{"id":"$PAGE_ID","title":"Banner test",""" +
                                 """"created_at":"2026-11-19T00:00:00Z","updated_at":"2026-11-19T00:00:00Z"}]}""",
                         )
-                    "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
-                    "/api/v9/pages/$PAGE_ID/realtime" -> pageUpgrade()
+                    "/api/v10/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
+                    "/api/v10/pages/$PAGE_ID/realtime" -> pageUpgrade()
                     else -> MockResponse(code = 404)
                 }
         }

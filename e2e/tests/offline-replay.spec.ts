@@ -19,17 +19,17 @@ test.describe('offline replay', () => {
     const pageId = clientPageId();
 
     // The body Android sends for a page created offline.
-    const first = await request.post('/api/v9/pages', { data: { id: pageId, title: '', paper: 'none' } });
+    const first = await request.post('/api/v10/pages', { data: { id: pageId, title: '', paper: 'none' } });
     expect(first.status(), 'the first create makes the page').toBe(201);
     const created = (await first.json()).page;
     expect(created.id).toBe(pageId);
 
-    const again = await request.post('/api/v9/pages', { data: { id: pageId, title: '', paper: 'none' } });
+    const again = await request.post('/api/v10/pages', { data: { id: pageId, title: '', paper: 'none' } });
     expect(again.status(), 'a replayed create returns the page it made').toBe(200);
     expect((await again.json()).page).toEqual(created);
     expect((await listedIds(request)).filter((id) => id === pageId)).toHaveLength(1);
 
-    const invalid = await request.post('/api/v9/pages', { data: { id: 'page_NOT-HEX', paper: 'none' } });
+    const invalid = await request.post('/api/v10/pages', { data: { id: 'page_NOT-HEX', paper: 'none' } });
     expect(invalid.status(), 'a malformed client id is refused').toBe(400);
 
     await page.goto('/', { waitUntil: 'load' });
@@ -52,12 +52,12 @@ test.describe('offline replay', () => {
     expect(replay.last_seq).toBe(echoA.seq);
     await closeSocket(page, 'c');
 
-    await request.delete(`/api/v9/pages/${pageId}`);
+    await request.delete(`/api/v10/pages/${pageId}`);
   });
 
   test('edits owed across a server outage mid-session are each stored exactly once', async ({ page, request }) => {
     const pageId = clientPageId();
-    const made = await request.post('/api/v9/pages', { data: { id: pageId, title: '', paper: 'none' } });
+    const made = await request.post('/api/v10/pages', { data: { id: pageId, title: '', paper: 'none' } });
     expect(made.status()).toBe(201);
 
     // The device reaches the server through an edge the test can take away:
@@ -122,7 +122,7 @@ test.describe('offline replay', () => {
       await closeSocket(page, 'check');
     } finally {
       await edge.down();
-      await request.delete(`/api/v9/pages/${pageId}`);
+      await request.delete(`/api/v10/pages/${pageId}`);
     }
   });
 });
@@ -220,7 +220,7 @@ async function tryOpenSocket(page: Page, request: APIRequestContext, name: strin
       w.__replayMessages ??= {};
       w.__replayMessages[name] = [];
       const ws = new WebSocket(
-        `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`,
+        `${location.origin.replace(/^http/, 'ws')}/api/v10/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`,
       );
       ws.addEventListener('message', (event) => w.__replayMessages[name].push(JSON.parse(event.data)));
       w.__replaySockets[name] = ws;
@@ -270,13 +270,13 @@ async function sendAndAwait(
 }
 
 async function listedIds(request: APIRequestContext): Promise<string[]> {
-  const response = await request.get('/api/v9/pages');
+  const response = await request.get('/api/v10/pages');
   expect(response.status()).toBe(200);
   return (await response.json()).pages.map((p: { id: string }) => p.id);
 }
 
 async function realtimeTicket(ctx: APIRequestContext): Promise<string> {
-  const res = await ctx.post('/api/v9/realtime-ticket');
+  const res = await ctx.post('/api/v10/realtime-ticket');
   expect(res.status()).toBe(200);
   return (await res.json()).ticket;
 }

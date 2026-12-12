@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://v-note/schemas/stroke-style.schema.json",
+  "title": "StrokeStyle",
+  "description": "A drawing style (`crates/protocol::StrokeStyle`): what a stroke snapshots at stylus-down, and what a tool preset in the user's drawing settings holds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tool_kind",
+    "style_version",
+    "parameters"
+  ],
+  "properties": {
+    "tool_kind": {
+      "type": "string",
+      "const": "solid_round",
+      "description": "Rendering model discriminator. Only `solid_round` exists today."
+    },
+    "style_version": {
+      "type": "integer",
+      "const": 2,
+      "description": "2 = pressure-modulated nib; points MAY carry pressure. The only accepted version. 1 meant a constant-width nib on which pressure was forbidden; it was retired in iteration 48 and is permanently invalid, never reused."
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "color",
+        "width",
+        "cap_style",
+        "join_style"
+      ],
+      "properties": {
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-F]{6}$",
+          "description": "Opaque sRGB hex, uppercase, e.g. #006400 (crates/protocol rejects lowercase)."
+        },
+        "width": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 32.0,
+          "description": "Nib diameter in world logical px (the full-pressure diameter); 1.0..32.0 in 0.5 steps."
+        },
+        "cap_style": {
+          "type": "string",
+          "const": "round"
+        },
+        "join_style": {
+          "type": "string",
+          "const": "round"
+        }
+      }
+    }
+  }
+}

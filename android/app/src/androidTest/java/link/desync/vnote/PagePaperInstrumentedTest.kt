@@ -13,9 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import link.desync.vnote.api.ApiClient
 import link.desync.vnote.api.OkHttpApiClient
 import link.desync.vnote.auth.TokenStore
-import link.desync.vnote.ink.DrawingToolPreferences
 import link.desync.vnote.ink.Paper
-import link.desync.vnote.ink.PaperPreferences
+import link.desync.vnote.store.LocalStore
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -36,6 +35,7 @@ import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -54,6 +54,13 @@ class PagePaperInstrumentedTest {
     private val requestPaths = ConcurrentLinkedQueue<String>()
     private val pageMessages = ConcurrentLinkedQueue<String>()
 
+    // The user's drawing settings (#260), when a test lets them reach this
+    // server: the updates the app sent, the library channels it opened (the
+    // server's end of each), and the query each was asked for with.
+    private val settingsUpdates = LinkedBlockingQueue<JSONObject>()
+    private val librarySockets = LinkedBlockingQueue<WebSocket>()
+    private val libraryQueries = ConcurrentLinkedQueue<String>()
+
     /** When true the page socket never answers `subscribe`: the page never catches up. */
     private val holdReplay = AtomicBoolean(false)
 
@@ -64,8 +71,6 @@ class PagePaperInstrumentedTest {
         object : ExternalResource() {
             override fun before() {
                 val context = InstrumentationRegistry.getInstrumentation().targetContext
-                DrawingToolPreferences.clear(context)
-                PaperPreferences.clear(context)
                 server = MockWebServer()
                 server.dispatcher = testDispatcher()
                 server.start(InetAddress.getByName("127.0.0.1"), 0)
@@ -87,9 +92,6 @@ class PagePaperInstrumentedTest {
                 MainActivity.apiClientFactory = null
                 if (::apiClient.isInitialized) apiClient.shutdown()
                 if (::tokenStore.isInitialized) tokenStore.clear()
-                val context = InstrumentationRegistry.getInstrumentation().targetContext
-                DrawingToolPreferences.clear(context)
-                PaperPreferences.clear(context)
                 if (::server.isInitialized) server.close()
             }
         }
@@ -168,30 +170,28 @@ class PagePaperInstrumentedTest {
         composeRule.onNodeWithTag("paper-tool").assertIsEnabled()
     }
 
-    /** An acknowledged change becomes the sticky new-page default. */
+    /** The paper picked becomes the user's new-page default (#260). */
     @Test
-    fun acknowledgedChangePersistsTheStickyDefault() {
+    fun aPickedPaperBecomesTheNewPageDefault() {
         openEditor()
         composeRule.onNodeWithTag("paper-tool").performClick()
         composeRule.onNodeWithTag("paper-option-squared-large").performClick()
 
         assertNotNull("set-paper sent", awaitMutation("set-paper"))
-        // The mock server replies with `paper-changed`; only then is the
-        // preference written.
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            storedPaper() == Paper.SquaredLarge
-        }
+        assertEquals(Paper.SquaredLarge, newPagePaper())
+        // Kept on the device, so it is there offline and after a restart.
         assertEquals(Paper.SquaredLarge, storedPaper())
     }
 
     /**
-     * A change the server has not confirmed must not become the sticky
-     * default: the preference is written on acknowledgement, not on dispatch.
-     * `paper_failed` is the server failing to store it (#159), so the change
-     * stays drawn and is sent again, and only once it lands is it the default.
+     * The new-page default is the user's choice, not this page's state
+     * (#260): it is set when the paper is picked and does not wait for the
+     * page's own change to land. `paper_failed` is the server failing to
+     * store the page's paper (#159): that change stays drawn and is sent
+     * again, and the default is the picked paper throughout.
      */
     @Test
-    fun aFailedChangeIsKeptRetriedAndOnlyThenTheStickyDefault() {
+    fun aFailedChangeIsKeptAndRetriedAndTheDefaultDoesNotWaitForIt() {
         failPaper.set(true)
         openEditor()
         composeRule.onNodeWithTag("paper-tool").performClick()
@@ -200,18 +200,67 @@ class PagePaperInstrumentedTest {
         assertNotNull("set-paper sent", awaitMutation("set-paper"))
         val pixels = composeRule.awaitInkPixels { countPaperPixels(it) > 0 }
         assertTrue("the change stays drawn", countPaperPixels(pixels) > 0)
-        assertEquals("not the default while unconfirmed", Paper.None, storedPaper())
+        assertEquals("the default at once", Paper.SquaredLarge, newPagePaper())
 
         failPaper.set(false)
         assertNotNull("sent again", awaitMutation("set-paper", timeoutMillis = 10_000))
-        composeRule.waitUntil(timeoutMillis = 5_000) { storedPaper() == Paper.SquaredLarge }
+        assertEquals(Paper.SquaredLarge, newPagePaper())
     }
 
-    /** A new page is born with the paper last picked on this device. */
+    /**
+     * The paper picked is sent to the server as the user's setting (#260),
+     * named on its own — the pen is not this change's to send — under this
+     * install's id and counter.
+     */
     @Test
-    fun newPagesInheritTheStickyPaperDefault() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        PaperPreferences(context, TEST_USER_ID).save(Paper.SquaredLarge)
+    fun aPickedPaperIsSentToTheServerAsTheUsersSetting() {
+        TestNetwork.answersDrawingSettings = false
+        openEditor()
+        composeRule.onNodeWithTag("paper-tool").performClick()
+        composeRule.onNodeWithTag("paper-option-squared-large").performClick()
+
+        val update = composeRule.awaitQueued(settingsUpdates, 5_000) { true }
+        assertNotNull("the settings update reached the server; requests=$requestPaths", update)
+        assertEquals("squared-large", update!!.getString("new_page_paper"))
+        assertEquals(1L, update.getLong("client_seq"))
+        assertTrue(update.getString("client_id"), Regex("[A-Za-z0-9_-]{8,64}").matches(update.getString("client_id")))
+        assertTrue("only what changed is sent", !update.has("tools"))
+        assertTrue("PATCH /api/v10/settings/drawing" in requestPaths)
+    }
+
+    /**
+     * A paper picked on another of the user's devices arrives on the library
+     * channel — which the app opens asking for settings events — and is this
+     * device's new-page paper from then on, with nothing done here (#260).
+     */
+    @Test
+    fun aPaperPickedOnAnotherDeviceIsThisDevicesNewPageDefault() {
+        val channel = librarySockets.poll(10, TimeUnit.SECONDS)
+        assertNotNull("the library channel opened; requests=$requestPaths", channel)
+        assertEquals("drawing_settings=true", libraryQueries.first())
+
+        channel!!.send(
+            """{"type":"drawing-settings-changed","settings":{"revision":3,"tools":[{"id":"pen","style":""" +
+                """{"tool_kind":"solid_round","style_version":2,"parameters":{"color":"#1E3A8A","width":6.5,""" +
+                """"cap_style":"round","join_style":"round"}}}],"new_page_paper":"ruled-wide"}}""",
+        )
+
+        composeRule.waitUntil(timeoutMillis = 10_000) { newPagePaper() == Paper.RuledWide }
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runCatching {
+                composeRule.onNodeWithTag("page-tile-page_paper").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNodeWithTag("create-page-button").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) { createRequestBodies.isNotEmpty() }
+        assertEquals("ruled-wide", JSONObject(createRequestBodies.first()).getString("paper"))
+    }
+
+    /** A new page is born with the user's new-page paper. */
+    @Test
+    fun newPagesStartWithTheUsersNewPagePaper() {
+        composeRule.runOnUiThread { composeRule.activity.drawingSettings.setNewPagePaper(Paper.SquaredLarge) }
 
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching {
@@ -229,9 +278,15 @@ class PagePaperInstrumentedTest {
 
     // ---- harness --------------------------------------------------------
 
+    private fun newPagePaper(): Paper = composeRule.runOnUiThread<Paper> { composeRule.activity.drawingSettings.current.newPagePaper }
+
     private fun storedPaper(): Paper {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        return PaperPreferences(context, TEST_USER_ID).load()
+        return LocalStore
+            .shared(context)
+            .drawingSettings
+            .current()
+            .newPagePaper
     }
 
     /**
@@ -308,31 +363,55 @@ class PagePaperInstrumentedTest {
                 val path = request.url.encodedPath
                 requestPaths.add("${request.method} $path")
                 return when {
-                    path == "/api/v9/me" ->
+                    path == "/api/v10/me" ->
                         jsonResponse("""{"sub":"$TEST_USER_ID","email":"test@example.com"}""")
-                    path == "/api/v9/pages" && request.method == "POST" -> {
+                    path == "/api/v10/pages" && request.method == "POST" -> {
                         createRequestBodies.add(request.body?.utf8().orEmpty())
                         jsonResponse(
                             """{"page":{"id":"page_new","title":"Untitled page","created_at":"2026-07-25T00:00:00Z","updated_at":"2026-07-25T00:00:00Z","paper":"squared-large"}}""",
                         )
                     }
-                    path == "/api/v9/pages" ->
+                    path == "/api/v10/pages" ->
                         jsonResponse(
                             """{"pages":[{"id":"page_paper","title":"Paper test","created_at":"2026-07-25T00:00:00Z","updated_at":"2026-07-25T00:00:00Z","paper":"none"}]}""",
                         )
-                    path == "/api/v9/realtime" -> librarySocketResponse()
-                    path == "/api/v9/pages/page_paper/realtime" -> pageSocketResponse()
-                    path == "/api/v9/pages/page_new/realtime" -> pageSocketResponse()
+                    path == "/api/v10/realtime" -> {
+                        libraryQueries.add(request.url.query.orEmpty())
+                        librarySocketResponse()
+                    }
+                    // Reached only by a test that lifts `TestNetwork.answersDrawingSettings`.
+                    path == "/api/v10/settings/drawing" && request.method == "PATCH" -> {
+                        val update = JSONObject(request.body?.utf8().orEmpty())
+                        settingsUpdates.add(update)
+                        jsonResponse(settingsJson(revision = 1, paper = update.optString("new_page_paper", "none")))
+                    }
+                    path == "/api/v10/settings/drawing" -> jsonResponse(settingsJson(revision = 0, paper = "none"))
+                    path == "/api/v10/pages/page_paper/realtime" -> pageSocketResponse()
+                    path == "/api/v10/pages/page_new/realtime" -> pageSocketResponse()
                     else -> MockResponse(code = 404)
                 }
             }
         }
+
+    private fun settingsJson(
+        revision: Int,
+        paper: String,
+    ): String =
+        """{"revision":$revision,"tools":[{"id":"pen","style":{"tool_kind":"solid_round","style_version":2,""" +
+            """"parameters":{"color":"#006400","width":4.0,"cap_style":"round","join_style":"round"}}}],"new_page_paper":"$paper"}"""
 
     private fun librarySocketResponse(): MockResponse =
         MockResponse
             .Builder()
             .webSocketUpgrade(
                 object : WebSocketListener() {
+                    override fun onOpen(
+                        webSocket: WebSocket,
+                        response: okhttp3.Response,
+                    ) {
+                        librarySockets.add(webSocket)
+                    }
+
                     override fun onClosing(
                         webSocket: WebSocket,
                         code: Int,

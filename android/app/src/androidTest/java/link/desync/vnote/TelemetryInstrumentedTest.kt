@@ -142,7 +142,7 @@ class TelemetryInstrumentedTest {
         val span =
             exported
                 .items(Signal.Traces, "resourceSpans", "scopeSpans", "spans")
-                .single { it.getString("name") == "http.client" && it.attribute("url.template") == "/api/v9/pages/{page_id}" }
+                .single { it.getString("name") == "http.client" && it.attribute("url.template") == "/api/v10/pages/{page_id}" }
         val log = exported.items(Signal.Logs, "resourceLogs", "scopeLogs", "logRecords").single()
         for ((what, item) in listOf("span" to span, "log" to log)) {
             val function = item.attribute("code.function.name")
@@ -167,7 +167,7 @@ class TelemetryInstrumentedTest {
                         .addHeader("X-Request-Id", "req-thumb-1")
                         .build(),
                 )
-                failure = runBlocking { client().fetchThumbnail("/api/v9/pages/p1/thumbnails/3").exceptionOrNull() }
+                failure = runBlocking { client().fetchThumbnail("/api/v10/pages/p1/thumbnails/3").exceptionOrNull() }
             }
 
         val status = failure as? HttpStatusException
@@ -259,7 +259,8 @@ class TelemetryInstrumentedTest {
         )
 
         val upgrade = server.takeRequest(5, TimeUnit.SECONDS)!!
-        assertEquals("/api/v9/realtime", upgrade.target)
+        // The app asks for the user's drawing-settings events (#260).
+        assertEquals("/api/v10/realtime?drawing_settings=true", upgrade.target)
         assertTrue(traceparent.matches(upgrade.headers["traceparent"].orEmpty()))
     }
 
@@ -286,7 +287,7 @@ class TelemetryInstrumentedTest {
 
         val config = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("GET", config.method)
-        assertEquals("/api/v9/telemetry/config", config.target)
+        assertEquals("/api/v10/telemetry/config", config.target)
         assertEquals("Bearer access-token", config.headers["Authorization"])
 
         val traces = server.takeRequest(5, TimeUnit.SECONDS)!!

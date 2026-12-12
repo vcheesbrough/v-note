@@ -35,5 +35,6 @@ class VNoteTestRunner : AndroidJUnitRunner() {
 class FreshLocalStore : RunListener() {
     override fun testStarted(description: Description) {
         LocalStore.shared(InstrumentationRegistry.getInstrumentation().targetContext).resetAll()
+        TestNetwork.resetDrawingSettings()
     }
 }

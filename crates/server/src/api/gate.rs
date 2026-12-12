@@ -17,7 +17,7 @@ const UNSERVED_LABEL: &str = "unserved";
 /// An operation path that names no version: a client that never handshook,
 /// such as an Android build up to 0.102. Its own series, because the route
 /// label drops the version — without it, those `404`s would be
-/// indistinguishable from a v9 regression on the same route.
+/// indistinguishable from a v10 regression on the same route.
 const UNVERSIONED_LABEL: &str = "none";
 
 /// Answers a request for a version this server does not serve — retired, or
@@ -106,9 +106,9 @@ mod tests {
         for path in [
             "/api/versions",
             "/api/openapi.json",
-            "/api/openapi/v9.json",
+            "/api/openapi/v10.json",
             "/api/openapi/v8.json",
-            "/api/v9/pages",
+            "/api/v10/pages",
             "/api",
             "/health",
             "/apiary",

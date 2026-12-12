@@ -23,7 +23,7 @@ async fn me_without_token_returns_401_when_auth_enabled() {
     let response = app
         .oneshot(
             Request::builder()
-                .uri("/api/v9/me")
+                .uri("/api/v10/me")
                 .body(Body::empty())
                 .expect("request should build"),
         )
@@ -42,7 +42,7 @@ async fn me_with_malformed_bearer_returns_401() {
     let response = app
         .oneshot(
             Request::builder()
-                .uri("/api/v9/me")
+                .uri("/api/v10/me")
                 .header("Authorization", "Bearer not.a.real.jwt")
                 .body(Body::empty())
                 .expect("request should build"),
@@ -133,7 +133,7 @@ async fn me_with_legacy_android_bearer_is_rejected() {
     let response = app
         .oneshot(
             Request::builder()
-                .uri("/api/v9/me")
+                .uri("/api/v10/me")
                 .header("Authorization", format!("Bearer {token}"))
                 .body(Body::empty())
                 .expect("request should build"),
@@ -182,7 +182,7 @@ async fn me_with_unified_client_bearer_from_android_returns_200() {
     let response = app
         .oneshot(
             Request::builder()
-                .uri("/api/v9/me")
+                .uri("/api/v10/me")
                 .header("Authorization", format!("Bearer {token}"))
                 .body(Body::empty())
                 .expect("request should build"),

@@ -197,7 +197,7 @@ async function seedDensePage(page: Page, pageId: string, ticket: string): Promis
 
   const committed = await page.evaluate(
     async ({ pageId, ticket, batches }) => {
-      const url = `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
+      const url = `${location.origin.replace(/^http/, 'ws')}/api/v10/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
       const ws = new WebSocket(url);
       let committedBatches = 0;
       const errors: string[] = [];
@@ -234,13 +234,13 @@ async function seedDensePage(page: Page, pageId: string, ticket: string): Promis
 }
 
 async function createPage(ctx: APIRequestContext, title: string): Promise<string> {
-  const created = await ctx.post('/api/v9/pages', { data: { title } });
+  const created = await ctx.post('/api/v10/pages', { data: { title } });
   expect(created.status()).toBe(201);
   return (await created.json()).page.id;
 }
 
 async function realtimeTicket(ctx: APIRequestContext): Promise<string> {
-  const res = await ctx.post('/api/v9/realtime-ticket');
+  const res = await ctx.post('/api/v10/realtime-ticket');
   expect(res.status()).toBe(200);
   return (await res.json()).ticket;
 }

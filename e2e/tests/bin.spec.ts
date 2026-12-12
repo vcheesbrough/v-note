@@ -31,8 +31,8 @@ test.describe('page recycle bin', () => {
     });
     await page.getByRole('button', { name: `Delete ${title}`, exact: true }).click();
     await expect(tile).toHaveCount(0, { timeout: 5_000 });
-    expect(await listedIds(request, '/api/v9/pages')).not.toContain(pageId);
-    const binned = (await (await request.get('/api/v9/bin')).json()).pages.find((p: any) => p.id === pageId);
+    expect(await listedIds(request, '/api/v10/pages')).not.toContain(pageId);
+    const binned = (await (await request.get('/api/v10/bin')).json()).pages.find((p: any) => p.id === pageId);
     expect(binned, 'the page is in the bin').toBeTruthy();
     expect(Date.parse(binned.binned_at)).not.toBeNaN();
     expect(binned.thumbnail.url).toBe(thumbnail);
@@ -41,18 +41,18 @@ test.describe('page recycle bin', () => {
     // The open session was told, and ink committed now is kept.
     await awaitMessage(page, (m) => m.type === 'page-binned');
     await sendAndAwait(page, commit('while-binned', 'stroke-while-binned'), (m) => m.type === 'stroke-batch');
-    expect(await listedIds(request, '/api/v9/bin'), 'still binned after a commit').toContain(pageId);
+    expect(await listedIds(request, '/api/v10/bin'), 'still binned after a commit').toContain(pageId);
 
     // A reload does not bring it back: the library never lists a binned page.
     await page.reload({ waitUntil: 'load' });
     await expect(page.getByLabel('Page library')).toBeVisible();
     await expect(tile).toHaveCount(0);
 
-    const restored = await request.post(`/api/v9/pages/${pageId}/restore`);
+    const restored = await request.post(`/api/v10/pages/${pageId}/restore`);
     expect(restored.status()).toBe(200);
     expect((await restored.json()).page.binned_at).toBeUndefined();
     await expect(tile).toBeVisible({ timeout: 5_000 });
-    expect(await listedIds(request, '/api/v9/bin')).not.toContain(pageId);
+    expect(await listedIds(request, '/api/v10/bin')).not.toContain(pageId);
 
     // Back with all its ink, including what was drawn while binned.
     await openSocket(page, request, pageId);
@@ -64,7 +64,7 @@ test.describe('page recycle bin', () => {
     await tile.click();
     await expect(page.getByLabel('Read-only ink canvas')).toBeVisible();
 
-    await request.delete(`/api/v9/pages/${pageId}`);
+    await request.delete(`/api/v10/pages/${pageId}`);
   });
 
   test('permanent delete removes the page for good and later writes are page_deleted', async ({
@@ -77,18 +77,18 @@ test.describe('page recycle bin', () => {
     await sendAndAwait(page, commit('doomed-1', 'stroke-doomed'), (m) => m.type === 'stroke-batch');
     const thumbnail = await awaitThumbnail(request, pageId, 1);
 
-    const notInBin = await request.delete(`/api/v9/bin/${pageId}`);
+    const notInBin = await request.delete(`/api/v10/bin/${pageId}`);
     expect(notInBin.status(), 'only a binned page can be permanently deleted').toBe(409);
 
-    expect((await request.delete(`/api/v9/pages/${pageId}`)).status()).toBe(204);
-    expect((await request.delete(`/api/v9/bin/${pageId}`)).status()).toBe(204);
+    expect((await request.delete(`/api/v10/pages/${pageId}`)).status()).toBe(204);
+    expect((await request.delete(`/api/v10/bin/${pageId}`)).status()).toBe(204);
 
-    expect(await listedIds(request, '/api/v9/bin')).not.toContain(pageId);
-    expect(await listedIds(request, '/api/v9/pages')).not.toContain(pageId);
-    const read = await request.get(`/api/v9/pages/${pageId}`);
+    expect(await listedIds(request, '/api/v10/bin')).not.toContain(pageId);
+    expect(await listedIds(request, '/api/v10/pages')).not.toContain(pageId);
+    const read = await request.get(`/api/v10/pages/${pageId}`);
     expect(read.status()).toBe(410);
     expect(await read.text()).toBe('page permanently deleted');
-    expect((await request.post(`/api/v9/pages/${pageId}/restore`)).status()).toBe(410);
+    expect((await request.post(`/api/v10/pages/${pageId}/restore`)).status()).toBe(410);
     expect((await request.get(thumbnail)).status(), 'its thumbnail went with it').not.toBe(200);
 
     // The session still open on it is told, and its next commit is rejected
@@ -107,25 +107,25 @@ test.describe('page recycle bin', () => {
     const first = await createPage(request, uniqueTitle('bin-empty-1'));
     const second = await createPage(request, uniqueTitle('bin-empty-2'));
     for (const id of [first, second]) {
-      expect((await request.delete(`/api/v9/pages/${id}`)).status()).toBe(204);
+      expect((await request.delete(`/api/v10/pages/${id}`)).status()).toBe(204);
     }
-    const shown = await listedIds(request, '/api/v9/bin');
+    const shown = await listedIds(request, '/api/v10/bin');
     expect(shown).toEqual(expect.arrayContaining([first, second]));
 
     // Binned elsewhere after the bin was shown: not confirmed, so it survives.
     const late = await createPage(request, uniqueTitle('bin-empty-late'));
-    expect((await request.delete(`/api/v9/pages/${late}`)).status()).toBe(204);
+    expect((await request.delete(`/api/v10/pages/${late}`)).status()).toBe(204);
 
-    const emptied = await request.delete('/api/v9/bin', { data: { page_ids: shown } });
+    const emptied = await request.delete('/api/v10/bin', { data: { page_ids: shown } });
     expect(emptied.status()).toBe(200);
     expect((await emptied.json()).page_ids.sort()).toEqual([...shown].sort());
 
-    expect(await listedIds(request, '/api/v9/bin')).toEqual([late]);
-    expect(await listedIds(request, '/api/v9/pages')).toContain(live);
+    expect(await listedIds(request, '/api/v10/bin')).toEqual([late]);
+    expect(await listedIds(request, '/api/v10/pages')).toContain(live);
     for (const id of [first, second]) {
-      expect((await request.get(`/api/v9/pages/${id}`)).status()).toBe(410);
+      expect((await request.get(`/api/v10/pages/${id}`)).status()).toBe(410);
     }
-    await request.delete(`/api/v9/pages/${live}`);
+    await request.delete(`/api/v10/pages/${live}`);
   });
 });
 
@@ -163,7 +163,7 @@ async function openSocket(page: Page, request: APIRequestContext, pageId: string
       w.__binSocket?.close();
       w.__binMessages = [];
       const ws = new WebSocket(
-        `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`,
+        `${location.origin.replace(/^http/, 'ws')}/api/v10/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`,
       );
       ws.addEventListener('message', (event) => w.__binMessages.push(JSON.parse(event.data)));
       w.__binSocket = ws;
@@ -185,7 +185,7 @@ async function upgradeRefused(page: Page, request: APIRequestContext, pageId: st
     ({ pageId, ticket }) =>
       new Promise<boolean>((resolve) => {
         const ws = new WebSocket(
-          `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`,
+          `${location.origin.replace(/^http/, 'ws')}/api/v10/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`,
         );
         ws.addEventListener('open', () => {
           ws.close();
@@ -223,7 +223,7 @@ async function awaitThumbnail(request: APIRequestContext, pageId: string, source
   let url = '';
   await expect
     .poll(async () => {
-      const summary = (await (await request.get(`/api/v9/pages/${pageId}`)).json()).page;
+      const summary = (await (await request.get(`/api/v10/pages/${pageId}`)).json()).page;
       url = summary.thumbnail?.url ?? '';
       return summary.thumbnail?.status === 'available' && summary.thumbnail.source_seq === sourceSeq;
     }, { timeout: 15_000 })
@@ -238,13 +238,13 @@ async function listedIds(request: APIRequestContext, uri: string): Promise<strin
 }
 
 async function createPage(ctx: APIRequestContext, title: string): Promise<string> {
-  const created = await ctx.post('/api/v9/pages', { data: { title } });
+  const created = await ctx.post('/api/v10/pages', { data: { title } });
   expect(created.status()).toBe(201);
   return (await created.json()).page.id;
 }
 
 async function realtimeTicket(ctx: APIRequestContext): Promise<string> {
-  const res = await ctx.post('/api/v9/realtime-ticket');
+  const res = await ctx.post('/api/v10/realtime-ticket');
   expect(res.status()).toBe(200);
   return (await res.json()).ticket;
 }

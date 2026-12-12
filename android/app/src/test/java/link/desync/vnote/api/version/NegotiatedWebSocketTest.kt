@@ -34,7 +34,7 @@ class NegotiatedWebSocketTest {
 
     // What the handshake lists, and how many upgrades are refused 426 first.
     @Volatile
-    private var served = """{"versions":[{"version":"v9"}]}"""
+    private var served = """{"versions":[{"version":"v10"}]}"""
     private val upgradesToRefuse = AtomicInteger(0)
 
     @Before
@@ -47,7 +47,7 @@ class NegotiatedWebSocketTest {
                     return when {
                         path == "/api/versions" -> MockResponse(code = 200, body = served)
                         upgradesToRefuse.getAndDecrement() > 0 ->
-                            MockResponse(code = 426, body = """{"error":"version_not_served","version":"v9"}""")
+                            MockResponse(code = 426, body = """{"error":"version_not_served","version":"v10"}""")
                         else -> MockResponse.Builder().webSocketUpgrade(echoing()).build()
                     }
                 }
@@ -141,7 +141,7 @@ class NegotiatedWebSocketTest {
 
         await("open")
         await("echo:subscribe")
-        assertEquals(listOf("/api/versions", "/api/v9/realtime"), paths)
+        assertEquals(listOf("/api/versions", "/api/v10/realtime"), paths)
         assertSame("the listener is handed the socket the caller holds", socket, handedToListener)
 
         assertTrue(socket.send("again"))
@@ -159,7 +159,7 @@ class NegotiatedWebSocketTest {
         open(connection)
 
         await("open")
-        assertEquals("no second handshake", listOf("/api/v9/realtime"), paths)
+        assertEquals("no second handshake", listOf("/api/v10/realtime"), paths)
     }
 
     /** §1.6 on an upgrade: refused as no longer served, the socket handshakes again and dials once more. */
@@ -175,10 +175,10 @@ class NegotiatedWebSocketTest {
 
         // The change of version is logged, then the socket opens.
         val warning = events.poll(5, TimeUnit.SECONDS).orEmpty()
-        assertTrue(warning, warning.startsWith("warn:the server stopped serving protocol v9"))
+        assertTrue(warning, warning.startsWith("warn:the server stopped serving protocol v10"))
         await("open")
         await("echo:subscribe")
-        assertEquals(listOf("/api/v9/realtime", "/api/versions", "/api/v9/realtime"), paths)
+        assertEquals(listOf("/api/v10/realtime", "/api/versions", "/api/v10/realtime"), paths)
         assertEquals("sent once, on the socket that opened", "subscribe", serverReceived.poll(5, TimeUnit.SECONDS))
         assertEquals(null, serverReceived.poll(200, TimeUnit.MILLISECONDS))
     }
@@ -194,13 +194,13 @@ class NegotiatedWebSocketTest {
 
         val seen = generateSequence { events.poll(5, TimeUnit.SECONDS) }.first { it.startsWith("failure") }
         assertEquals("the incompatible-version error, not the 426 it arrived as", "failure:null:IncompatibleVersionException", seen)
-        assertEquals("no third dial", listOf("/api/v9/realtime", "/api/versions", "/api/v9/realtime"), paths)
+        assertEquals("no third dial", listOf("/api/v10/realtime", "/api/versions", "/api/v10/realtime"), paths)
         assertEquals("the next call starts from a handshake", null, connection.negotiatedOrNull())
     }
 
     @Test
     fun aSocketWithNoVersionInCommonFailsWithTheIncompatibleVersionError() {
-        served = """{"versions":[{"version":"v10"}]}"""
+        served = """{"versions":[{"version":"v11"}]}"""
 
         open(connection())
 

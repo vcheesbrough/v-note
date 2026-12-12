@@ -1,8 +1,11 @@
 package link.desync.vnote.api.codec
 
 import link.desync.vnote.ink.Paper
+import link.desync.vnote.model.DrawingSettings
+import link.desync.vnote.model.DrawingSettingsUpdate
 import link.desync.vnote.model.LibraryEvent
 import link.desync.vnote.model.MeProfile
+import link.desync.vnote.model.PEN_TOOL_ID
 import link.desync.vnote.model.PageEvent
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.model.SOLID_ROUND_PRESSURE_STYLE_VERSION
@@ -11,6 +14,7 @@ import link.desync.vnote.model.Stroke
 import link.desync.vnote.model.StrokePoint
 import link.desync.vnote.model.StrokeStyle
 import link.desync.vnote.model.ThumbnailMetadata
+import link.desync.vnote.model.ToolPreset
 import link.desync.vnote.telemetry.ConfigFetch
 import link.desync.vnote.telemetry.parseConfig
 import org.json.JSONArray
@@ -151,6 +155,53 @@ class ContractFixtureTest {
         )
         assertNull(decodePage(fixture("page.json")).binnedAt)
     }
+
+    // ---- The user's drawing settings (#260) ---------------------------------
+
+    @Test
+    fun drawingSettingsDecode() {
+        val settings = decodeDrawingSettings(fixture("drawing-settings.json"))
+        assertEquals(fixtureSettings(), settings)
+        assertEquals("the pen is found by its id", BLUE_PEN, settings.pen)
+        // The device keeps them in the same form.
+        assertJsonEquals(fixture("drawing-settings.json"), encodeDrawingSettings(settings).toString())
+    }
+
+    @Test
+    fun aDrawingSettingsUpdateEncodesToTheFixture() {
+        val update =
+            DrawingSettingsUpdate(
+                clientId = "3f2b8c1e-6a4d-4e0b-9c57-1d2e3f4a5b6c",
+                clientSeq = 12,
+                tools = listOf(ToolPreset(PEN_TOOL_ID, BLUE_PEN)),
+                newPagePaper = Paper.RuledWide,
+            )
+        val encoded = encodeDrawingSettingsUpdate(update)
+        assertJsonEquals(fixture("drawing-settings-update.json"), encoded.toString())
+        assertEquals("and reads back, for the copy kept until it is answered", update, decodeDrawingSettingsUpdate(encoded))
+    }
+
+    /** What an update does not change is left out, never sent as `null`. */
+    @Test
+    fun aDrawingSettingsUpdateNamesOnlyWhatItChanges() {
+        val paperOnly = DrawingSettingsUpdate(clientId = "client-0001", clientSeq = 1, newPagePaper = Paper.SquaredSmall)
+        assertJsonEquals(
+            JSONObject("""{"client_id":"client-0001","client_seq":1,"new_page_paper":"squared-small"}"""),
+            encodeDrawingSettingsUpdate(paperOnly).toString(),
+        )
+        assertEquals(paperOnly, decodeDrawingSettingsUpdate(encodeDrawingSettingsUpdate(paperOnly)))
+    }
+
+    @Test
+    fun theDrawingSettingsEventDecodes() {
+        assertEquals(
+            LibraryEvent.DrawingSettingsChanged(fixtureSettings()),
+            decodeLibraryEvent(fixture("library-event-drawing-settings-changed.json")),
+        )
+    }
+
+    private fun fixtureSettings() =
+        DrawingSettings(revision = 7, tools = listOf(ToolPreset(PEN_TOOL_ID, BLUE_PEN)), newPagePaper = Paper.RuledWide)
 
     // #631: empty bin names the pages it confirmed, and is answered with the
     // ones it deleted — the same shape both ways.
@@ -451,6 +502,8 @@ class ContractFixtureTest {
     private fun fixturesDir(): File = File(File(System.getProperty("user.dir")).parentFile.parentFile, "contracts/fixtures")
 
     private companion object {
+        val BLUE_PEN = StrokeStyle(parameters = SolidRoundParameters(color = "#1E3A8A", width = 6.5))
+
         const val PAGE_ID = "page_01j00000000000000000000000"
         const val CREATED_AT = "2026-06-10T22:00:00Z"
         const val BATCH_A = "batch_aaaaaaaaaaaaaaaaaaaaaaaa"
@@ -461,6 +514,9 @@ class ContractFixtureTest {
                 "bin.json",
                 "create-page.json",
                 "create-page-with-id.json",
+                "drawing-settings-update.json",
+                "drawing-settings.json",
+                "library-event-drawing-settings-changed.json",
                 "library-event-page-binned.json",
                 "library-event-page-created.json",
                 "library-event-page-deleted.json",

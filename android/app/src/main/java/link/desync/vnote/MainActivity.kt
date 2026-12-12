@@ -54,8 +54,6 @@ import link.desync.vnote.auth.TokenStore
 import link.desync.vnote.ink.LocalPageSync
 import link.desync.vnote.ink.PageCanvasScreen
 import link.desync.vnote.ink.PageSyncHost
-import link.desync.vnote.ink.Paper
-import link.desync.vnote.ink.PaperPreferences
 import link.desync.vnote.ink.normalizedSamsungSpenAction
 import link.desync.vnote.library.LibraryLocal
 import link.desync.vnote.library.LibraryStateHolder
@@ -70,6 +68,7 @@ import link.desync.vnote.sync.Backoff
 import link.desync.vnote.sync.IdentityDecision
 import link.desync.vnote.sync.SyncEngine
 import link.desync.vnote.sync.SyncStatus
+import link.desync.vnote.sync.UserDrawingSettings
 import link.desync.vnote.sync.decideIdentity
 import link.desync.vnote.sync.resetInstallFor
 import link.desync.vnote.telemetry.AppLog
@@ -117,6 +116,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: LocalStore
     private lateinit var syncStatus: SyncStatus
     private lateinit var syncEngine: SyncEngine
+
+    // The user's drawing settings (#260). Readable so tests can set them the
+    // way the page's controls do.
+    internal val drawingSettings: UserDrawingSettings get() = syncEngine.settings
 
     // The tiles' images (#659): the device's copy first, then the server.
     private val thumbnails by lazy { PageThumbnails(apiClient::fetchThumbnail, store.thumbnails) }
@@ -174,7 +177,7 @@ class MainActivity : ComponentActivity() {
                         signInHost = apiClient.signInHost,
                         kick = syncEngine::kick,
                         retryNow = syncEngine::retryNow,
-                    ),
+                    ).apply { onDrawingSettings = syncEngine.settings::onServerSettings },
                 reconnectScope = lifecycleScope,
                 isSignedIn = { sessionState.value is SessionState.SignedIn },
                 runOnUiThread = { block -> runOnUiThread { block() } },
@@ -282,7 +285,6 @@ class MainActivity : ComponentActivity() {
             PageCanvasScreen(
                 apiClient = apiClient,
                 page = selectedPage,
-                userId = session.profile.sub,
                 onBack = { library.closePage() },
             )
         } else if (session is SessionState.SignedIn && library.bin.showing) {
@@ -718,16 +720,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun createPage() {
-        // New pages inherit the last paper this user picked on this device. See
-        // `PaperPreferences` — a deliberate interim store, tracked in #260.
-        val session = sessionState.value
-        val paper =
-            if (session is SessionState.SignedIn) {
-                PaperPreferences(this, session.profile.sub).load()
-            } else {
-                Paper.None
-            }
-        library.createPage(paper)
+        // A new page starts with the paper the user last picked, on any of
+        // their devices (#260).
+        library.createPage(drawingSettings.current.newPagePaper)
     }
 }
 

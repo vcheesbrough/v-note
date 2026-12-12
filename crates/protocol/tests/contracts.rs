@@ -2,13 +2,14 @@ use std::fs;
 use std::path::Path;
 
 use protocol::{
-    CreatePageRequest, DEFAULT_PEN_WIDTH, GRID_SPACING_LARGE, GRID_SPACING_SMALL, HealthResponse,
-    LibraryEvent, ListPagesResponse, MARGIN_COLOR, MARGIN_LINE_WIDTH, MARGIN_X,
-    MAX_PAPER_MARKS_PER_AXIS, MIN_PAPER_MARK_DEVICE_PITCH, MIN_PAPER_MARK_DEVICE_WIDTH,
-    MIN_PRESSURE_WIDTH, MeResponse, MetaResponse, PROTOCOL_VERSION, PageClientMessage, PageReplay,
-    PageServerMessage, PageSummary, Paper, RULE_COLOR, RULE_LINE_WIDTH, RULE_SPACING_NARROW,
-    RULE_SPACING_WIDE, RealtimeTicketResponse, SOLID_ROUND_PRESSURE_STYLE_VERSION, Stroke,
-    StrokeBatch, StrokePoint, StrokeStyle, TelemetryConfigResponse, WorldViewport, paper_marks,
+    CreatePageRequest, DEFAULT_PEN_WIDTH, DrawingSettings, DrawingSettingsUpdate,
+    GRID_SPACING_LARGE, GRID_SPACING_SMALL, HealthResponse, LibraryEvent, ListPagesResponse,
+    MARGIN_COLOR, MARGIN_LINE_WIDTH, MARGIN_X, MAX_PAPER_MARKS_PER_AXIS,
+    MIN_PAPER_MARK_DEVICE_PITCH, MIN_PAPER_MARK_DEVICE_WIDTH, MIN_PRESSURE_WIDTH, MeResponse,
+    MetaResponse, PROTOCOL_VERSION, PageClientMessage, PageReplay, PageServerMessage, PageSummary,
+    Paper, RULE_COLOR, RULE_LINE_WIDTH, RULE_SPACING_NARROW, RULE_SPACING_WIDE,
+    RealtimeTicketResponse, SOLID_ROUND_PRESSURE_STYLE_VERSION, Stroke, StrokeBatch, StrokePoint,
+    StrokeStyle, TelemetryConfigResponse, WorldViewport, paper_marks,
 };
 
 fn fixture_path(path: &str) -> std::path::PathBuf {
@@ -769,6 +770,40 @@ fn deserializes_realtime_fixtures() {
     }
     let reserialized = serde_json::to_value(&updated).expect("page-updated should serialize");
     assert_eq!(reserialized["type"], "page-updated");
+}
+
+/// Protocol v10 (#260): the drawing settings' fixtures — the settings, an
+/// update that changes both, and the library event that carries them — parse
+/// to the values clients read, and the update is one the server applies.
+#[test]
+fn deserializes_drawing_settings_fixtures() {
+    let settings: DrawingSettings = serde_json::from_str(&fixture("drawing-settings.json"))
+        .expect("drawing settings fixture should parse");
+    assert_eq!(settings.revision, 7);
+    assert_eq!(settings.new_page_paper, Paper::RuledWide);
+    let pen = settings
+        .tool_style(protocol::PEN_TOOL_ID)
+        .expect("the pen is configured");
+    assert_eq!(pen.parameters.color, "#1E3A8A");
+    assert_eq!(pen.parameters.width, 6.5);
+    assert_eq!(pen.validate(), Ok(()));
+
+    let update: DrawingSettingsUpdate =
+        serde_json::from_str(&fixture("drawing-settings-update.json"))
+            .expect("drawing settings update fixture should parse");
+    assert_eq!(update.validate(), Ok(()));
+    assert_eq!(update.client_seq, 12);
+    assert_eq!(update.tools, settings.tools);
+    assert_eq!(update.new_page_paper, Some(Paper::RuledWide));
+
+    match serde_json::from_str(&fixture("library-event-drawing-settings-changed.json"))
+        .expect("drawing-settings-changed fixture should parse")
+    {
+        LibraryEvent::DrawingSettingsChanged { settings: carried } => {
+            assert_eq!(carried, settings);
+        }
+        other => panic!("expected drawing-settings-changed, got {other:?}"),
+    }
 }
 
 /// Protocol v9 (#631): the bin's fixtures — the listing, the two new library

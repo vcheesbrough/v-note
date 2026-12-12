@@ -53,12 +53,6 @@ class PageInkSession(
     private val pageId: String,
     private val scope: CoroutineScope,
     initialPaper: Paper = Paper.None,
-    // Invoked only when a paper change *this session asked for* is confirmed in
-    // force by the server. Deliberately not called for `Welcome`-carried paper
-    // (which reports the page's existing paper, not a choice the user just
-    // made) nor for a sibling device's change — otherwise merely opening a page
-    // would rewrite the caller's new-page default.
-    private val onPaperConfirmed: (Paper) -> Unit = {},
     private val sync: SessionSync,
 ) {
     private val ledger = PageLedger(sync.store, pageId)
@@ -340,15 +334,9 @@ class PageInkSession(
     // Change the page's paper. Optimistic and durable: drawn at once, kept in
     // the outbox until the server's `PaperChanged` confirms it. Paper is last
     // arrival wins, so another device's change landing later simply wins.
-    //
-    // Durable side effects are deferred to [onPaperConfirmed]: a caller must
-    // not persist a choice the server never put in force.
     fun setPaper(next: Paper) {
-        if (next == paper && ledger.requestedPaper == null) {
-            // Already in force server-side: nothing to send or wait for.
-            onPaperConfirmed(next)
-            return
-        }
+        // Already in force server-side: nothing to send or wait for.
+        if (next == paper && ledger.requestedPaper == null) return
         val clientMutationId = "paper_${newId()}"
         ledger.record(Edit.SetPaper(clientMutationId, next))
         editedAt = Instant.now()
@@ -532,10 +520,7 @@ class PageInkSession(
     private fun onPaperChanged(event: PageEvent.PaperChanged) {
         val answered = ledger.confirmPaper(event.paper)
         paperState = ledger.requestedPaper ?: event.paper
-        if (answered) {
-            onPaperConfirmed(event.paper)
-            acknowledged()
-        }
+        if (answered) acknowledged()
     }
 
     // The socket is welcomed and its replay applied: send everything owed.

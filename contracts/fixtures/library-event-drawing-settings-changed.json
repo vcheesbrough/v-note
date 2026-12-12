@@ -1,0 +1,22 @@
+{
+  "type": "drawing-settings-changed",
+  "settings": {
+    "revision": 7,
+    "tools": [
+      {
+        "id": "pen",
+        "style": {
+          "tool_kind": "solid_round",
+          "style_version": 2,
+          "parameters": {
+            "color": "#1E3A8A",
+            "width": 6.5,
+            "cap_style": "round",
+            "join_style": "round"
+          }
+        }
+      }
+    ],
+    "new_page_paper": "ruled-wide"
+  }
+}

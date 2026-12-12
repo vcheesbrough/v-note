@@ -10,6 +10,8 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONObject
 import java.util.Collections
 
 /**
@@ -31,8 +33,9 @@ import java.util.Collections
  *   as normal (telemetry does, by design).
  *
  * - **The version handshake is answered here** (#404), as a server serving
- *   v9, so a test's `MockWebServer` is asked only what the test scripts. See
- *   [answersHandshake].
+ *   v10, so a test's `MockWebServer` is asked only what the test scripts. See
+ *   [answersHandshake]. So are the user's drawing settings (#260): see
+ *   [answersDrawingSettings].
  *
  * A test that wants to see a refusal without the crash wraps it in
  * [collectViolations]. The `DensePageSeeder` measurement fixture, which targets
@@ -44,6 +47,10 @@ object TestNetwork {
 
     private const val TAG = "VNoteTestNetwork"
 
+    private const val DEFAULT_DRAWING_SETTINGS =
+        """{"revision":0,"tools":[{"id":"pen","style":{"tool_kind":"solid_round","style_version":2,""" +
+            """"parameters":{"color":"#006400","width":4.0,"cap_style":"round","join_style":"round"}}}],"new_page_paper":"none"}"""
+
     val guard = LoopbackOnlyGuard(::onViolation)
 
     @Volatile
@@ -52,14 +59,14 @@ object TestNetwork {
     fun install() {
         Endpoints.serverBaseUrl = SERVER_BASE_URL
         HttpClients.hostGuard = guard
-        HttpClients.localAnswer = ::answerHandshake
+        HttpClients.localAnswer = { request -> answerHandshake(request) ?: answerDrawingSettings(request) }
     }
 
     /**
      * Whether the version handshake (`POST /api/versions`, #404) is answered
-     * here — "the server serves v9" — instead of reaching a test's server.
+     * here — "the server serves v10" — instead of reaching a test's server.
      * True for every test but the ones about negotiation: their scripted
-     * servers then see only the calls they script, on v9's routes.
+     * servers then see only the calls they script, on v10's routes.
      */
     @Volatile
     var answersHandshake = true
@@ -76,15 +83,62 @@ object TestNetwork {
 
     private fun answerHandshake(request: Request): Response? {
         if (!answersHandshake || request.url.encodedPath != "/api/versions") return null
-        return Response
+        return ok(request, """{"versions":[{"version":"v10"}]}""")
+    }
+
+    /**
+     * Whether the user's drawing settings (`/api/v10/settings/drawing`, #260)
+     * are answered here instead of reaching a test's server. True for every
+     * test but the ones about the settings: the app reads them whenever it
+     * comes online, and a scripted server that does not know the route would
+     * answer 404 and turn every test's sync status to a failure.
+     *
+     * What answers is a server in miniature: a new user's defaults, and each
+     * update applied on top, so a pen a test picks stays picked. Started over
+     * for every test ([resetDrawingSettings]).
+     */
+    @Volatile
+    var answersDrawingSettings = true
+
+    // Guarded by [settingsLock], never by this object's own monitor:
+    // [collectViolations] holds that one for as long as its block runs, and
+    // every request of every client passes through here on its way to the
+    // guard — one that waited for it would never be refused in time.
+    private val settingsLock = Any()
+    private var drawingSettings = JSONObject(DEFAULT_DRAWING_SETTINGS)
+
+    fun resetDrawingSettings() {
+        synchronized(settingsLock) { drawingSettings = JSONObject(DEFAULT_DRAWING_SETTINGS) }
+        answersDrawingSettings = true
+    }
+
+    private fun answerDrawingSettings(request: Request): Response? {
+        if (!answersDrawingSettings || request.url.encodedPath != "/api/v10/settings/drawing") return null
+        val answer =
+            synchronized(settingsLock) {
+                if (request.method == "PATCH") {
+                    val update = JSONObject(Buffer().also { request.body?.writeTo(it) }.readUtf8())
+                    update.optJSONArray("tools")?.let { drawingSettings.put("tools", it) }
+                    if (update.has("new_page_paper")) drawingSettings.put("new_page_paper", update.getString("new_page_paper"))
+                    drawingSettings.put("revision", drawingSettings.getLong("revision") + 1)
+                }
+                drawingSettings.toString()
+            }
+        return ok(request, answer)
+    }
+
+    private fun ok(
+        request: Request,
+        json: String,
+    ): Response =
+        Response
             .Builder()
             .request(request)
             .protocol(Protocol.HTTP_1_1)
             .code(200)
             .message("OK")
-            .body("""{"versions":[{"version":"v9"}]}""".toResponseBody("application/json".toMediaType()))
+            .body(json.toResponseBody("application/json".toMediaType()))
             .build()
-    }
 
     /** Runs [block], returning the refusals it caused instead of crashing on them. */
     @Synchronized

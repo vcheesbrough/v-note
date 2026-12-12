@@ -187,7 +187,7 @@ class PageTileImageInstrumentedTest {
         )
     }
 
-    private fun available(sourceSeq: Long) = ThumbnailMetadata.Available(sourceSeq, "/api/v9/pages/$PAGE_ID/thumbnails/$sourceSeq")
+    private fun available(sourceSeq: Long) = ThumbnailMetadata.Available(sourceSeq, "/api/v10/pages/$PAGE_ID/thumbnails/$sourceSeq")
 
     private fun pixels(): PixelMap = composeRule.onNodeWithTag("page-tile-$PAGE_ID").captureToImage().toPixelMap()
 

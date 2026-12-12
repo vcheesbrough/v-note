@@ -195,7 +195,7 @@ parameters: `OWNER=vcheesbrough`, `REPO=v-note`. Repo specifics:
   reference ingest image, one instance per environment (`deploy/docker-compose.yml`,
   routed by Traefik on OTLP's own `/v1/` paths of the app's host). The app does
   not proxy telemetry; it only tells signed-in clients where to send it
-  (`GET /api/v9/telemetry/config`, from `client-telemetry/endpoint` — unset is off).
+  (`GET /api/v10/telemetry/config`, from `client-telemetry/endpoint` — unset is off).
   Two things to know before touching it:
   - **The SPA now holds an OIDC access token in JavaScript.** The image accepts
     only a bearer, and the SPA's session is an `HttpOnly` cookie, so the config

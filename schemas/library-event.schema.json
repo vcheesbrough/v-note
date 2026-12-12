@@ -80,6 +80,16 @@
         "page_id": { "type": "string", "minLength": 1 },
         "updated_at": { "type": "string", "minLength": 1 }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "settings"],
+      "description": "The owner's drawing settings changed; the whole settings as they now stand (protocol 10, #260). Sent only to a library socket opened with drawing_settings=true.",
+      "properties": {
+        "type": { "const": "drawing-settings-changed" },
+        "settings": { "$ref": "drawing-settings.schema.json" }
+      }
     }
   ]
 }

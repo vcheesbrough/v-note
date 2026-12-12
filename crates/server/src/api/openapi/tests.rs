@@ -77,7 +77,7 @@ fn operations(document: &Value) -> Vec<(String, String, Value)> {
 fn concrete(path: &str) -> String {
     path.replace("{page_id}", "page_1")
         .replace("{source_seq}", "1")
-        .replace("{document}", "v9.json")
+        .replace("{document}", "v10.json")
 }
 
 fn router_with_test_version() -> Router {
@@ -446,18 +446,18 @@ async fn an_operation_declares_credentials_exactly_when_the_server_demands_them(
 #[test]
 fn a_protected_operation_keeps_its_own_forbidden_answer_beside_the_middlewares() {
     let document = parsed(&to_json(&for_version(&served_versions()[0])));
-    let responses = &document["paths"]["/api/v9/pages/{page_id}"]["get"]["responses"];
+    let responses = &document["paths"]["/api/v10/pages/{page_id}"]["get"]["responses"];
     let forbidden = responses["403"]["description"].as_str().expect("a 403");
     assert!(forbidden.contains("No such page"), "{forbidden}");
     assert!(forbidden.contains("lacks the scope"), "{forbidden}");
 
-    let me = &document["paths"]["/api/v9/me"]["get"];
+    let me = &document["paths"]["/api/v10/me"]["get"];
     assert_eq!(
         me["security"],
         json!([{ "bearer": [] }, { "session_cookie": [] }]),
         "either credential, not both"
     );
-    let upgrade = &document["paths"]["/api/v9/realtime"]["get"];
+    let upgrade = &document["paths"]["/api/v10/realtime"]["get"];
     assert_eq!(
         upgrade["security"],
         json!([{ "bearer": [] }, { "realtime_ticket": [] }]),
@@ -471,7 +471,7 @@ fn a_protected_operation_keeps_its_own_forbidden_answer_beside_the_middlewares()
 /// message has in the documents. The JSON Schemas in `schemas/` stay the
 /// source of truth for the JSON; this holds the OpenAPI schemas, which are
 /// derived from the same Rust types, to the same golden payloads.
-const FIXTURES: [(&str, &str); 14] = [
+const FIXTURES: [(&str, &str); 16] = [
     ("health.json", "HealthResponse"),
     ("versions-request.json", "VersionsRequest"),
     ("versions.json", "VersionsResponse"),
@@ -486,6 +486,8 @@ const FIXTURES: [(&str, &str); 14] = [
     ("page-ids.json", "PageIds"),
     ("realtime-ticket.json", "RealtimeTicketResponse"),
     ("telemetry-config.json", "TelemetryConfigResponse"),
+    ("drawing-settings.json", "DrawingSettings"),
+    ("drawing-settings-update.json", "DrawingSettingsUpdate"),
 ];
 
 #[test]
@@ -633,7 +635,7 @@ async fn a_deprecated_versions_document_says_so() {
         "{description}"
     );
 
-    let (_, _, body) = get("/api/openapi/v9.json").await;
+    let (_, _, body) = get("/api/openapi/v10.json").await;
     let current: Value = serde_json::from_slice(&body).expect("a document is JSON");
     let description = current["info"]["description"]
         .as_str()
@@ -660,11 +662,11 @@ async fn an_unserved_versions_document_is_the_version_not_served_error() {
 #[tokio::test]
 async fn a_name_that_is_no_version_has_no_document() {
     for uri in [
-        "/api/openapi/v9",
-        "/api/openapi/v9.yaml",
+        "/api/openapi/v10",
+        "/api/openapi/v10.yaml",
         "/api/openapi/unversioned.json",
         "/api/openapi/..%2Fv9.json",
-        "/api/openapi/V9.json",
+        "/api/openapi/V10.json",
         "/api/openapi/v09.json",
     ] {
         let (status, _, body) = get(uri).await;
@@ -676,10 +678,10 @@ async fn a_name_that_is_no_version_has_no_document() {
 #[test]
 fn the_document_routes_are_recognised_as_such() {
     assert!(super::is_document_route(UNVERSIONED_PATH));
-    assert!(super::is_document_route("/api/openapi/v9.json"));
+    assert!(super::is_document_route("/api/openapi/v10.json"));
     assert!(super::is_document_route("/api/openapi/anything"));
     assert!(!super::is_document_route("/api/openapi"));
     assert!(!super::is_document_route("/api/pages"));
-    assert!(!super::is_document_route("/api/v9/openapi.json"));
+    assert!(!super::is_document_route("/api/v10/openapi.json"));
     assert!(!super::is_document_route(HANDSHAKE_PATH));
 }

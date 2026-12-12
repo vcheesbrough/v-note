@@ -5,7 +5,7 @@
 //! - [`ApiVersion`] is every version this build can speak.
 //! - A [`Transport`] is bound to one of them and is the only way to an API
 //!   URL, so a request cannot travel on a version that was not negotiated.
-//! - Each version has a **dialer** module ([`v9`]) holding its routes.
+//! - Each version has a **dialer** module ([`v10`]) holding its routes.
 //!   [`Transport::bind`] picks it with an exhaustive `match`: declaring a
 //!   version without writing its dialer does not compile, and there is no
 //!   fallback to another version's.
@@ -15,16 +15,16 @@ use protocol::versioning::{IncompatibleVersion, ServedVersion, select};
 /// Every protocol version this build speaks, **most preferred first**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ApiVersion {
-    V9,
+    V10,
 }
 
 impl ApiVersion {
     /// In declaration order, which is preference order.
-    pub(crate) const ALL: [Self; 1] = [Self::V9];
+    pub(crate) const ALL: [Self; 1] = [Self::V10];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
-            Self::V9 => "v9",
+            Self::V10 => "v10",
         }
     }
 
@@ -55,17 +55,17 @@ pub(crate) struct Dialer {
     telemetry_config: &'static str,
 }
 
-/// Protocol 9's dialer.
-mod v9 {
+/// Protocol 10's dialer.
+mod v10 {
     pub(super) const DIALER: super::Dialer = super::Dialer {
-        meta: "/api/v9/meta",
-        me: "/api/v9/me",
-        pages: "/api/v9/pages",
-        page: "/api/v9/pages/{page_id}",
-        realtime_ticket: "/api/v9/realtime-ticket",
-        realtime: "/api/v9/realtime",
-        page_realtime: "/api/v9/pages/{page_id}/realtime",
-        telemetry_config: "/api/v9/telemetry/config",
+        meta: "/api/v10/meta",
+        me: "/api/v10/me",
+        pages: "/api/v10/pages",
+        page: "/api/v10/pages/{page_id}",
+        realtime_ticket: "/api/v10/realtime-ticket",
+        realtime: "/api/v10/realtime",
+        page_realtime: "/api/v10/pages/{page_id}/realtime",
+        telemetry_config: "/api/v10/telemetry/config",
     };
 }
 
@@ -104,7 +104,7 @@ pub(crate) struct Transport {
 impl Transport {
     pub(crate) fn bind(version: ApiVersion) -> Self {
         let dialer = match version {
-            ApiVersion::V9 => &v9::DIALER,
+            ApiVersion::V10 => &v10::DIALER,
         };
         Self { version, dialer }
     }
@@ -245,12 +245,15 @@ mod tests {
 
     #[test]
     fn a_page_route_names_its_page() {
-        let transport = Transport::bind(ApiVersion::V9);
-        assert_eq!(transport.page("page_1").url, "/api/v9/pages/page_1");
-        assert_eq!(transport.page("page_1").template, "/api/v9/pages/{page_id}");
+        let transport = Transport::bind(ApiVersion::V10);
+        assert_eq!(transport.page("page_1").url, "/api/v10/pages/page_1");
+        assert_eq!(
+            transport.page("page_1").template,
+            "/api/v10/pages/{page_id}"
+        );
         assert_eq!(
             transport.page_realtime("page_1").url,
-            "/api/v9/pages/page_1/realtime"
+            "/api/v10/pages/page_1/realtime"
         );
     }
 
@@ -269,16 +272,16 @@ mod tests {
     }
 
     /// The shared fixture is a server a version ahead of this build that still
-    /// serves v9, with a retirement date on it.
+    /// serves v10, with a retirement date on it.
     #[test]
     fn a_server_newer_than_this_build_still_connects() {
         let fixture: VersionsResponse =
             serde_json::from_str(include_str!("../../../contracts/fixtures/versions.json"))
                 .expect("versions fixture should parse");
 
-        let negotiated = negotiate(&fixture.versions).expect("v9 is in common");
+        let negotiated = negotiate(&fixture.versions).expect("v10 is in common");
 
-        assert_eq!(negotiated.transport.version(), ApiVersion::V9);
+        assert_eq!(negotiated.transport.version(), ApiVersion::V10);
         // Selecting a deprecated version is a warning to raise, never a failure.
         assert_eq!(
             negotiated.deprecated_at.as_deref(),
@@ -288,28 +291,28 @@ mod tests {
 
     #[test]
     fn a_version_with_no_retirement_date_negotiates_without_a_warning() {
-        let negotiated = negotiate(&served(&[("v9", None)])).expect("v9 is in common");
-        assert_eq!(negotiated.transport, Transport::bind(ApiVersion::V9));
+        let negotiated = negotiate(&served(&[("v10", None)])).expect("v10 is in common");
+        assert_eq!(negotiated.transport, Transport::bind(ApiVersion::V10));
         assert_eq!(negotiated.deprecated_at, None);
     }
 
     #[test]
     fn no_version_in_common_is_the_incompatible_version_error_naming_both_lists() {
         let error =
-            negotiate(&served(&[("v11", None), ("v10", None)])).expect_err("nothing is in common");
+            negotiate(&served(&[("v12", None), ("v11", None)])).expect_err("nothing is in common");
 
-        assert_eq!(error.client, ["v9"]);
-        assert_eq!(error.server, ["v11", "v10"]);
+        assert_eq!(error.client, ["v10"]);
+        assert_eq!(error.server, ["v12", "v11"]);
         assert_eq!(
             error.to_string(),
-            "no protocol version in common: this client speaks v9, the server serves v11, v10"
+            "no protocol version in common: this client speaks v10, the server serves v12, v11"
         );
     }
 
     #[test]
     fn a_server_without_a_handshake_serves_nothing_this_build_speaks() {
         let error = no_handshake();
-        assert_eq!(error.client, ["v9"]);
+        assert_eq!(error.client, ["v10"]);
         assert!(error.server.is_empty());
     }
 }

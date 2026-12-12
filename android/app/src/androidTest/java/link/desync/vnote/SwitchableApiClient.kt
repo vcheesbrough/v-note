@@ -9,6 +9,8 @@ import link.desync.vnote.api.ServerUnreachableException
 import link.desync.vnote.api.hostOf
 import link.desync.vnote.auth.RefreshOutcome
 import link.desync.vnote.ink.Paper
+import link.desync.vnote.model.DrawingSettings
+import link.desync.vnote.model.DrawingSettingsUpdate
 import link.desync.vnote.model.MeProfile
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.sync.ErrorClass
@@ -66,6 +68,11 @@ internal class SwitchableApiClient(
     override suspend fun emptyBin(pageIds: List<String>): Result<List<String>> = resolving { current.emptyBin(pageIds) }
 
     override suspend fun fetchThumbnail(url: String): Result<ByteArray> = resolving { current.fetchThumbnail(url) }
+
+    override suspend fun fetchDrawingSettings(): Result<DrawingSettings> = resolving { current.fetchDrawingSettings() }
+
+    override suspend fun updateDrawingSettings(update: DrawingSettingsUpdate): Result<DrawingSettings> =
+        resolving { current.updateDrawingSettings(update) }
 
     override fun openLibrarySocket(listener: LibraryEventListener): WebSocket? {
         if (!dnsDown) return current.openLibrarySocket(listener)
