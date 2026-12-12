@@ -121,9 +121,9 @@ class IdentitySwitchInstrumentedTest {
         object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.url.encodedPath) {
-                    "/api/v9/me" -> json("""{"sub":"${NEXT.sub}","email":"${NEXT.email}"}""")
-                    "/api/v9/pages" -> json("""{"pages":[]}""")
-                    "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
+                    "/api/v10/me" -> json("""{"sub":"${NEXT.sub}","email":"${NEXT.email}"}""")
+                    "/api/v10/pages" -> json("""{"pages":[]}""")
+                    "/api/v10/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
                     else -> MockResponse(code = 404)
                 }
         }

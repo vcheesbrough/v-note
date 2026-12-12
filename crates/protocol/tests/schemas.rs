@@ -24,10 +24,10 @@ use std::path::{Path, PathBuf};
 use jsonschema::{Registry, Validator};
 use protocol::versioning::{VersionNotServed, VersionsRequest, VersionsResponse};
 use protocol::{
-    CreatePageRequest, HealthResponse, LibraryEvent, ListPagesResponse, MeResponse, MetaResponse,
-    PageClientMessage, PageIds, PageReplay, PageServerMessage, PageSummary, Paper,
-    RealtimeTicketResponse, Stroke, StrokeBatch, TelemetryConfigResponse, ThumbnailMetadata,
-    TombstoneBatch,
+    CreatePageRequest, DrawingSettings, DrawingSettingsUpdate, HealthResponse, LibraryEvent,
+    ListPagesResponse, MeResponse, MetaResponse, PageClientMessage, PageIds, PageReplay,
+    PageServerMessage, PageSummary, Paper, RealtimeTicketResponse, Stroke, StrokeBatch,
+    TelemetryConfigResponse, ThumbnailMetadata, TombstoneBatch, ToolPreset,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -122,6 +122,8 @@ fn schema_for_fixture(fixture: &str) -> Option<&'static str> {
         // `page-server-` prefix rule below, as the wire *message*.
         "realtime-ticket.json" => "realtime-ticket.schema.json",
         "telemetry-config.json" => "telemetry-config.schema.json",
+        "drawing-settings.json" => "drawing-settings.schema.json",
+        "drawing-settings-update.json" => "drawing-settings-update.schema.json",
         // The handshake and its error (#404): unversioned, frozen shapes.
         "versions-request.json" => "versions-request.schema.json",
         "versions.json" => "versions.schema.json",
@@ -236,6 +238,16 @@ fn rest_dtos_serialise_to_their_schemas() {
         &registry,
         "telemetry-config.json",
         "telemetry-config.schema.json",
+    );
+    assert_roundtrip::<DrawingSettings>(
+        &registry,
+        "drawing-settings.json",
+        "drawing-settings.schema.json",
+    );
+    assert_roundtrip::<DrawingSettingsUpdate>(
+        &registry,
+        "drawing-settings-update.json",
+        "drawing-settings-update.schema.json",
     );
     assert_roundtrip::<VersionsRequest>(
         &registry,
@@ -432,6 +444,9 @@ fn library_samples() -> Vec<LibraryEvent> {
         LibraryEvent::PageRestored {
             page: sample_page(ThumbnailMetadata::Empty),
         },
+        LibraryEvent::DrawingSettingsChanged {
+            settings: DrawingSettings::default(),
+        },
     ];
     samples.extend(thumbnail_states().into_iter().map(|thumbnail| {
         LibraryEvent::PageThumbnailUpdated {
@@ -446,7 +461,8 @@ fn library_samples() -> Vec<LibraryEvent> {
             | LibraryEvent::PageThumbnailUpdated { .. }
             | LibraryEvent::PageUpdated { .. }
             | LibraryEvent::PageBinned { .. }
-            | LibraryEvent::PageRestored { .. } => {}
+            | LibraryEvent::PageRestored { .. }
+            | LibraryEvent::DrawingSettingsChanged { .. } => {}
         }
     }
     samples
@@ -531,6 +547,72 @@ fn library_event_variants_match_schema() {
         &library_samples(),
         LibraryEvent::message_type,
     );
+}
+
+/// The drawing settings (#260): what a new user has, and each setting changed
+/// alone, serialise to their schemas — and the schemas refuse what
+/// `DrawingSettingsUpdate::validate` refuses, so neither is the looser one.
+#[test]
+fn drawing_settings_serialise_to_their_schemas_and_invalid_updates_do_not() {
+    let schemas = schemas();
+    let registry = registry(&schemas);
+    let settings = validator(&registry, "drawing-settings.schema.json");
+    let update = validator(&registry, "drawing-settings-update.schema.json");
+
+    let defaults = serde_json::to_value(DrawingSettings::default()).expect("serialisable");
+    assert_eq!(errors(&settings, &defaults), Vec::<String>::new());
+
+    let valid = DrawingSettingsUpdate {
+        client_id: "client_0123456789".to_string(),
+        client_seq: 1,
+        tools: vec![ToolPreset::default_pen()],
+        new_page_paper: Some(Paper::SquaredSmall),
+    };
+    let mut cases = vec![
+        valid.clone(),
+        DrawingSettingsUpdate {
+            tools: Vec::new(),
+            ..valid.clone()
+        },
+        DrawingSettingsUpdate {
+            new_page_paper: None,
+            ..valid.clone()
+        },
+    ];
+    for case in &cases {
+        assert_eq!(case.validate(), Ok(()));
+        let emitted = serde_json::to_value(case).expect("serialisable");
+        assert_eq!(errors(&update, &emitted), Vec::<String>::new(), "{emitted}");
+    }
+
+    cases.clear();
+    cases.push(DrawingSettingsUpdate {
+        tools: Vec::new(),
+        new_page_paper: None,
+        ..valid.clone()
+    });
+    cases.push(DrawingSettingsUpdate {
+        client_id: "short".to_string(),
+        ..valid.clone()
+    });
+    cases.push(DrawingSettingsUpdate {
+        client_seq: 0,
+        ..valid.clone()
+    });
+    let mut unknown_tool = valid.clone();
+    unknown_tool.tools[0].id = "highlighter".to_string();
+    cases.push(unknown_tool);
+    let mut lowercase = valid.clone();
+    lowercase.tools[0].style.parameters.color = "#ff0000".to_string();
+    cases.push(lowercase);
+    let mut too_wide = valid;
+    too_wide.tools[0].style.parameters.width = 64.0;
+    cases.push(too_wide);
+    for case in &cases {
+        assert!(case.validate().is_err(), "{case:?}");
+        let emitted = serde_json::to_value(case).expect("serialisable");
+        assert!(!errors(&update, &emitted).is_empty(), "{emitted}");
+    }
 }
 
 /// Protocol v8 (#630) retired the edit lease. Its messages are gone from both

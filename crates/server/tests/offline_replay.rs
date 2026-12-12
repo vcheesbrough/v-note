@@ -98,13 +98,13 @@ async fn call(
     (status, bytes.to_vec())
 }
 
-/// `POST /api/v9/pages` with the body Android sends for a page created offline.
+/// `POST /api/v10/pages` with the body Android sends for a page created offline.
 async fn create_with_id(server: &Server, user: &str, id: &str) -> (StatusCode, Vec<u8>) {
     call(
         server,
         user,
         Method::POST,
-        "/api/v9/pages",
+        "/api/v10/pages",
         Some(serde_json::json!({ "id": id, "title": "", "paper": "none" })),
     )
     .await
@@ -133,7 +133,7 @@ async fn bin(server: &Server, page_id: &str) {
         server,
         OWNER,
         Method::DELETE,
-        &format!("/api/v9/pages/{page_id}"),
+        &format!("/api/v10/pages/{page_id}"),
         None,
     )
     .await;
@@ -168,7 +168,12 @@ async fn dial(address: std::net::SocketAddr, path: &str, user: &str) -> Socket {
 /// Opens the page channel as the owner (Android's Bearer path) and returns
 /// the socket and the paper its `welcome` names.
 async fn open(address: std::net::SocketAddr, page_id: &str) -> (Socket, Paper) {
-    let mut socket = dial(address, &format!("/api/v9/pages/{page_id}/realtime"), OWNER).await;
+    let mut socket = dial(
+        address,
+        &format!("/api/v10/pages/{page_id}/realtime"),
+        OWNER,
+    )
+    .await;
     match next_message(&mut socket).await {
         PageServerMessage::Welcome { paper, .. } => (socket, paper),
         other => panic!("expected welcome, got {other:?}"),
@@ -309,7 +314,7 @@ async fn commit_and_await_echo(socket: &mut Socket, batch: &str, stroke_id: &str
 #[sqlx::test(migrations = "./migrations")]
 async fn a_create_with_a_client_id_is_idempotent_for_its_owner(pool: PgPool) {
     let server = serve(&pool).await;
-    let mut library = dial(server.address, "/api/v9/realtime", OWNER).await;
+    let mut library = dial(server.address, "/api/v10/realtime", OWNER).await;
 
     let (status, body) = create_with_id(&server, OWNER, PAGE_ID).await;
     assert_eq!(status, StatusCode::CREATED);
@@ -324,7 +329,7 @@ async fn a_create_with_a_client_id_is_idempotent_for_its_owner(pool: PgPool) {
         &server,
         OWNER,
         Method::POST,
-        "/api/v9/pages",
+        "/api/v10/pages",
         Some(serde_json::json!({ "id": PAGE_ID, "paper": "none" })),
     )
     .await;
@@ -334,7 +339,7 @@ async fn a_create_with_a_client_id_is_idempotent_for_its_owner(pool: PgPool) {
         &server,
         OWNER,
         Method::POST,
-        "/api/v9/pages",
+        "/api/v10/pages",
         Some(serde_json::json!({ "id": PAGE_ID, "title": "renamed", "paper": "ruled-wide" })),
     )
     .await;
@@ -352,7 +357,7 @@ async fn a_create_with_a_client_id_is_idempotent_for_its_owner(pool: PgPool) {
         &server,
         OWNER,
         Method::POST,
-        "/api/v9/pages",
+        "/api/v10/pages",
         Some(serde_json::json!({ "title": "marker" })),
     )
     .await;
@@ -390,7 +395,7 @@ async fn a_client_id_is_validated_and_never_reveals_another_owners_page(pool: Pg
         &server,
         STRANGER,
         Method::GET,
-        &format!("/api/v9/pages/{PAGE_ID}"),
+        &format!("/api/v10/pages/{PAGE_ID}"),
         None,
     )
     .await;
@@ -399,7 +404,7 @@ async fn a_client_id_is_validated_and_never_reveals_another_owners_page(pool: Pg
         &server,
         OWNER,
         Method::GET,
-        &format!("/api/v9/pages/{PAGE_ID}"),
+        &format!("/api/v10/pages/{PAGE_ID}"),
         None,
     )
     .await;
@@ -418,7 +423,7 @@ async fn a_client_id_is_validated_and_never_reveals_another_owners_page(pool: Pg
         assert_eq!(body, b"invalid page id");
         assert_eq!(page_rows(&pool, invalid).await, 0, "{invalid:?}");
     }
-    assert_eq!(listed(&server, "/api/v9/pages").await, [PAGE_ID]);
+    assert_eq!(listed(&server, "/api/v10/pages").await, [PAGE_ID]);
 }
 
 /// A binned page is returned as it is, with `binned_at`, and stays binned; a
@@ -436,17 +441,17 @@ async fn a_replayed_create_of_a_binned_or_purged_page_is_never_a_new_page(pool: 
     let replayed = page_of(&body);
     assert!(replayed.binned_at.is_some(), "returned binned");
     assert_eq!(
-        listed(&server, "/api/v9/bin").await,
+        listed(&server, "/api/v10/bin").await,
         [PAGE_ID],
         "still binned"
     );
-    assert!(listed(&server, "/api/v9/pages").await.is_empty());
+    assert!(listed(&server, "/api/v10/pages").await.is_empty());
 
     let (status, _) = call(
         &server,
         OWNER,
         Method::DELETE,
-        &format!("/api/v9/bin/{PAGE_ID}"),
+        &format!("/api/v10/bin/{PAGE_ID}"),
         None,
     )
     .await;
@@ -459,8 +464,8 @@ async fn a_replayed_create_of_a_binned_or_purged_page_is_never_a_new_page(pool: 
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(body, b"page not found");
     assert_eq!(page_rows(&pool, PAGE_ID).await, 0, "never resurrected");
-    assert!(listed(&server, "/api/v9/pages").await.is_empty());
-    assert!(listed(&server, "/api/v9/bin").await.is_empty());
+    assert!(listed(&server, "/api/v10/pages").await.is_empty());
+    assert!(listed(&server, "/api/v10/bin").await.is_empty());
 }
 
 // ---- Replaying the outbox -------------------------------------------------
@@ -615,7 +620,7 @@ async fn an_outbox_replayed_to_a_binned_page_is_stored_and_the_page_stays_binned
     let server = serve(&pool).await;
     create_with_id(&server, OWNER, PAGE_ID).await;
     bin(&server, PAGE_ID).await;
-    let (status, body) = call(&server, OWNER, Method::GET, "/api/v9/bin", None).await;
+    let (status, body) = call(&server, OWNER, Method::GET, "/api/v10/bin", None).await;
     assert_eq!(status, StatusCode::OK);
     let binned_at = serde_json::from_slice::<protocol::ListPagesResponse>(&body)
         .expect("the bin")
@@ -637,13 +642,13 @@ async fn an_outbox_replayed_to_a_binned_page_is_stored_and_the_page_stays_binned
     assert_eq!(batch_ids(&replay), ["binned-b1"]);
     assert_eq!(visible_strokes(&replay), ["kept-1"]);
     assert_eq!(paper, Paper::RuledNarrow);
-    let (status, body) = call(&server, OWNER, Method::GET, "/api/v9/bin", None).await;
+    let (status, body) = call(&server, OWNER, Method::GET, "/api/v10/bin", None).await;
     assert_eq!(status, StatusCode::OK);
     let bin = serde_json::from_slice::<protocol::ListPagesResponse>(&body).expect("the bin");
     assert_eq!(bin.pages.len(), 1);
     assert_eq!(bin.pages[0].id, PAGE_ID);
     assert_eq!(bin.pages[0].binned_at, binned_at, "still binned, unchanged");
-    assert!(listed(&server, "/api/v9/pages").await.is_empty());
+    assert!(listed(&server, "/api/v10/pages").await.is_empty());
 }
 
 /// A page permanently deleted while this device was offline: every replayed
@@ -660,7 +665,7 @@ async fn an_outbox_replayed_to_a_purged_page_is_page_deleted(pool: PgPool) {
         &server,
         OWNER,
         Method::DELETE,
-        &format!("/api/v9/bin/{PAGE_ID}"),
+        &format!("/api/v10/bin/{PAGE_ID}"),
         None,
     )
     .await;

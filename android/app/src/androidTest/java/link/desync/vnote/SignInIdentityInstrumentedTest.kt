@@ -149,7 +149,7 @@ class SignInIdentityInstrumentedTest {
         assertEquals(NEXT.sub, store.identity.current()?.sub)
         assertTrue("the previous identity's library is gone", store.library.pages().none { it.id == PAGE.id })
         // The new identity's library loads with its token: sync is running.
-        composeRule.waitUntil(timeoutMillis = 10_000) { usesOfTheNewToken.any { it.first == "/api/v9/pages" } }
+        composeRule.waitUntil(timeoutMillis = 10_000) { usesOfTheNewToken.any { it.first == "/api/v10/pages" } }
         // `/me` answers no sooner than its delay after it was asked.
         val decidedNoSoonerThan = meAskedAt.get() + ME_DELAY_MILLIS
         assertEquals(
@@ -184,7 +184,7 @@ class SignInIdentityInstrumentedTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.url.encodedPath
                 val withTheNewToken = request.headers["Authorization"] == "Bearer $NEW_TOKEN"
-                if (withTheNewToken && path == "/api/v9/me") {
+                if (withTheNewToken && path == "/api/v10/me") {
                     meAskedAt.compareAndSet(0L, SystemClock.elapsedRealtime())
                     meAsks.incrementAndGet()
                     return whoSignedIn()
@@ -195,13 +195,13 @@ class SignInIdentityInstrumentedTest {
                         tokenRequests.incrementAndGet()
                         json("""{"access_token":"$NEW_TOKEN","refresh_token":"new-refresh","expires_in":3600}""").build()
                     }
-                    "/api/v9/me" -> json("""{"sub":"${PREVIOUS.sub}","email":"${PREVIOUS.email}"}""").build()
+                    "/api/v10/me" -> json("""{"sub":"${PREVIOUS.sub}","email":"${PREVIOUS.email}"}""").build()
                     // The page is the previous identity's.
-                    "/api/v9/pages" -> {
+                    "/api/v10/pages" -> {
                         val pages = if (withTheNewToken) JSONArray() else JSONArray().put(pageJson())
                         json(JSONObject().put("pages", pages).toString()).build()
                     }
-                    "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
+                    "/api/v10/realtime" -> MockResponse.Builder().webSocketUpgrade(answeringCloses()).build()
                     else -> MockResponse(code = 404)
                 }
             }

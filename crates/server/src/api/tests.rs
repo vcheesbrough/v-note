@@ -10,23 +10,23 @@ use protocol::versioning::{
 use protocol::{LibraryEvent, MetaResponse, PageSummary, Paper, ThumbnailMetadata};
 use tower::util::ServiceExt;
 
-use super::{Mount, Served, Version, served_versions, v9};
+use super::{Mount, Served, Version, served_versions, v10};
 use crate::AppState;
 
 /// A version that exists only here, registered beside the real ones: protocol
-/// 9's operations at another address, announcing itself as 9000 and as
+/// 10's operations at another address, announcing itself as 9000 and as
 /// deprecated.
 pub(super) const TEST_VERSION: Version = Version {
     name: "v9000",
     deprecated_at: Some("2031-01-01T00:00:00Z"),
-    shim: |state| v9::operations(state, Mount::new("/api/v9000", 9000)),
-    document: v9::VERSION.document,
+    shim: |state| v10::operations(state, Mount::new("/api/v9000", 9000)),
+    document: v10::VERSION.document,
 };
 
-/// Every operation of protocol 9, relative to a version's root. All of them
+/// Every operation of protocol 10, relative to a version's root. All of them
 /// answer something other than "no such route" to a caller with no
 /// credentials, which is all a routing test needs.
-pub(super) const OPERATIONS: [(Method, &str); 15] = [
+pub(super) const OPERATIONS: [(Method, &str); 17] = [
     (Method::GET, "/meta"),
     (Method::GET, "/me"),
     (Method::GET, "/pages"),
@@ -38,6 +38,8 @@ pub(super) const OPERATIONS: [(Method, &str); 15] = [
     (Method::DELETE, "/bin"),
     (Method::DELETE, "/bin/page_1"),
     (Method::GET, "/pages/page_1/thumbnails/1"),
+    (Method::GET, "/settings/drawing"),
+    (Method::PATCH, "/settings/drawing"),
     (Method::POST, "/realtime-ticket"),
     (Method::GET, "/telemetry/config"),
     (Method::GET, "/realtime"),
@@ -90,24 +92,24 @@ fn names(response: &VersionsResponse) -> Vec<&str> {
 
 #[tokio::test]
 async fn the_handshake_reports_every_served_version_most_preferred_first() {
-    let response = handshake(production_router(), r#"{"versions":["v9"]}"#).await;
+    let response = handshake(production_router(), r#"{"versions":["v10"]}"#).await;
 
     let expected: Vec<&str> = served_versions().iter().map(|v| v.name).collect();
     assert_eq!(names(&response), expected);
-    assert_eq!(names(&response), ["v9"], "v9 is what this build serves");
+    assert_eq!(names(&response), ["v10"], "v10 is what this build serves");
 }
 
 #[tokio::test]
 async fn the_handshake_answers_the_same_whatever_the_client_sends() {
-    let expected = handshake(router_with_test_version(), r#"{"versions":["v9"]}"#).await;
-    assert_eq!(names(&expected), ["v9000", "v9"]);
+    let expected = handshake(router_with_test_version(), r#"{"versions":["v10"]}"#).await;
+    assert_eq!(names(&expected), ["v9000", "v10"]);
 
-    let oversized = format!(r#"{{"versions":["{}"]}}"#, "v9".repeat(100_000));
+    let oversized = format!(r#"{{"versions":["{}"]}}"#, "v10".repeat(100_000));
     for body in [
         String::new(),
         "not json".to_string(),
         "[]".to_string(),
-        r#"{"versions":"v9"}"#.to_string(),
+        r#"{"versions":"v10"}"#.to_string(),
         r#"{"versions":[]}"#.to_string(),
         // Versions this server has never heard of, in the client's own order.
         r#"{"versions":["v1","v9000","v77"]}"#.to_string(),
@@ -132,7 +134,7 @@ async fn the_handshake_carries_a_versions_deprecation_date() {
                 deprecated_at: Some("2031-01-01T00:00:00Z".to_string()),
             },
             ServedVersion {
-                version: "v9".to_string(),
+                version: "v10".to_string(),
                 deprecated_at: None,
             },
         ]
@@ -155,7 +157,7 @@ async fn the_handshake_response_has_exactly_the_frozen_members() {
         serde_json::json!({
             "versions": [
                 { "version": "v9000", "deprecated_at": "2031-01-01T00:00:00Z" },
-                { "version": "v9" },
+                { "version": "v10" },
             ]
         })
     );
@@ -163,8 +165,9 @@ async fn the_handshake_response_has_exactly_the_frozen_members() {
 
 #[tokio::test]
 async fn a_version_that_is_not_served_gets_the_version_not_served_error() {
-    // `v8` was retired before versions had routes; `v10` has never existed.
-    for version in ["v8", "v10", "v123456789"] {
+    // `v8` was retired before versions had routes, `v9` when protocol 10
+    // replaced it (#260); `v11` has never existed.
+    for version in ["v8", "v9", "v11", "v123456789"] {
         for (method, operation) in &OPERATIONS {
             let uri = format!("{}{operation}", version_root(version));
             let (status, body) =
@@ -183,7 +186,12 @@ async fn a_version_that_is_not_served_gets_the_version_not_served_error() {
 
 #[tokio::test]
 async fn an_unserved_version_is_refused_whatever_route_it_names() {
-    for uri in ["/api/v8", "/api/v8/", "/api/v8/no/such/operation"] {
+    for uri in [
+        "/api/v8",
+        "/api/v8/",
+        "/api/v8/no/such/operation",
+        "/api/v9/pages",
+    ] {
         let (status, _) = send(production_router(), Method::GET, uri, Body::empty()).await;
         assert_eq!(status, StatusCode::UPGRADE_REQUIRED, "{uri}");
     }
@@ -191,7 +199,7 @@ async fn an_unserved_version_is_refused_whatever_route_it_names() {
 
 #[tokio::test]
 async fn a_mistyped_route_of_a_served_version_is_an_ordinary_not_found() {
-    for uri in ["/api/v9/no-such-operation", "/api/no-such-operation"] {
+    for uri in ["/api/v10/no-such-operation", "/api/no-such-operation"] {
         let (status, body) = send(production_router(), Method::GET, uri, Body::empty()).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
         assert!(!VersionNotServed::matches(status.as_u16(), &body));
@@ -237,15 +245,15 @@ async fn meta(router: Router, root: &str) -> MetaResponse {
 async fn two_versions_are_served_side_by_side_each_as_itself() {
     let router = router_with_test_version();
 
-    assert_eq!(meta(router.clone(), "/api/v9").await.protocol_version, 9);
+    assert_eq!(meta(router.clone(), "/api/v10").await.protocol_version, 10);
     assert_eq!(
         meta(router.clone(), "/api/v9000").await.protocol_version,
         9000
     );
     // Registering a version changed nothing an existing one's clients see.
     assert_eq!(
-        meta(router, "/api/v9").await,
-        meta(production_router(), "/api/v9").await
+        meta(router, "/api/v10").await,
+        meta(production_router(), "/api/v10").await
     );
 }
 
@@ -286,7 +294,7 @@ async fn an_operation_path_that_names_no_version_is_not_served() {
 
     // What a client reads before it has a version still answers there.
     handshake(production_router(), "{}").await;
-    for uri in ["/api/openapi.json", "/api/openapi/v9.json"] {
+    for uri in ["/api/openapi.json", "/api/openapi/v10.json"] {
         let (status, _) = send(production_router(), Method::GET, uri, Body::empty()).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
     }
@@ -323,15 +331,15 @@ async fn an_operation_path_that_names_no_version_is_not_served_beside_the_spa() 
 async fn requests_are_counted_by_the_version_their_route_named() {
     let metrics = crate::observability::metrics();
     let count = |label| metrics.api_request_count(label);
-    let (v9, test, unserved, none) = (
-        count("v9"),
+    let (v10, test, unserved, none) = (
+        count("v10"),
         count("v9000"),
         count("unserved"),
         count("none"),
     );
 
     for uri in [
-        "/api/v9/meta",
+        "/api/v10/meta",
         "/api/v9000/meta",
         "/api/meta",
         "/api/v77/meta",
@@ -357,7 +365,7 @@ async fn requests_are_counted_by_the_version_their_route_named() {
     // Counters are process-wide and tests run in parallel, so each is only
     // known to have risen. The client-named `v77` must not have made a label,
     // and `/api/meta`, which names no version, is counted as `none`.
-    assert!(count("v9") > v9);
+    assert!(count("v10") > v10);
     assert!(count("v9000") > test);
     assert!(count("unserved") > unserved);
     assert!(count("none") > none);
@@ -369,30 +377,30 @@ async fn requests_are_counted_by_the_version_their_route_named() {
 async fn the_handshake_records_what_clients_speak_in_bounded_buckets() {
     let metrics = crate::observability::metrics();
     let count = |label| metrics.handshake_client_version_count(label);
-    let (v9, unserved, none) = (count("v9"), count("unserved"), count("none"));
+    let (v10, unserved, none) = (count("v10"), count("unserved"), count("none"));
 
     handshake(
         production_router(),
-        r#"{"versions":["v10","v9","nonsense"]}"#,
+        r#"{"versions":["v11","v10","nonsense"]}"#,
     )
     .await;
     handshake(production_router(), "not json").await;
 
-    assert!(count("v9") > v9);
+    assert!(count("v10") > v10);
     assert!(count("unserved") > unserved);
     assert!(count("none") > none);
-    assert_eq!(count("v10"), 0, "a client's version is never a label");
+    assert_eq!(count("v11"), 0, "a client's version is never a label");
     assert_eq!(count("nonsense"), 0);
 }
 
 #[test]
 fn served_resolves_only_the_names_it_serves() {
-    let served = Served::new(vec![TEST_VERSION, v9::VERSION]);
+    let served = Served::new(vec![TEST_VERSION, v10::VERSION]);
 
-    assert_eq!(served.name_of("v9"), Some("v9"));
+    assert_eq!(served.name_of("v10"), Some("v10"));
     assert_eq!(served.name_of("v9000"), Some("v9000"));
     assert_eq!(served.name_of("v8"), None);
-    assert_eq!(served.name_of("V9"), None);
+    assert_eq!(served.name_of("V10"), None);
 }
 
 fn page(id: &str, thumbnail: ThumbnailMetadata) -> PageSummary {
@@ -414,23 +422,23 @@ fn available(source_seq: u64) -> ThumbnailMetadata {
     }
 }
 
-const V9: Mount = Mount::new("/api/v9", 9);
+const V10: Mount = Mount::new("/api/v10", 9);
 
 #[test]
 fn a_mount_addresses_a_pages_thumbnail_to_its_own_routes() {
-    let addressed = V9.page(page("page_1", available(4)));
+    let addressed = V10.page(page("page_1", available(4)));
 
     assert_eq!(
         addressed.thumbnail,
         ThumbnailMetadata::Available {
             source_seq: 4,
-            url: "/api/v9/pages/page_1/thumbnails/4".to_string(),
+            url: "/api/v10/pages/page_1/thumbnails/4".to_string(),
         }
     );
     // The URL a version hands out is one of its own routes.
     assert_eq!(
-        protocol::versioning::route_version("/api/v9/pages/page_1/thumbnails/4"),
-        Some("v9")
+        protocol::versioning::route_version("/api/v10/pages/page_1/thumbnails/4"),
+        Some("v10")
     );
 }
 
@@ -442,21 +450,21 @@ fn a_mount_leaves_everything_but_the_thumbnail_url_alone() {
         ThumbnailMetadata::Failed { source_seq: 2 },
     ] {
         let original = page("page_1", thumbnail);
-        assert_eq!(V9.page(original.clone()), original);
+        assert_eq!(V10.page(original.clone()), original);
     }
     let mut expected = page("page_1", available(4));
     expected.thumbnail = ThumbnailMetadata::Available {
         source_seq: 4,
-        url: "/api/v9/pages/page_1/thumbnails/4".to_string(),
+        url: "/api/v10/pages/page_1/thumbnails/4".to_string(),
     };
-    assert_eq!(V9.page(page("page_1", available(4))), expected);
+    assert_eq!(V10.page(page("page_1", available(4))), expected);
 }
 
 #[test]
 fn a_mount_addresses_every_library_event_that_carries_a_thumbnail() {
     let here = || ThumbnailMetadata::Available {
         source_seq: 4,
-        url: "/api/v9/pages/page_1/thumbnails/4".to_string(),
+        url: "/api/v10/pages/page_1/thumbnails/4".to_string(),
     };
     let published = || page("page_1", available(4));
     let addressed = || page("page_1", here());
@@ -503,7 +511,7 @@ fn a_mount_addresses_every_library_event_that_carries_a_thumbnail() {
             },
         ),
     ] {
-        assert_eq!(V9.library_event(event), expected);
+        assert_eq!(V10.library_event(event), expected);
     }
 }
 
@@ -511,7 +519,7 @@ fn a_mount_addresses_every_library_event_that_carries_a_thumbnail() {
 /// keeps the test module honest about the handler's signature.
 #[tokio::test]
 async fn the_handshake_handler_needs_no_credentials_and_no_state_but_the_list() {
-    let served = std::sync::Arc::new(Served::new(vec![v9::VERSION]));
+    let served = std::sync::Arc::new(Served::new(vec![v10::VERSION]));
     let request = Request::builder()
         .method(Method::POST)
         .uri(HANDSHAKE_PATH)
@@ -520,5 +528,5 @@ async fn the_handshake_handler_needs_no_credentials_and_no_state_but_the_list() 
 
     let Json(response) = super::handshake::handshake(axum::extract::State(served), request).await;
 
-    assert_eq!(names(&response), ["v9"]);
+    assert_eq!(names(&response), ["v10"]);
 }

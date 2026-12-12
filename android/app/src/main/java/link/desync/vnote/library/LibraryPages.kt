@@ -45,6 +45,7 @@ internal fun List<PageSummary>.applying(event: LibraryEvent): List<PageSummary> 
                 this
             }
         }
+        is LibraryEvent.DrawingSettingsChanged -> this
     }
 
 // The server's time for a page whose time in the list is this device's own,
@@ -71,7 +72,7 @@ internal fun List<PageSummary>.binApplying(event: LibraryEvent): List<PageSummar
                     page
                 }
             }
-        is LibraryEvent.PageCreated, is LibraryEvent.PageUpdated -> this
+        is LibraryEvent.PageCreated, is LibraryEvent.PageUpdated, is LibraryEvent.DrawingSettingsChanged -> this
     }
 
 internal fun ThumbnailMetadata.sourceSeq(): Long =

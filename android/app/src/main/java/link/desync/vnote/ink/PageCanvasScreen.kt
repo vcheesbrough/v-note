@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import link.desync.vnote.api.ApiClient
 import link.desync.vnote.model.PageSummary
+import link.desync.vnote.model.StrokeStyle
 import link.desync.vnote.store.LocalStore
 import link.desync.vnote.ui.VNoteTopBar
 import link.desync.vnote.ui.hasDisplayTitle
@@ -52,18 +53,15 @@ import link.desync.vnote.ui.hasDisplayTitle
 fun PageCanvasScreen(
     apiClient: ApiClient,
     page: PageSummary,
-    userId: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val toolPreferences = remember(userId) { DrawingToolPreferences(context, userId) }
-    val paperPreferences = remember(userId) { PaperPreferences(context, userId) }
-    // The sticky new-page default is written only when the server confirms a
-    // change this session asked for — never on dispatch, and never for the
-    // paper `Welcome` reports for a page the user merely opened.
     val host = LocalPageSync.current
+    // The user's own settings (#260): the pen drawn with here, live — a
+    // change made on another device takes effect on this open page.
+    val settings = host?.engine?.settings
     val session =
         remember(page.id) {
             PageInkSession(
@@ -71,7 +69,6 @@ fun PageCanvasScreen(
                 page.id,
                 scope,
                 page.paper,
-                onPaperConfirmed = { confirmed -> paperPreferences.save(confirmed) },
                 sync = host?.sessionSync(page.id) ?: SessionSync(LocalStore.shared(context)),
             )
         }
@@ -80,7 +77,9 @@ fun PageCanvasScreen(
     // Paper is deliberately *not* a CanvasTool: picking it must never deselect
     // the pen or eraser, so it gets its own open/closed state.
     var paperPaletteOpen by remember(page.id) { mutableStateOf(false) }
-    var drawingStyle by remember(userId) { mutableStateOf(toolPreferences.load()) }
+    // Only without a sync host, which is never the app: a pen of the screen's own.
+    var unsyncedStyle by remember { mutableStateOf(StrokeStyle()) }
+    val drawingStyle = settings?.current?.pen ?: unsyncedStyle
     DisposableEffect(page.id) {
         // An open page syncs itself: the engine stands its background session
         // for this page down first.
@@ -119,6 +118,10 @@ fun PageCanvasScreen(
                 onPaletteDismiss = { paperPaletteOpen = false },
                 onPaperChange = { paper ->
                     session.setPaper(paper)
+                    // The paper picked is the one the user's next pages start
+                    // with, at once and offline too — it is their choice, not
+                    // something the server has to confirm for this page first.
+                    settings?.setNewPagePaper(paper)
                     paperPaletteOpen = false
                 },
             )
@@ -136,10 +139,7 @@ fun PageCanvasScreen(
                     }
                 },
                 onPaletteDismiss = { paletteOpen = false },
-                onStyleChange = { style ->
-                    drawingStyle = style
-                    toolPreferences.save(style)
-                },
+                onStyleChange = { style -> settings?.setPen(style) ?: run { unsyncedStyle = style } },
             )
             FilledTonalIconToggleButton(
                 checked = selectedTool == CanvasTool.Eraser,

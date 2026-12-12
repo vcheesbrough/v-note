@@ -911,7 +911,7 @@ mod create_page_metrics {
         let result = create_page(
             State(AppState::for_tests()),
             Extension(test_claims("metrics-owner")),
-            Extension(crate::api::v9::MOUNT),
+            Extension(crate::api::v10::MOUNT),
             client_minted_create("not-a-page-id"),
         )
         .await;
@@ -935,7 +935,7 @@ mod create_page_metrics {
         let first = create_page(
             State(state.clone()),
             Extension(test_claims("metrics-owner")),
-            Extension(crate::api::v9::MOUNT),
+            Extension(crate::api::v10::MOUNT),
             client_minted_create(id),
         )
         .await
@@ -943,7 +943,7 @@ mod create_page_metrics {
         let replay = create_page(
             State(state),
             Extension(test_claims("metrics-owner")),
-            Extension(crate::api::v9::MOUNT),
+            Extension(crate::api::v10::MOUNT),
             client_minted_create(id),
         )
         .await

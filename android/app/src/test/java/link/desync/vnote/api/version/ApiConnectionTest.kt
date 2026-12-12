@@ -50,13 +50,13 @@ class ApiConnectionTest {
 
     @Test
     fun theFirstCallHandshakesAndTheResultIsKept() {
-        serves("v9")
+        serves("v10")
         val connection = connection()
         assertNull("nothing is negotiated before the first call", connection.negotiatedOrNull())
 
         val transport = connection.transport()
 
-        assertEquals(ApiVersion.V9, transport.version)
+        assertEquals(ApiVersion.V10, transport.version)
         val handshake = server.takeRequest()
         assertEquals("POST", handshake.method)
         assertEquals("/api/versions", handshake.url.encodedPath)
@@ -73,37 +73,37 @@ class ApiConnectionTest {
         assertEquals(emptyList<String>(), warnings)
     }
 
-    /** A server a version ahead that still serves v9, about to retire it: the app connects, and says so. */
+    /** A server a version ahead that still serves v10, about to retire it: the app connects, and says so. */
     @Test
     fun aServerNewerThanThisBuildConnectsAndADeprecatedVersionWarns() {
         server.enqueue(MockResponse(code = 200, body = fixture("versions.json")))
 
         val transport = connection().transport()
 
-        assertEquals(ApiVersion.V9, transport.version)
+        assertEquals(ApiVersion.V10, transport.version)
         val warning = warnings.single()
-        assertTrue(warning, warning.contains("v9 is deprecated"))
+        assertTrue(warning, warning.contains("v10 is deprecated"))
         assertTrue("the warning carries the date", warning.contains("2027-06-01T00:00:00Z"))
     }
 
     @Test
     fun noVersionInCommonAbortsWithBothListsAndIsAskedAgainNextTime() {
-        serves("v11", "v10")
-        serves("v9")
+        serves("v12", "v11")
+        serves("v10")
         val connection = connection()
 
         try {
             connection.transport()
             fail("nothing is in common")
         } catch (incompatible: IncompatibleVersionException) {
-            assertEquals(listOf("v9"), incompatible.client)
-            assertEquals(listOf("v11", "v10"), incompatible.server)
+            assertEquals(listOf("v10"), incompatible.client)
+            assertEquals(listOf("v12", "v11"), incompatible.server)
         }
         assertNull("a failed handshake is not kept", connection.negotiatedOrNull())
         assertEquals("the failure is said where it will be seen", 1, warnings.size)
 
-        // The server has since been given v9 back (or the app was updated).
-        assertEquals(ApiVersion.V9, connection.transport().version)
+        // The server has since been given v10 back (or the app was updated).
+        assertEquals(ApiVersion.V10, connection.transport().version)
         assertEquals(2, server.requestCount)
     }
 
@@ -138,7 +138,7 @@ class ApiConnectionTest {
                 .addHeader("X-Request-Id", "req-1")
                 .build(),
         )
-        serves("v9")
+        serves("v10")
         val connection = connection()
 
         try {
@@ -148,13 +148,13 @@ class ApiConnectionTest {
             assertEquals(503, failure.code)
             assertEquals("req-1", failure.requestId)
         }
-        assertEquals(ApiVersion.V9, connection.transport().version)
+        assertEquals(ApiVersion.V10, connection.transport().version)
     }
 
     /** A captive portal's page, answered 200: not a version list, and not an exception on the caller's coroutine. */
     @Test
     fun aHandshakeAnswerThatIsNotAVersionListFailsLikeAnUnreachableServer() {
-        for (body in listOf("<html>Sign in to the wifi</html>", """{"hello":"world"}""", """{"versions":[{"name":"v9"}]}""")) {
+        for (body in listOf("<html>Sign in to the wifi</html>", """{"hello":"world"}""", """{"versions":[{"name":"v10"}]}""")) {
             server.enqueue(MockResponse(code = 200, body = body))
             try {
                 connection().transport()
@@ -181,8 +181,8 @@ class ApiConnectionTest {
     /** §1.6: told the version is no longer served, the app handshakes once more, and says the version changed. */
     @Test
     fun renegotiatingHandshakesAgainAndLogsTheChange() {
-        serves("v9")
-        serves("v9")
+        serves("v10")
+        serves("v10")
         val connection = connection()
         val refused = connection.transport()
 
@@ -191,14 +191,14 @@ class ApiConnectionTest {
         assertNotSame("a re-handshake obtains a new transport; it never rebinds one", refused, fresh)
         assertSame(fresh, connection.negotiatedOrNull())
         assertEquals("two handshakes", 2, server.requestCount)
-        assertTrue(warnings.single(), warnings.single().contains("stopped serving protocol v9; now using v9"))
+        assertTrue(warnings.single(), warnings.single().contains("stopped serving protocol v10; now using v10"))
     }
 
     /** Two calls refused at once renegotiate once between them. */
     @Test
     fun aCallRefusedAfterAnotherAlreadyRenegotiatedUsesWhatThatOneGot() {
-        serves("v9")
-        serves("v9")
+        serves("v10")
+        serves("v10")
         val connection = connection()
         val refused = connection.transport()
         val fresh = connection.renegotiate(refused)
@@ -209,8 +209,8 @@ class ApiConnectionTest {
 
     @Test
     fun aRenegotiationThatFindsNothingInCommonAborts() {
-        serves("v9")
         serves("v10")
+        serves("v11")
         val connection = connection()
         val refused = connection.transport()
 
@@ -218,7 +218,7 @@ class ApiConnectionTest {
             connection.renegotiate(refused)
             fail("the server moved on")
         } catch (incompatible: IncompatibleVersionException) {
-            assertEquals(listOf("v10"), incompatible.server)
+            assertEquals(listOf("v11"), incompatible.server)
         }
         assertNull("the refused transport is not kept either", connection.negotiatedOrNull())
     }
@@ -226,17 +226,17 @@ class ApiConnectionTest {
     /** The retry was refused too: what the server lists it does not serve, and the app stops there. */
     @Test
     fun aVersionRefusedAgainAfterRenegotiatingIsDropped() {
-        serves("v9")
-        serves("v9")
+        serves("v10")
+        serves("v10")
         val connection = connection()
         val fresh = connection.renegotiate(connection.transport())
 
         val abort = connection.refusedAgain(fresh)
 
-        assertEquals(listOf("v9"), abort.client)
+        assertEquals(listOf("v10"), abort.client)
         // Not "the server serves none": it listed the version.
-        assertTrue(abort.message, abort.message.orEmpty().endsWith("The app speaks v9; the server lists v9 but does not serve it."))
+        assertTrue(abort.message, abort.message.orEmpty().endsWith("The app speaks v10; the server lists v10 but does not serve it."))
         assertNull("the next call starts from a handshake", connection.negotiatedOrNull())
-        assertTrue(warnings.last(), warnings.last().contains("lists protocol v9 but does not serve it"))
+        assertTrue(warnings.last(), warnings.last().contains("lists protocol v10 but does not serve it"))
     }
 }

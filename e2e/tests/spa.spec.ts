@@ -4,11 +4,11 @@ test('spa loads and renders metadata', async ({ page, request }) => {
   await page.goto('/');
 
   await expect(page.getByRole('heading', { name: 'v-note' })).toBeVisible();
-  // Derived from /api/v9/meta rather than pinned, so a `PROTOCOL_VERSION` bump
+  // Derived from /api/v10/meta rather than pinned, so a `PROTOCOL_VERSION` bump
   // does not have to be remembered here too — the constant itself is pinned by
   // the Rust and Kotlin fixture tests. What this asserts is that the SPA
   // renders the protocol the server actually reports.
-  const meta = await (await request.get('/api/v9/meta')).json();
+  const meta = await (await request.get('/api/v10/meta')).json();
   await expect(page.getByText(new RegExp(`Protocol\\s+${meta.protocol_version}`))).toBeVisible();
 });
 
@@ -101,7 +101,7 @@ async function openMenu(page: Page) {
   const panel = page.locator('.app-menu-panel');
   await expect(panel).toBeVisible();
   // These tests act on the signed-in panel, and waiting for an item only it
-  // carries also settles the `/api/v9/me` round trip behind it.
+  // carries also settles the `/api/v10/me` round trip behind it.
   await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 15_000 });
   return panel;
 }

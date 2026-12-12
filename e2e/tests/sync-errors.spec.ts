@@ -11,9 +11,9 @@ import { expect, test, type APIRequestContext, type Page, type WebSocketRoute } 
 // refusing the session — every reconnect starts with a ticket, so that is the
 // server being down, broken or signing the user out.
 
-const PAGE_SOCKET = /\/api\/v9\/pages\/[^/]+\/realtime\?/;
-const LIBRARY_SOCKET = /\/api\/v9\/realtime\?/;
-const TICKET = '**/api/v9/realtime-ticket';
+const PAGE_SOCKET = /\/api\/v10\/pages\/[^/]+\/realtime\?/;
+const LIBRARY_SOCKET = /\/api\/v10\/realtime\?/;
+const TICKET = '**/api/v10/realtime-ticket';
 
 test.describe('SPA disconnect and sync errors', () => {
   test('a dropped page channel hides the canvas until the reconnect has replayed', async ({ page, request }) => {
@@ -266,7 +266,7 @@ async function commitStroke(publisher: Page, request: APIRequestContext, pageId:
   const ticket = await realtimeTicket(request);
   const echoed = await publisher.evaluate(
     async ({ pageId, ticket, label }) => {
-      const url = `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
+      const url = `${location.origin.replace(/^http/, 'ws')}/api/v10/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
       const ws = new WebSocket(url);
       const batchId = `${label}-${crypto.randomUUID()}`;
       const result = await new Promise<boolean>((resolve) => {
@@ -314,19 +314,19 @@ async function strokeCount(page: Page): Promise<number> {
 }
 
 async function realtimeTicket(ctx: APIRequestContext): Promise<string> {
-  const res = await ctx.post('/api/v9/realtime-ticket');
+  const res = await ctx.post('/api/v10/realtime-ticket');
   expect(res.status()).toBe(200);
   return (await res.json()).ticket;
 }
 
 async function createPage(ctx: APIRequestContext, title: string): Promise<string> {
-  const created = await ctx.post('/api/v9/pages', { data: { title } });
+  const created = await ctx.post('/api/v10/pages', { data: { title } });
   expect(created.status()).toBe(201);
   return (await created.json()).page.id;
 }
 
 async function deletePage(ctx: APIRequestContext, pageId: string) {
-  await ctx.delete(`/api/v9/pages/${pageId}`);
+  await ctx.delete(`/api/v10/pages/${pageId}`);
 }
 
 function uniqueTitle(prefix: string): string {

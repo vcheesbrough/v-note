@@ -32,6 +32,10 @@ class SyncEngine(
     private val creates = PageCreates(apiClient, store, status)
     val recovery = PageRecovery(store)
 
+    // The user's drawing settings (#260). They sync on their own, beside the
+    // pages: nothing here waits for them.
+    val settings = UserDrawingSettings(apiClient, store, status, scope)
+
     // A page the server now holds, for the library to show as the server has it.
     var onPageCreated: (PageSummary) -> Unit = {}
 
@@ -59,6 +63,7 @@ class SyncEngine(
     // Signed in (from the device or freshly): sync may run.
     fun start() {
         running = true
+        settings.start()
         store.outbox.pruneAcknowledged()
         status.refresh()
         retryNow()
@@ -67,6 +72,7 @@ class SyncEngine(
     // Signed out, or a different identity is taking over: stop everything.
     fun stop() {
         running = false
+        settings.stop()
         retry.cancel()
         draining?.cancel()
         draining = null
@@ -100,6 +106,7 @@ class SyncEngine(
         if (!running) return
         recovered()
         focused?.retryNow()
+        settings.refresh()
         kick()
     }
 

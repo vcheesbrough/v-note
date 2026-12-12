@@ -31,7 +31,7 @@ private const val LOG_TAG = "VNoteTelemetry"
 
 // The network side of client telemetry (#439):
 //
-// - `GET {serverBaseUrl}/api/v9/telemetry/config` — where to send. The only
+// - `GET {serverBaseUrl}/api/v10/telemetry/config` — where to send. The only
 //   address compiled into the app is its own server's; the ingest's comes from
 //   there, so an environment can move or switch off its ingest without a
 //   release. An operation of the API like any other, so it travels on the

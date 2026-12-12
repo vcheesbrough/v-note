@@ -34,6 +34,9 @@ class LocalStore internal constructor(
     val ink = InkCache(this)
     val outbox = SyncOutbox(this)
 
+    // The user's drawing settings as last seen, and the change owed (#260).
+    val drawingSettings = DrawingSettingsCache(StoredKeyValues(this))
+
     // The tiles' images (#659): files beside the database, not rows in it.
     val thumbnails = ThumbnailCache(thumbnailDirectory(context.applicationContext, name))
 

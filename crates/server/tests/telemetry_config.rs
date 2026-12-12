@@ -1,4 +1,4 @@
-//! `GET /api/v9/telemetry/config` (#439), through the real router: who may read
+//! `GET /api/v10/telemetry/config` (#439), through the real router: who may read
 //! it, what it hands back, and that an environment without the ingest hands
 //! back nothing.
 
@@ -41,7 +41,7 @@ async fn get(
     app: Router,
     header: Option<(axum::http::HeaderName, String)>,
 ) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
-    let mut request = Request::builder().uri("/api/v9/telemetry/config");
+    let mut request = Request::builder().uri("/api/v10/telemetry/config");
     if let Some((name, value)) = header {
         request = request.header(name, value);
     }

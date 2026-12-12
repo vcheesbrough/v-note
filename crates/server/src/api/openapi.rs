@@ -6,7 +6,7 @@
 //!                                 (handshake, /health, /auth/*, asset links,
 //!                                 and these two routes)
 //!
-//! GET /api/openapi/v9.json ─────► protocol v9's operations, under /api/v9
+//! GET /api/openapi/v10.json ─────► protocol v10's operations, under /api/v10
 //! GET /api/openapi/v<N>.json ───► 426 version_not_served, when not served
 //! ```
 //!
@@ -20,7 +20,7 @@
 //!
 //! **These routes belong to no version.** A document describes a version; it
 //! is not an operation of one, so adding it changed no version's contract —
-//! which adding `/api/v9/openapi.json` would have (`api-versioning` §3).
+//! which adding `/api/v10/openapi.json` would have (`api-versioning` §3).
 //!
 //! The documents are pinned in `contracts/openapi/`: `tests.rs` fails when a
 //! generated document differs from its checked-in copy, so a change to a
@@ -48,7 +48,7 @@ use crate::auth::AUTH_COOKIE;
 
 /// The document for what is outside every version.
 pub(crate) const UNVERSIONED_PATH: &str = "/api/openapi.json";
-/// Under which each served version's document lives: `/api/openapi/v9.json`.
+/// Under which each served version's document lives: `/api/openapi/v10.json`.
 pub(crate) const VERSION_DOCUMENTS_ROOT: &str = "/api/openapi/";
 const DOCUMENT_SUFFIX: &str = ".json";
 
@@ -273,8 +273,8 @@ async fn unversioned_document(State(documents): State<Arc<Documents>>) -> Respon
     path = "/api/openapi/{document}",
     tag = "openapi",
     summary = "The OpenAPI document of one protocol version",
-    description = "One document per version this server serves, named as `POST /api/versions` lists it: `/api/openapi/v9.json`. Needs no credentials.",
-    params(("document" = String, Path, description = "A served version's name and `.json`.", example = "v9.json")),
+    description = "One document per version this server serves, named as `POST /api/versions` lists it: `/api/openapi/v10.json`. Needs no credentials.",
+    params(("document" = String, Path, description = "A served version's name and `.json`.", example = "v10.json")),
     responses(
         (status = 200, description = "An OpenAPI 3.1 document.", content_type = "application/json"),
         (status = 404, description = "Not a version's document."),

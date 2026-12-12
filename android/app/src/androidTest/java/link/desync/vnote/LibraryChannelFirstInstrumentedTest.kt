@@ -8,7 +8,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import link.desync.vnote.api.ApiClient
 import link.desync.vnote.api.OkHttpApiClient
 import link.desync.vnote.auth.TokenStore
-import link.desync.vnote.ink.DrawingToolPreferences
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -32,7 +31,7 @@ import java.util.concurrent.TimeUnit
  * only once the socket is open, as the SPA does since #631.
  *
  * The fake server publishes a page created on another device right after the
- * library socket opens, and holds the `GET /api/v9/pages` reply until the app has
+ * library socket opens, and holds the `GET /api/v10/pages` reply until the app has
  * shown that page. The reply it then sends was read before the create, so it
  * lacks the page: the worst case for the snapshot assignment, which used to
  * roll such an event back (#347). The page must survive it.
@@ -61,7 +60,6 @@ class LibraryChannelFirstInstrumentedTest {
                 server.dispatcher = dispatcher()
                 server.start(InetAddress.getByName("127.0.0.1"), 0)
                 val baseUrl = server.url("/").toString().removeSuffix("/")
-                DrawingToolPreferences.clear(context)
                 tokenStore = TokenStore(context)
                 tokenStore.clear()
                 tokenStore.saveTokens(
@@ -80,7 +78,6 @@ class LibraryChannelFirstInstrumentedTest {
                 MainActivity.apiClientFactory = null
                 if (::apiClient.isInitialized) apiClient.shutdown()
                 if (::tokenStore.isInitialized) tokenStore.clear()
-                DrawingToolPreferences.clear(InstrumentationRegistry.getInstrumentation().targetContext)
                 if (::server.isInitialized) server.close()
             }
         }
@@ -101,12 +98,12 @@ class LibraryChannelFirstInstrumentedTest {
         // which it does not list, must still be there with it.
         awaitTile(SNAPSHOT_PAGE) { "requests so far: $requestPaths" }
         composeRule.onNodeWithTag("page-tile-$LIVE_PAGE", useUnmergedTree = true).assertIsDisplayed()
-        // Checked only now: the server records `/api/v9/pages` on its own thread,
+        // Checked only now: the server records `/api/v10/pages` on its own thread,
         // so before the snapshot has landed the request may not be logged yet.
         val requests = requestPaths.toList()
         assertTrue(
             "the library socket opens before the list is requested: $requests",
-            requests.indexOf("/api/v9/realtime") in 0 until requests.indexOf("/api/v9/pages"),
+            requests.indexOf("/api/v10/realtime") in 0 until requests.indexOf("/api/v10/pages"),
         )
     }
 
@@ -131,14 +128,14 @@ class LibraryChannelFirstInstrumentedTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requestPaths.add(request.url.encodedPath)
                 return when (request.url.encodedPath) {
-                    "/api/v9/me" -> json("""{"sub":"test-user","email":"test@example.com"}""")
-                    "/api/v9/pages" -> {
+                    "/api/v10/me" -> json("""{"sub":"test-user","email":"test@example.com"}""")
+                    "/api/v10/pages" -> {
                         // Bounded, so a broken app fails the test instead of
                         // hanging the server thread.
                         releaseSnapshot.await(SNAPSHOT_HOLD_SECONDS, TimeUnit.SECONDS)
                         json("""{"pages":[${pageJson(SNAPSHOT_PAGE, "2026-11-27T08:00:00Z")}]}""")
                     }
-                    "/api/v9/realtime" -> MockResponse.Builder().webSocketUpgrade(librarySocket()).build()
+                    "/api/v10/realtime" -> MockResponse.Builder().webSocketUpgrade(librarySocket()).build()
                     else -> MockResponse(code = 404)
                 }
             }

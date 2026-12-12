@@ -238,4 +238,4 @@ class PageInkTelemetryInstrumentedTest {
 }
 
 // The page channel upgrade, as its span is named.
-private const val UPGRADE_ROUTE = "/api/v9/pages/{page_id}/realtime"
+private const val UPGRADE_ROUTE = "/api/v10/pages/{page_id}/realtime"

@@ -51,7 +51,7 @@
           "openapi"
         ],
         "summary": "The OpenAPI document of one protocol version",
-        "description": "One document per version this server serves, named as `POST /api/versions` lists it: `/api/openapi/v9.json`. Needs no credentials.",
+        "description": "One document per version this server serves, named as `POST /api/versions` lists it: `/api/openapi/v10.json`. Needs no credentials.",
         "operationId": "version_document",
         "parameters": [
           {
@@ -62,7 +62,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "v9.json"
+            "example": "v10.json"
           }
         ],
         "responses": {

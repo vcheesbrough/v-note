@@ -70,4 +70,10 @@ sealed interface LibraryEvent {
         val pageId: String,
         val updatedAt: String,
     ) : LibraryEvent
+
+    // The user's drawing settings changed, on any device (#260). Not a page
+    // event: the library list is untouched by it.
+    data class DrawingSettingsChanged(
+        val settings: DrawingSettings,
+    ) : LibraryEvent
 }

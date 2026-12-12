@@ -1,7 +1,7 @@
 import { expect, request as playwrightRequest, test } from '../csp-guard';
 
 // #165: the running server publishes its own HTTP contract as OpenAPI — one
-// document per protocol version it serves (`/api/openapi/v9.json`), and one
+// document per protocol version it serves (`/api/openapi/v10.json`), and one
 // for what is outside every version (`/api/openapi.json`). The documents are
 // generated from the route tables and pinned in `contracts/openapi/`; the
 // Rust suite holds them to the code. These specs hold the *deployed image* to
@@ -69,11 +69,11 @@ test.describe('OpenAPI documents', () => {
   }) => {
     const anonymous = await anonymousContext(baseURL);
     try {
-      const handshake = await anonymous.post(HANDSHAKE, { data: { versions: ['v9'] } });
+      const handshake = await anonymous.post(HANDSHAKE, { data: { versions: ['v10'] } });
       const served: string[] = (await handshake.json()).versions.map(
         (v: { version: string }) => v.version,
       );
-      expect(served).toContain('v9');
+      expect(served).toContain('v10');
 
       for (const version of served) {
         const res = await anonymous.get(`/api/openapi/${version}.json`);
@@ -122,7 +122,7 @@ test.describe('OpenAPI documents', () => {
   test('what a version document says of a route is what the server does', async ({ baseURL }) => {
     const anonymous = await anonymousContext(baseURL);
     try {
-      const document: Document = await (await anonymous.get('/api/openapi/v9.json')).json();
+      const document: Document = await (await anonymous.get('/api/openapi/v10.json')).json();
       // Read-only operations with no path parameter, called with no
       // credentials: one that declares credentials refuses, one that does not
       // answers.
@@ -155,7 +155,7 @@ test.describe('OpenAPI documents', () => {
     expect(await retired.json()).toEqual({ error: 'version_not_served', version: 'v8' });
 
     expect((await request.get('/api/openapi/nonsense.json')).status()).toBe(404);
-    // Documents are not operations of a version: v9 gained no route for one.
-    expect((await request.get('/api/v9/openapi.json')).status()).toBe(404);
+    // Documents are not operations of a version: v10 gained no route for one.
+    expect((await request.get('/api/v10/openapi.json')).status()).toBe(404);
   });
 });

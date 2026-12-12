@@ -6,11 +6,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import link.desync.vnote.api.ApiClient
 import link.desync.vnote.api.LibraryEventListener
-import link.desync.vnote.api.PageEventListener
-import link.desync.vnote.api.PageSocket
+import link.desync.vnote.api.UnusedApiClient
 import link.desync.vnote.ink.Paper
+import link.desync.vnote.model.DrawingSettings
 import link.desync.vnote.model.LibraryEvent
-import link.desync.vnote.model.MeProfile
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.sync.Backoff
 import okhttp3.Request
@@ -49,6 +48,31 @@ class LibraryStateHolderTest {
 
         assertNull(holder.selectedPage)
         assertTrue(holder.pages.isEmpty())
+    }
+
+    // #260: the user's settings ride the library channel but are no page
+    // event — they go to the settings, and the library is left as it was.
+    @Test
+    fun aDrawingSettingsEventGoesToTheSettingsAndLeavesTheLibraryAlone() {
+        val received = mutableListOf<DrawingSettings>()
+        val holder =
+            LibraryStateHolder(
+                apiClient = UnusedApiClient,
+                local = LibraryLocal(store = null, status = null, serverHost = "").apply { onDrawingSettings = { received += it } },
+                reconnectScope = CoroutineScope(Job()),
+                isSignedIn = { true },
+                runOnUiThread = { block -> block() },
+            )
+        holder.applyLibraryEvent(LibraryEvent.PageCreated(page("a")))
+        holder.openPage(page("a"))
+        val settings = DrawingSettings(revision = 3, newPagePaper = Paper.RuledWide)
+
+        holder.applyLibraryEvent(LibraryEvent.DrawingSettingsChanged(settings))
+
+        assertEquals(listOf(settings), received)
+        assertEquals(listOf("a"), holder.pages.map { it.id })
+        assertEquals("a", holder.selectedPage?.id)
+        assertTrue(holder.bin.pages.isEmpty())
     }
 
     // #631: a page binned while it is open stays open — its ink is kept and the
@@ -588,43 +612,5 @@ class LibraryStateHolderTest {
         // More than the backoff's five doublings, several times over.
         const val FAILURES = 20
         const val LONG_WAIT_MILLIS = 600_000L
-    }
-
-    // The baseline every fake narrows: a call nobody overrode is a test bug.
-    private object UnusedApiClient : ApiClient {
-        override val baseUrl: String get() = error("unused")
-
-        override suspend fun checkHealth(): Result<Unit> = error("unused")
-
-        override suspend fun fetchMe(accessToken: String?): Result<MeProfile> = error("unused")
-
-        override suspend fun listPages(): Result<List<PageSummary>> = error("unused")
-
-        override suspend fun createPage(
-            title: String?,
-            paper: Paper,
-            id: String?,
-        ): Result<PageSummary> = error("unused")
-
-        override suspend fun deletePage(pageId: String): Result<Unit> = error("unused")
-
-        override suspend fun listBin(): Result<List<PageSummary>> = error("unused")
-
-        override suspend fun restorePage(pageId: String): Result<PageSummary> = error("unused")
-
-        override suspend fun deletePagePermanently(pageId: String): Result<Unit> = error("unused")
-
-        override suspend fun emptyBin(pageIds: List<String>): Result<List<String>> = error("unused")
-
-        override suspend fun fetchThumbnail(url: String): Result<ByteArray> = error("unused")
-
-        override fun openLibrarySocket(listener: LibraryEventListener): WebSocket? = error("unused")
-
-        override fun openPageSocket(
-            pageId: String,
-            listener: PageEventListener,
-        ): PageSocket? = error("unused")
-
-        override fun shutdown() = error("unused")
     }
 }

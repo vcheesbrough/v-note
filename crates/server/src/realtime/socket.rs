@@ -194,16 +194,31 @@ pub struct RealtimeQuery {
     ticket: Option<String>,
 }
 
+/// The library upgrade's query: the ticket, and what the socket asks to be
+/// sent beyond the page events every library socket gets.
+#[derive(Debug, Deserialize)]
+pub struct LibraryQuery {
+    ticket: Option<String>,
+    /// `true` subscribes the socket to `drawing-settings-changed` (#260).
+    /// Absent or `false`, the owner's settings are never sent on it: the SPA
+    /// has no use for them and does not ask.
+    #[serde(default)]
+    drawing_settings: bool,
+}
+
 #[utoipa::path(
     get,
     path = "/realtime",
     tag = "realtime",
     summary = "Open the library channel",
     description = "A WebSocket upgrade, documented here only as the HTTP request that opens it. The frames it carries are the `library-event` JSON Schema's, not part of this document.",
-    params(("ticket" = Option<String>, Query, description = "A one-use ticket from `POST /realtime-ticket`: how a browser, which cannot set a header on a WebSocket, authenticates. Without it the request must carry a bearer token.")),
+    params(
+        ("ticket" = Option<String>, Query, description = "A one-use ticket from `POST /realtime-ticket`: how a browser, which cannot set a header on a WebSocket, authenticates. Without it the request must carry a bearer token."),
+        ("drawing_settings" = Option<bool>, Query, description = "`true` to also be sent `drawing-settings-changed` when the caller's drawing settings change. Absent or `false`, the settings are never sent on this socket."),
+    ),
     responses(
         (status = 101, description = "Switching protocols: the library channel is open."),
-        (status = 400, description = "Not a well-formed WebSocket upgrade."),
+        (status = 400, description = "Not a well-formed WebSocket upgrade, or a `drawing_settings` that is not `true` or `false`."),
         (status = 401, description = "No ticket or bearer token, or one that is spent, expired or invalid."),
         (status = 403, description = "The bearer token lacks the required scope."),
     ),
@@ -214,7 +229,7 @@ pub async fn realtime_socket(
     State(state): State<AppState>,
     Extension(mount): Extension<Mount>,
     headers: HeaderMap,
-    Query(query): Query<RealtimeQuery>,
+    Query(query): Query<LibraryQuery>,
     ws: IncomingUpgrade,
 ) -> Response {
     // Unchanged by #342: `IncomingUpgrade` is an extractor, so authentication
@@ -242,7 +257,12 @@ pub async fn realtime_socket(
     spawn_upgraded(ws, options, "library", move |socket| {
         let span = tracing::info_span!("handle_library_socket");
         crate::observability::set_remote_parent(&span, &origin);
-        handle_library_socket(owner_id, mount, receiver, socket).instrument(span)
+        let subscriber = LibrarySubscriber {
+            owner_id,
+            mount,
+            drawing_settings: query.drawing_settings,
+        };
+        handle_library_socket(subscriber, receiver, socket).instrument(span)
     })
 }
 
@@ -289,11 +309,11 @@ async fn authenticate_realtime(
 /// Its span is built by the caller, not by `#[tracing::instrument]`, because the
 /// parent has to be chosen before the span is entered — see `realtime_socket`.
 async fn handle_library_socket(
-    owner_id: String,
-    mount: Mount,
+    subscriber: LibrarySubscriber,
     mut receiver: Subscription<LibraryEvent>,
     socket: HttpWebSocket,
 ) {
+    let owner_id = subscriber.owner_id.as_str();
     let _connection_guard = crate::observability::metrics().realtime_connection_guard();
     crate::observability::metrics().record_realtime_event("library", "connected");
     tracing::info!(owner_id = %owner_id, "library socket connected");
@@ -302,7 +322,7 @@ async fn handle_library_socket(
     let reason = loop {
         tokio::select! {
             event = receiver.recv() => {
-                if let Err(reason) = forward_library_fanout(event, mount, &mut sender, &owner_id).await {
+                if let Err(reason) = forward_library_fanout(event, &subscriber, &mut sender).await {
                     break reason;
                 }
             }
@@ -327,15 +347,39 @@ async fn handle_library_socket(
     tracing::info!(owner_id = %owner_id, reason, "library socket closed");
 }
 
+/// One library socket, as the fan-out sees it: whose it is, which version's
+/// routes it was opened on, and what it asked for.
+struct LibrarySubscriber {
+    owner_id: String,
+    mount: Mount,
+    /// Whether it subscribed to `drawing-settings-changed` (#260).
+    drawing_settings: bool,
+}
+
+impl LibrarySubscriber {
+    /// Whether `event` is one this socket is sent. Every socket gets the page
+    /// events; the owner's drawing settings go only to those that asked.
+    fn receives(&self, event: &LibraryEvent) -> bool {
+        match event {
+            LibraryEvent::DrawingSettingsChanged { .. } => self.drawing_settings,
+            LibraryEvent::PageCreated { .. }
+            | LibraryEvent::PageDeleted { .. }
+            | LibraryEvent::PageBinned { .. }
+            | LibraryEvent::PageRestored { .. }
+            | LibraryEvent::PageThumbnailUpdated { .. }
+            | LibraryEvent::PageUpdated { .. } => true,
+        }
+    }
+}
+
 /// Sends one library-channel event to this socket, or decides the connection
 /// is over (`Err` is the reason). A lagged subscriber is closed exactly like a
 /// lagged page subscriber (#279) — see [`forward_page_fanout`] — and recovers
 /// the same way: the client reconnects and refetches the list.
 async fn forward_library_fanout<S>(
     event: Result<Fanout<LibraryEvent>, broadcast::error::RecvError>,
-    mount: Mount,
+    subscriber: &LibrarySubscriber,
     sender: &mut S,
-    owner_id: &str,
 ) -> Result<(), &'static str>
 where
     S: futures_util::Sink<Frame> + Unpin,
@@ -348,7 +392,7 @@ where
         Err(broadcast::error::RecvError::Lagged(skipped)) => {
             crate::observability::metrics().record_realtime_event("library", "lagged");
             tracing::warn!(
-                owner_id,
+                owner_id = subscriber.owner_id,
                 skipped,
                 "library subscriber lagged; closing so the client reconnects"
             );
@@ -359,9 +403,12 @@ where
         }
         Err(broadcast::error::RecvError::Closed) => return Err("library channel closed"),
     };
+    if !subscriber.receives(&event) {
+        return Ok(());
+    }
     // One published event reaches sockets of every version; each sends it
     // addressed to its own routes.
-    let event = mount.library_event(event);
+    let event = subscriber.mount.library_event(event);
     let message_type = event.message_type();
     let Ok(payload) = serde_json::to_string(&event) else {
         return Ok(());
@@ -840,8 +887,8 @@ mod tests {
         let hub = Arc::clone(&state.realtime);
         let at_answer: Arc<Mutex<Option<usize>>> = Arc::default();
         let app = axum::Router::new()
-            .route("/api/v9/realtime", axum::routing::get(realtime_socket))
-            .layer(Extension(crate::api::v9::MOUNT))
+            .route("/api/v10/realtime", axum::routing::get(realtime_socket))
+            .layer(Extension(crate::api::v10::MOUNT))
             .with_state(state)
             .layer(axum::middleware::map_response({
                 let hub = Arc::clone(&hub);
@@ -870,7 +917,7 @@ mod tests {
             .await
             .expect("connects");
         let socket = yawc::WebSocket::handshake(
-            format!("ws://{address}/api/v9/realtime?ticket={ticket}")
+            format!("ws://{address}/api/v10/realtime?ticket={ticket}")
                 .parse()
                 .expect("url"),
             stream,
@@ -950,9 +997,8 @@ mod tests {
         let mut sink: Vec<Frame> = Vec::new();
         let outcome = forward_library_fanout(
             receiver.recv().await,
-            crate::api::v9::MOUNT,
+            &library_subscriber(crate::api::v10::MOUNT, false),
             &mut sink,
-            "owner_1",
         )
         .await;
 
@@ -972,12 +1018,70 @@ mod tests {
         );
     }
 
+    fn library_subscriber(mount: Mount, drawing_settings: bool) -> LibrarySubscriber {
+        LibrarySubscriber {
+            owner_id: "owner_1".to_string(),
+            mount,
+            drawing_settings,
+        }
+    }
+
+    /// The owner's drawing settings (#260) reach only the library sockets
+    /// that asked for them when they opened: one that did not — the SPA's —
+    /// is sent nothing, and stays open. Page events reach both.
+    #[tokio::test]
+    async fn drawing_settings_are_sent_only_to_the_library_sockets_that_asked() {
+        let hub = RealtimeHub::default();
+        let mut asked = hub.subscribe_library("owner_1");
+        let mut did_not = hub.subscribe_library("owner_1");
+        hub.publish_library_event(
+            "owner_1",
+            LibraryEvent::DrawingSettingsChanged {
+                settings: protocol::DrawingSettings::default(),
+            },
+        );
+        hub.publish_library_event(
+            "owner_1",
+            LibraryEvent::PageDeleted {
+                page_id: "page_1".to_string(),
+            },
+        );
+
+        let mut sent = Vec::new();
+        for (receiver, drawing_settings) in [(&mut asked, true), (&mut did_not, false)] {
+            let subscriber = library_subscriber(crate::api::v10::MOUNT, drawing_settings);
+            let mut sink: Vec<Frame> = Vec::new();
+            for _ in 0..2 {
+                forward_library_fanout(receiver.recv().await, &subscriber, &mut sink)
+                    .await
+                    .expect("the socket stays open");
+            }
+            let types: Vec<String> = sink
+                .iter()
+                .map(|frame| {
+                    let event: serde_json::Value =
+                        serde_json::from_slice(frame.payload()).expect("a JSON event");
+                    event["type"].as_str().expect("a type tag").to_string()
+                })
+                .collect();
+            sent.push(types);
+        }
+
+        assert_eq!(
+            sent,
+            [
+                vec!["drawing-settings-changed", "page-deleted"],
+                vec!["page-deleted"],
+            ]
+        );
+    }
+
     /// One published event reaches a socket of each version, and each sends
     /// the thumbnail URL of its own routes (#404): the hub knows no version.
     #[tokio::test]
     async fn a_library_event_is_addressed_to_the_routes_its_socket_was_opened_on() {
         let hub = RealtimeHub::default();
-        let mut on_v9 = hub.subscribe_library("owner_1");
+        let mut on_v10 = hub.subscribe_library("owner_1");
         let mut on_v9000 = hub.subscribe_library("owner_1");
         hub.publish_library_event(
             "owner_1",
@@ -992,11 +1096,12 @@ mod tests {
 
         let mut sent = Vec::new();
         for (receiver, mount) in [
-            (&mut on_v9, crate::api::v9::MOUNT),
+            (&mut on_v10, crate::api::v10::MOUNT),
             (&mut on_v9000, Mount::new("/api/v9000", 9000)),
         ] {
             let mut sink: Vec<Frame> = Vec::new();
-            forward_library_fanout(receiver.recv().await, mount, &mut sink, "owner_1")
+            let subscriber = library_subscriber(mount, false);
+            forward_library_fanout(receiver.recv().await, &subscriber, &mut sink)
                 .await
                 .expect("the event is forwarded");
             let [frame] = sink.as_slice() else {
@@ -1010,7 +1115,7 @@ mod tests {
         assert_eq!(
             sent,
             [
-                Some("/api/v9/pages/page_1/thumbnails/3".to_string()),
+                Some("/api/v10/pages/page_1/thumbnails/3".to_string()),
                 Some("/api/v9000/pages/page_1/thumbnails/3".to_string()),
             ]
         );

@@ -25,7 +25,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import link.desync.vnote.api.ApiClient
 import link.desync.vnote.api.OkHttpApiClient
 import link.desync.vnote.auth.TokenStore
-import link.desync.vnote.ink.DrawingToolPreferences
 import link.desync.vnote.ink.PEN_HANDOFF_MILLIS
 import link.desync.vnote.model.SOLID_ROUND_PRESSURE_STYLE_VERSION
 import link.desync.vnote.model.SolidRoundParameters
@@ -78,7 +77,6 @@ class PageCanvasInputInstrumentedTest {
         object : ExternalResource() {
             override fun before() {
                 val context = InstrumentationRegistry.getInstrumentation().targetContext
-                DrawingToolPreferences.clear(context)
                 server = MockWebServer()
                 server.dispatcher = testDispatcher()
                 server.start(InetAddress.getByName("127.0.0.1"), 0)
@@ -100,7 +98,6 @@ class PageCanvasInputInstrumentedTest {
                 MainActivity.apiClientFactory = null
                 if (::apiClient.isInitialized) apiClient.shutdown()
                 if (::tokenStore.isInitialized) tokenStore.clear()
-                DrawingToolPreferences.clear(InstrumentationRegistry.getInstrumentation().targetContext)
                 if (::server.isInitialized) server.close()
             }
         }
@@ -445,15 +442,16 @@ class PageCanvasInputInstrumentedTest {
 
     @Test
     fun pressureStrokeRendersThickerAtHighPressureEnd() {
-        // Widen the pen (persisted before the editor loads its preset) so the
-        // low- vs high-pressure width gap is unmistakable in the rasterized ink.
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        DrawingToolPreferences(context, "input-test-user").save(
-            StrokeStyle(
-                styleVersion = SOLID_ROUND_PRESSURE_STYLE_VERSION,
-                parameters = SolidRoundParameters(width = 24.0),
-            ),
-        )
+        // Widen the pen before the editor opens, so the low- vs high-pressure
+        // width gap is unmistakable in the rasterized ink.
+        composeRule.runOnUiThread {
+            composeRule.activity.drawingSettings.setPen(
+                StrokeStyle(
+                    styleVersion = SOLID_ROUND_PRESSURE_STYLE_VERSION,
+                    parameters = SolidRoundParameters(width = 24.0),
+                ),
+            )
+        }
         openEditor()
         composeRule.onNodeWithTag("drawing-tool").assertIsSelected()
 
@@ -512,13 +510,14 @@ class PageCanvasInputInstrumentedTest {
 
     @Test
     fun pressureTapRendersAsDot() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        DrawingToolPreferences(context, "input-test-user").save(
-            StrokeStyle(
-                styleVersion = SOLID_ROUND_PRESSURE_STYLE_VERSION,
-                parameters = SolidRoundParameters(width = 24.0),
-            ),
-        )
+        composeRule.runOnUiThread {
+            composeRule.activity.drawingSettings.setPen(
+                StrokeStyle(
+                    styleVersion = SOLID_ROUND_PRESSURE_STYLE_VERSION,
+                    parameters = SolidRoundParameters(width = 24.0),
+                ),
+            )
+        }
         openEditor()
         composeRule.onNodeWithTag("drawing-tool").assertIsSelected()
 
@@ -1230,13 +1229,13 @@ class PageCanvasInputInstrumentedTest {
                 val path = request.url.encodedPath
                 requestPaths.add(path.orEmpty())
                 return when (path) {
-                    "/api/v9/me" -> inputJsonResponse("""{"sub":"input-test-user","email":"test@example.com"}""")
-                    "/api/v9/pages" ->
+                    "/api/v10/me" -> inputJsonResponse("""{"sub":"input-test-user","email":"test@example.com"}""")
+                    "/api/v10/pages" ->
                         inputJsonResponse(
                             """{"pages":[{"id":"page_input","title":"Input test","created_at":"2026-07-16T00:00:00Z","updated_at":"2026-07-16T00:00:00Z"}]}""",
                         )
-                    "/api/v9/realtime" -> librarySocketResponse()
-                    "/api/v9/pages/page_input/realtime" -> pageSocketResponse()
+                    "/api/v10/realtime" -> librarySocketResponse()
+                    "/api/v10/pages/page_input/realtime" -> pageSocketResponse()
                     else -> MockResponse(code = 404)
                 }
             }

@@ -138,6 +138,11 @@ fn apply_library_event_to_pages(items: &mut Vec<PageSummary>, event: LibraryEven
             items[index].updated_at = updated_at;
             sort_pages_recent_first(items);
         }
+        // The owner's drawing settings (#260) are the Android app's: the SPA
+        // neither loads them nor subscribes to them (`api::realtime_url` never
+        // asks), so the server never sends this here. The arm exists because
+        // the match is exhaustive, and does nothing.
+        LibraryEvent::DrawingSettingsChanged { .. } => {}
     }
 }
 
@@ -310,5 +315,23 @@ mod tests {
             },
         );
         assert_eq!(ids(&items), vec!["newest", "middle", "oldest"]);
+    }
+
+    /// #260: the drawing settings are not the SPA's. It never subscribes to
+    /// them, and one that reached it anyway would change nothing.
+    #[test]
+    fn a_drawing_settings_event_leaves_the_library_as_it_was() {
+        let mut items = vec![
+            summary("newest", "2026-07-22T12:00:00+00:00"),
+            summary("oldest", "2026-07-22T10:00:00+00:00"),
+        ];
+        let before = items.clone();
+        apply_library_event_to_pages(
+            &mut items,
+            LibraryEvent::DrawingSettingsChanged {
+                settings: protocol::DrawingSettings::default(),
+            },
+        );
+        assert_eq!(items, before);
     }
 }

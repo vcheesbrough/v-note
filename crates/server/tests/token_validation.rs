@@ -145,7 +145,7 @@ async fn me_with_expired_bearer_returns_401() {
     let response = app
         .oneshot(
             Request::builder()
-                .uri("/api/v9/me")
+                .uri("/api/v10/me")
                 .header("Authorization", format!("Bearer {token}"))
                 .body(Body::empty())
                 .expect("request should build"),

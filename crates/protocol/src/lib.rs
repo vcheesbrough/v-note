@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod paper;
+pub mod settings;
 pub mod versioning;
 
 // Named re-exports only — a glob would pull `Paper::None` into scope and shadow
@@ -15,11 +16,16 @@ pub use paper::{
     paper_marks, paper_texture_alpha, paper_texture_tile, preview_viewport, visit_paper_marks,
 };
 
+pub use settings::{
+    DrawingSettings, DrawingSettingsUpdate, MAX_CLIENT_ID_LEN, MAX_CLIENT_SEQ, MIN_CLIENT_ID_LEN,
+    PEN_TOOL_ID, ToolPreset, is_client_id,
+};
+
 /// The protocol version this crate's wire types define: the messages of
-/// `v9`, served under `/api/v9/` (#404, [`versioning`]). A change to any of
+/// `v10`, served under `/api/v10/` (#404, [`versioning`]). A change to any of
 /// them is a new version with its own wire definition, never an edit here —
 /// `docs/PLAN.md` → Client–server version alignment.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// The request-correlation header. Clients send one per HTTP call and WSS
 /// handshake; the server echoes it on the response and stamps it on every log
@@ -165,7 +171,10 @@ pub struct RealtimeTicketResponse {
 /// states — live, in the bin, permanently deleted — and each transition has
 /// its own event: `page-binned` (live → bin), `page-restored` (bin → live)
 /// and `page-deleted` (bin → gone, the only destructive one).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+///
+/// Since protocol 10 (#260) it also carries `drawing-settings-changed` — to
+/// the sockets that asked for it when they opened, and to no other.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum LibraryEvent {
     PageCreated {
@@ -194,6 +203,13 @@ pub enum LibraryEvent {
         page_id: String,
         updated_at: String,
     },
+    /// The owner's drawing settings changed (#260, protocol 10): the whole
+    /// settings as they now stand. Sent only to a library socket opened with
+    /// `drawing_settings=true`, so a client that does not use the settings
+    /// (the SPA) never receives them.
+    DrawingSettingsChanged {
+        settings: DrawingSettings,
+    },
 }
 
 impl LibraryEvent {
@@ -211,6 +227,7 @@ impl LibraryEvent {
             Self::PageRestored { .. } => "page-restored",
             Self::PageThumbnailUpdated { .. } => "page-thumbnail-updated",
             Self::PageUpdated { .. } => "page-updated",
+            Self::DrawingSettingsChanged { .. } => "drawing-settings-changed",
         }
     }
 }
@@ -255,6 +272,7 @@ pub const MAX_PEN_WIDTH: f64 = 32.0;
 /// stored parameter.
 pub const MIN_PRESSURE_WIDTH: f64 = 1.5;
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SolidRoundParameters {
     pub color: String,
@@ -263,6 +281,7 @@ pub struct SolidRoundParameters {
     pub join_style: String,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StrokeStyle {
     pub tool_kind: String,
@@ -389,13 +408,6 @@ pub struct TombstoneBatch {
     pub revision: u64,
     pub client_mutation_id: String,
     pub stroke_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct ToolPreset {
-    pub id: String,
-    pub revision: u64,
-    pub style: StrokeStyle,
 }
 
 /// Full ordered replay of a page's ink (snapshot). Used as the golden

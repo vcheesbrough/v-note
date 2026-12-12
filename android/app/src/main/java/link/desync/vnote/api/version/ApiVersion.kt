@@ -8,7 +8,7 @@ package link.desync.vnote.api.version
 // - [ApiConnection] can do one thing: the handshake, which selects one.
 // - A [VersionedTransport] is bound to that one, and is the only way to an
 //   API URL — a request cannot travel on a version that was not negotiated.
-// - Each version has a dialer ([V9Dialer]) holding its routes.
+// - Each version has a dialer ([V10Dialer]) holding its routes.
 
 // Every protocol version this build speaks, **most preferred first**:
 // declaration order is preference order, and a new version is declared above
@@ -17,7 +17,7 @@ enum class ApiVersion(
     // As the handshake lists it and routes are prefixed with it.
     val wireName: String,
 ) {
-    V9("v9"),
+    V10("v10"),
     ;
 
     companion object {

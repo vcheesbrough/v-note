@@ -3,6 +3,7 @@ package link.desync.vnote.api
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import link.desync.vnote.api.codec.decodeDrawingSettings
 import link.desync.vnote.api.codec.decodeLibraryEvent
 import link.desync.vnote.api.codec.decodeMe
 import link.desync.vnote.api.codec.decodePage
@@ -10,6 +11,7 @@ import link.desync.vnote.api.codec.decodePageEvent
 import link.desync.vnote.api.codec.decodePageIds
 import link.desync.vnote.api.codec.decodePageList
 import link.desync.vnote.api.codec.encodeCreatePage
+import link.desync.vnote.api.codec.encodeDrawingSettingsUpdate
 import link.desync.vnote.api.codec.encodeEmptyBin
 import link.desync.vnote.api.version.ApiConnection
 import link.desync.vnote.api.version.ApiRoute
@@ -23,6 +25,8 @@ import link.desync.vnote.auth.AuthRepository
 import link.desync.vnote.auth.RefreshOutcome
 import link.desync.vnote.auth.TokenStore
 import link.desync.vnote.ink.Paper
+import link.desync.vnote.model.DrawingSettings
+import link.desync.vnote.model.DrawingSettingsUpdate
 import link.desync.vnote.model.MeProfile
 import link.desync.vnote.model.PageSummary
 import link.desync.vnote.net.HttpClients
@@ -193,6 +197,21 @@ class OkHttpApiClient(
             authorizedCall(Call("thumbnail request", "Thumbnail request failed"), read = { it.body.bytes() }) { transport, token ->
                 authorizedRequest(transport, transport.routes.thumbnail(pageId, sourceSeq), token).get().build()
             }
+        }
+
+    override suspend fun fetchDrawingSettings(): Result<DrawingSettings> =
+        reachingServer {
+            authorizedTextCall { transport, token ->
+                authorizedRequest(transport, transport.routes.drawingSettings, token).get().build()
+            }.mapCatching { body -> decodeDrawingSettings(JSONObject(body)) }
+        }
+
+    override suspend fun updateDrawingSettings(update: DrawingSettingsUpdate): Result<DrawingSettings> =
+        reachingServer {
+            authorizedTextCall { transport, token ->
+                val body = encodeDrawingSettingsUpdate(update).toString().toRequestBody(jsonMediaType)
+                authorizedRequest(transport, transport.routes.drawingSettings, token).patch(body).build()
+            }.mapCatching { body -> decodeDrawingSettings(JSONObject(body)) }
         }
 
     override fun openLibrarySocket(listener: LibraryEventListener): WebSocket? {

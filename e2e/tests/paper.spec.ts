@@ -20,13 +20,13 @@ test.describe('page paper', () => {
     const pageId = await createPage(request, title, 'ruled-margin-narrow');
 
     // 1. The create response itself.
-    // 2. GET /api/v9/pages/{id}
-    const single = await request.get(`/api/v9/pages/${pageId}`);
+    // 2. GET /api/v10/pages/{id}
+    const single = await request.get(`/api/v10/pages/${pageId}`);
     expect(single.status()).toBe(200);
     expect((await single.json()).page.paper).toBe('ruled-margin-narrow');
 
-    // 3. GET /api/v9/pages (the library listing)
-    const listed = (await (await request.get('/api/v9/pages')).json()).pages.find(
+    // 3. GET /api/v10/pages (the library listing)
+    const listed = (await (await request.get('/api/v10/pages')).json()).pages.find(
       (item: any) => item.id === pageId,
     );
     expect(listed.paper).toBe('ruled-margin-narrow');
@@ -40,7 +40,7 @@ test.describe('page paper', () => {
     expect(welcome.paper).toBe('ruled-margin-narrow');
 
     // An unrecognised value is rejected outright, never stored as a blank page.
-    const bad = await request.post('/api/v9/pages', {
+    const bad = await request.post('/api/v10/pages', {
       data: { title: uniqueTitle('paper-bad'), paper: 'ruled-margin-huge' },
     });
     expect(bad.status()).toBeGreaterThanOrEqual(400);
@@ -48,7 +48,7 @@ test.describe('page paper', () => {
 
     // Absent paper still means "none" — pre-v5 clients keep working.
     const legacyId = await createPage(request, uniqueTitle('paper-legacy'));
-    const legacy = await request.get(`/api/v9/pages/${legacyId}`);
+    const legacy = await request.get(`/api/v10/pages/${legacyId}`);
     expect((await legacy.json()).page.paper).toBe('none');
   });
 
@@ -91,7 +91,7 @@ test.describe('page paper', () => {
     expect(['ruled-wide', 'squared-large']).toContain(last);
 
     // The page itself, a fresh welcome and the open viewer all agree.
-    const after = await request.get(`/api/v9/pages/${pageId}`);
+    const after = await request.get(`/api/v10/pages/${pageId}`);
     expect((await after.json()).page.paper).toBe(last);
     const snapshot = await driveSocket(page, { pageId, ticket: await realtimeTicket(request), actions: [], settleMs: 300 });
     expect(snapshot.messages.find((message) => message.type === 'welcome')?.paper).toBe(last);
@@ -441,7 +441,7 @@ async function driveSocket(
   params: { pageId: string; ticket: string; actions: SocketAction[]; settleMs: number },
 ): Promise<{ opened: boolean; messages: any[] }> {
   return page.evaluate(async ({ pageId, ticket, actions, settleMs }) => {
-    const url = `${location.origin.replace(/^http/, 'ws')}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
+    const url = `${location.origin.replace(/^http/, 'ws')}/api/v10/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`;
     const ws = new WebSocket(url);
     const messages: any[] = [];
     ws.addEventListener('message', (event) => {
@@ -491,7 +491,7 @@ async function driveTwoSockets(
       const origin = location.origin.replace(/^http/, 'ws');
       const open = (ticket: string) => {
         const ws = new WebSocket(
-          `${origin}/api/v9/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`,
+          `${origin}/api/v10/pages/${pageId}/realtime?ticket=${encodeURIComponent(ticket)}`,
         );
         const messages: any[] = [];
         ws.addEventListener('message', (event) => {
@@ -557,7 +557,7 @@ function sampleViewerStrokes(id = `stroke-${crypto.randomUUID()}`) {
 }
 
 async function summaryOf(ctx: APIRequestContext, pageId: string): Promise<any> {
-  const response = await ctx.get(`/api/v9/pages/${pageId}`);
+  const response = await ctx.get(`/api/v10/pages/${pageId}`);
   expect(response.status()).toBe(200);
   return (await response.json()).page;
 }
@@ -571,13 +571,13 @@ async function createPage(
   if (paper !== undefined) {
     data.paper = paper;
   }
-  const created = await ctx.post('/api/v9/pages', { data });
+  const created = await ctx.post('/api/v10/pages', { data });
   expect(created.status()).toBe(201);
   return (await created.json()).page.id;
 }
 
 async function realtimeTicket(ctx: APIRequestContext): Promise<string> {
-  const res = await ctx.post('/api/v9/realtime-ticket');
+  const res = await ctx.post('/api/v10/realtime-ticket');
   expect(res.status()).toBe(200);
   return (await res.json()).ticket;
 }

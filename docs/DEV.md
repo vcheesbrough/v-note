@@ -41,7 +41,7 @@ just e2e                 # Playwright via e2e/docker-compose.test.yml
 ```bash
 cargo run -p server
 curl http://localhost:8080/health
-curl http://localhost:8080/api/v9/meta
+curl http://localhost:8080/api/v10/meta
 ```
 
 ### OpenAPI contract
@@ -53,7 +53,7 @@ for the routes outside every version:
 ```bash
 curl http://localhost:8080/api/openapi.json       # handshake, /health, /auth/*, asset links
 curl -X POST http://localhost:8080/api/versions   # which versions are served
-curl http://localhost:8080/api/openapi/v9.json    # v9's operations, under /api/v9/
+curl http://localhost:8080/api/openapi/v10.json    # v10's operations, under /api/v10/
 ```
 
 (`curl -k https://localhost:8443/…` against `just run-compose`.) A version this
@@ -68,7 +68,7 @@ a checked-in document is not what the code generates, when a document is not
 well-formed, or when it disagrees with the router or the golden fixtures.
 
 After an **intended** change, run `just openapi-update` and commit the diff. A
-diff in a served version's document (`v9.json`) means that version's contract
+diff in a served version's document (`v10.json`) means that version's contract
 changed: check it against [PLAN.md](PLAN.md) → *Client–server version alignment*
 → *Lifecycle of a version* before accepting it. Doc comments on the
 `crates/protocol` types are the schemas' descriptions, so editing one changes
@@ -87,7 +87,7 @@ system below.
 | --- | --- | --- |
 | `SOVEREIGN_CONFIG_ACCESS_URL_FILE` / `SOVEREIGN_CONFIG_ACCESS_URL` | unset | **bootstrap** — path to (or inline) the sovereign-config access-URL secret; when set, runtime config is read from sovereign-config |
 | `RUST_LOG` | `server=info,tower_http=info,axum=info` | standard tracing `EnvFilter` level |
-| `V_NOTE_RELEASE` | crate version | **compile-time** — release tag baked into the binary (and the SPA) at build; shown in `/api/v9/meta` and OTEL `service.version` |
+| `V_NOTE_RELEASE` | crate version | **compile-time** — release tag baked into the binary (and the SPA) at build; shown in `/api/v10/meta` and OTEL `service.version` |
 
 ### Runtime configuration (`VNOTE__*`)
 
@@ -146,7 +146,7 @@ name the canonical kebab path. Blank optional values mean "absent".
 | `VNOTE__ANDROID__ASSETLINKS-JSON` | optional | Android App Links JSON at `/.well-known/assetlinks.json`; must parse as JSON |
 | `VNOTE__REALTIME__COALESCE-REPLAY` | `true` | **Feature flag (#323).** Answer a `subscribe` with one coalesced `page-replay` frame. Set `false` to restore the pre-#323 shape (a `stroke-batch` per stored batch, then `synced`) without rebuilding — see below. A non-boolean value **fails startup** rather than reading as `false` |
 | `VNOTE__REALTIME__COMPRESSION` | `false` code default, but **`true` in every deployed environment** | **Feature flag (#342).** Offer RFC 7692 `permessage-deflate` on both realtime channels. The code default is off; the sovereign leaves are **on** — see below. A non-boolean value **fails startup** rather than reading as `false` |
-| `VNOTE__CLIENT-TELEMETRY__ENDPOINT` | unset | **Client telemetry (#439).** The public origin of this environment's `otlp-collector-oidc` ingest, handed to signed-in clients by `GET /api/v9/telemetry/config`. Unset is **off**: the route answers `204` and clients never initialise OTLP. Must be an `https` bare origin — a path, query or credentials fail startup |
+| `VNOTE__CLIENT-TELEMETRY__ENDPOINT` | unset | **Client telemetry (#439).** The public origin of this environment's `otlp-collector-oidc` ingest, handed to signed-in clients by `GET /api/v10/telemetry/config`. Unset is **off**: the route answers `204` and clients never initialise OTLP. Must be an `https` bare origin — a path, query or credentials fail startup |
 | `VNOTE__SERVER__HTTP-PORT` | `8080` | plain-HTTP listen port, used only when TLS is unset |
 | `VNOTE__SERVER__TLS-CERT` / `__TLS-KEY` | unset | PEM paths; when both set, binds TLS on `:443` (both-or-neither). The image sets these |
 | `VNOTE__SERVER__STATIC-DIR` | unset | when set, serves the SPA + `index.html` fallback. The image sets `/app/dist` |
@@ -281,7 +281,7 @@ curl http://127.0.0.1:9090/metrics
 The SPA exports its own spans and logs (see `frontend/src/telemetry.rs`) to the
 `otlp-collector-oidc` ingest (#439); the browser console still shows every log
 line, so nothing changes for a developer with the page open. Nothing is sent
-until `GET /api/v9/telemetry/config` names an endpoint, and `just run-compose`
+until `GET /api/v10/telemetry/config` names an endpoint, and `just run-compose`
 leaves it unset. To turn it on locally (the ingest runs in the local stack on
 `:4318`, cross-origin to the app since there is no Traefik here):
 
@@ -637,7 +637,7 @@ credential path CI uses, and is never mounted into the running container.
 
 The build also stamps `OCI_IMAGE_VERSION` / `OCI_IMAGE_REVISION` /
 `OCI_IMAGE_CREATED` and `V_NOTE_RELEASE` from git, so a local image's version
-label, `/api/v9/meta` and `v_note_build_info{version=…}` all agree.
+label, `/api/v10/meta` and `v_note_build_info{version=…}` all agree.
 
 Non-secret compose defaults are in **`deploy/compose.env`** (committed). The only secret, **`POSTGRES_PASSWORD`**, is **generated on your machine and kept in no store** (**#400**): `scripts/local-compose-env.sh` creates it the first time, writes it into the gitignored **`deploy/.env`**, and keeps it on every later run, because Postgres fixes the password when it initialises the `DB_VOLUME` volume. No credential is needed to run the local stack. An existing `deploy/.env` keeps its password, so nothing needs regenerating after the switch. To start the database over, remove both `deploy/.env` and the volume (`docker volume rm v-note-local-db`). Removing only one of them leaves a password that does not match the volume. The volume name is machine-wide, so a second clone or `git worktree` shares it. Copy `deploy/.env` from the checkout that created the volume; if you don't, the script refuses to generate a password for an existing volume and says so. There is no OIDC client secret: since **#274** the SPA and Android share one **public** Authentik client using Authorization Code + **PKCE**.
 

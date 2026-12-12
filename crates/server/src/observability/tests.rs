@@ -313,14 +313,14 @@ fn retired_otlp_paths_share_the_static_route_label() {
 /// client made up can never become a label.
 #[test]
 fn a_versioned_route_is_labelled_as_its_operation() {
-    assert_eq!(normalized_route("/api/v9/pages"), "/api/pages");
-    assert_eq!(normalized_route("/api/v9/meta"), "/api/meta");
+    assert_eq!(normalized_route("/api/v10/pages"), "/api/pages");
+    assert_eq!(normalized_route("/api/v10/meta"), "/api/meta");
     assert_eq!(
-        normalized_route("/api/v9/pages/page_1/realtime"),
+        normalized_route("/api/v10/pages/page_1/realtime"),
         "/api/pages/{page_id}/realtime"
     );
     assert_eq!(
-        normalized_route("/api/v9/pages/page_1"),
+        normalized_route("/api/v10/pages/page_1"),
         "/api/pages/{page_id}"
     );
     assert_eq!(
@@ -337,7 +337,7 @@ fn a_versioned_route_is_labelled_as_its_operation() {
 fn the_openapi_documents_have_bounded_route_labels() {
     assert_eq!(normalized_route("/api/openapi.json"), "/api/openapi.json");
     for path in [
-        "/api/openapi/v9.json",
+        "/api/openapi/v10.json",
         "/api/openapi/v123456789.json",
         "/api/openapi/anything-a-caller-types",
     ] {

@@ -61,11 +61,11 @@ class VersionNegotiationInstrumentedTest {
 
     // The versions the handshake lists, most preferred first.
     @Volatile
-    private var listed = listOf("v9")
+    private var listed = listOf("v10")
 
     // The versions whose routes answer; any other gets the version-not-served error.
     @Volatile
-    private var served = setOf("v9")
+    private var served = setOf("v10")
 
     @Before
     fun setUp() {
@@ -154,57 +154,57 @@ class VersionNegotiationInstrumentedTest {
     fun aSocketOpenedFirstNegotiatesBeforeItDials() {
         openAndCloseLibrarySocket()
 
-        assertEquals(listOf("POST /api/versions", "GET /api/v9/realtime"), received.toList())
+        assertEquals(listOf("POST /api/versions", "GET /api/v10/realtime"), received.toList())
     }
 
     @Test
     fun aServerThatKeepsRefusingTheVersionItListsFailsTheCallWithoutLooping() {
         runBlocking { apiClient.listPages().getOrThrow() }
-        // The server is redeployed without v9 for a moment, then with it.
+        // The server is redeployed without v10 for a moment, then with it.
         served = emptySet()
         val refused = runBlocking { apiClient.listPages() }
         assertTrue("refused twice is a failed call", refused.exceptionOrNull() is IncompatibleVersionException)
         assertEquals(
             listOf(
                 "POST /api/versions",
-                "GET /api/v9/pages",
+                "GET /api/v10/pages",
                 // Refused: one handshake, one more attempt, and no third.
-                "GET /api/v9/pages",
+                "GET /api/v10/pages",
                 "POST /api/versions",
-                "GET /api/v9/pages",
+                "GET /api/v10/pages",
             ),
             received.toList(),
         )
 
         // Nothing of the refused session is kept: the next call asks again.
-        served = setOf("v9")
+        served = setOf("v10")
         received.clear()
         runBlocking { apiClient.listPages().getOrThrow() }
-        assertEquals(listOf("POST /api/versions", "GET /api/v9/pages"), received.toList())
+        assertEquals(listOf("POST /api/versions", "GET /api/v10/pages"), received.toList())
     }
 
     @Test
     fun aRefusedCallIsRepeatedOnTheNewAnswer() {
         runBlocking { apiClient.fetchMe().getOrThrow() }
         // One refusal, as when the request raced a deploy.
-        synchronized(this) { refuseOnce = "/api/v9/pages" }
+        synchronized(this) { refuseOnce = "/api/v10/pages" }
         received.clear()
 
         val pages = runBlocking { apiClient.listPages().getOrThrow() }
 
         assertEquals("First", pages.single().title)
-        assertEquals(listOf("GET /api/v9/pages", "POST /api/versions", "GET /api/v9/pages"), received.toList())
+        assertEquals(listOf("GET /api/v10/pages", "POST /api/versions", "GET /api/v10/pages"), received.toList())
     }
 
     @Test
     fun aSocketRefusedOnUpgradeNegotiatesAgainAndDialsOnce() {
         runBlocking { apiClient.fetchMe().getOrThrow() }
-        synchronized(this) { refuseOnce = "/api/v9/realtime" }
+        synchronized(this) { refuseOnce = "/api/v10/realtime" }
         received.clear()
 
         openAndCloseLibrarySocket()
 
-        assertEquals(listOf("GET /api/v9/realtime", "POST /api/versions", "GET /api/v9/realtime"), received.toList())
+        assertEquals(listOf("GET /api/v10/realtime", "POST /api/versions", "GET /api/v10/realtime"), received.toList())
     }
 
     /** Refused, renegotiated and refused again: the socket says what a REST call says, not "HTTP 426". */
@@ -215,7 +215,7 @@ class VersionNegotiationInstrumentedTest {
         received.clear()
 
         assertEquals(ErrorClass.INCOMPATIBLE_VERSION, librarySocketFailure()?.errorClass)
-        assertEquals(listOf("GET /api/v9/realtime", "POST /api/versions", "GET /api/v9/realtime"), received.toList())
+        assertEquals(listOf("GET /api/v10/realtime", "POST /api/versions", "GET /api/v10/realtime"), received.toList())
     }
 
     @Test

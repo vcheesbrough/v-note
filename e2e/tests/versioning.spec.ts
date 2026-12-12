@@ -2,7 +2,7 @@ import { expect, request as playwrightRequest, test, type Page } from '../csp-gu
 
 // #404: the API is versioned. A client asks the server which protocol
 // versions it serves (`POST /api/versions`), selects one, and from then on
-// uses only that version's routes (`/api/v9/…`). These specs hold the deployed
+// uses only that version's routes (`/api/v10/…`). These specs hold the deployed
 // stack to that from both ends: the server's side of the contract over plain
 // HTTP, and the SPA's as a browser sees it.
 
@@ -19,10 +19,10 @@ test.describe('version handshake', () => {
       extraHTTPHeaders: {},
     });
     try {
-      const asked = await anonymous.post(HANDSHAKE, { data: { versions: ['v9'] } });
+      const asked = await anonymous.post(HANDSHAKE, { data: { versions: ['v10'] } });
       expect(asked.status()).toBe(200);
       const answer = await asked.json();
-      expect(answer.versions.map((v: { version: string }) => v.version)).toContain('v9');
+      expect(answer.versions.map((v: { version: string }) => v.version)).toContain('v10');
       for (const served of answer.versions) {
         expect(served.version).toMatch(/^v[1-9][0-9]*$/);
       }
@@ -45,6 +45,9 @@ test.describe('version handshake', () => {
   }) => {
     for (const [method, path, version] of [
       ['GET', '/api/v8/me', 'v8'],
+      // Retired when v10 replaced it (#260): its clients are told so by name.
+      ['GET', '/api/v9/pages', 'v9'],
+      ['PATCH', '/api/v9/settings/drawing', 'v9'],
       ['GET', '/api/v9000/pages', 'v9000'],
       ['POST', '/api/v8/realtime-ticket', 'v8'],
       ['GET', '/api/v8/pages/page_0/realtime', 'v8'],
@@ -55,7 +58,7 @@ test.describe('version handshake', () => {
     }
     // A served version's unknown route is an ordinary 404: the client must
     // be able to tell the two apart.
-    expect((await request.get('/api/v9/no-such-operation')).status()).toBe(404);
+    expect((await request.get('/api/v10/no-such-operation')).status()).toBe(404);
   });
 
   // Builds from before the handshake (the Android app up to 0.102) called the
@@ -74,9 +77,9 @@ test.describe('version handshake', () => {
       const res = await request.fetch(path, { method, data: method === 'POST' ? {} : undefined });
       expect(res.status(), `${method} ${path}`).toBe(404);
     }
-    expect((await request.get('/api/v9/meta')).status()).toBe(200);
-    expect((await request.post(HANDSHAKE, { data: { versions: ['v9'] } })).status()).toBe(200);
-    for (const path of ['/api/openapi.json', '/api/openapi/v9.json']) {
+    expect((await request.get('/api/v10/meta')).status()).toBe(200);
+    expect((await request.post(HANDSHAKE, { data: { versions: ['v10'] } })).status()).toBe(200);
+    for (const path of ['/api/openapi.json', '/api/openapi/v10.json']) {
       expect((await request.get(path)).status(), path).toBe(200);
     }
   });
@@ -85,7 +88,7 @@ test.describe('version handshake', () => {
 test.describe('SPA on a negotiated version', () => {
   test('handshakes first and then uses only the selected version', async ({ page, request }) => {
     const title = `versioned-${Date.now()}`;
-    const created = await request.post('/api/v9/pages', { data: { title } });
+    const created = await request.post('/api/v10/pages', { data: { title } });
     expect(created.status()).toBe(201);
     const pageId = (await created.json()).page.id;
     const calls = recordApiCalls(page);
@@ -103,13 +106,13 @@ test.describe('SPA on a negotiated version', () => {
 
       expect(calls[0], 'the first API call of the page').toBe(`POST ${HANDSHAKE}`);
       expect(calls.filter((call) => call === `POST ${HANDSHAKE}`), 'one handshake').toHaveLength(1);
-      const elsewhere = calls.slice(1).filter((call) => !/^(\w+) \/api\/v9\//.test(call));
+      const elsewhere = calls.slice(1).filter((call) => !/^(\w+) \/api\/v10\//.test(call));
       expect(elsewhere, 'API calls outside the negotiated version').toEqual([]);
-      expect(calls).toContain('WS /api/v9/realtime');
-      expect(calls).toContain(`WS /api/v9/pages/${pageId}/realtime`);
+      expect(calls).toContain('WS /api/v10/realtime');
+      expect(calls).toContain(`WS /api/v10/pages/${pageId}/realtime`);
     } finally {
-      await request.delete(`/api/v9/pages/${pageId}`);
-      await request.delete(`/api/v9/bin/${pageId}`);
+      await request.delete(`/api/v10/pages/${pageId}`);
+      await request.delete(`/api/v10/bin/${pageId}`);
     }
   });
 
@@ -127,12 +130,12 @@ test.describe('SPA on a negotiated version', () => {
     await expect(banner).toBeVisible();
     await expect(banner).toContainText('out of date');
     // Both lists, so a report of this names what each side speaks.
-    await expect(banner).toContainText('v9');
+    await expect(banner).toContainText('v10');
     await expect(banner).toContainText('v9000');
     await expect(banner.getByRole('button', { name: 'Reload' })).toBeVisible();
     expect(calls.filter((call) => call !== `POST ${HANDSHAKE}`), 'API calls without a version').toEqual([]);
 
-    // Reload fetches the page again — here, against a server that serves v9.
+    // Reload fetches the page again — here, against a server that serves v10.
     await page.unroute(`**${HANDSHAKE}`);
     await banner.getByRole('button', { name: 'Reload' }).click();
     await expect(page.getByLabel('Page library')).toBeVisible();
@@ -158,13 +161,13 @@ test.describe('SPA on a negotiated version', () => {
   test('a version retired mid-session is negotiated again, once, and the call repeated', async ({
     page,
   }) => {
-    // The first library listing is refused as if v9 had just been retired;
+    // The first library listing is refused as if v10 had just been retired;
     // the handshake still lists it (the deploy raced the request).
     let refused = 0;
-    await page.route('**/api/v9/pages', async (route) => {
+    await page.route('**/api/v10/pages', async (route) => {
       if (route.request().method() === 'GET' && refused === 0) {
         refused += 1;
-        await route.fulfill({ status: 426, json: { error: 'version_not_served', version: 'v9' } });
+        await route.fulfill({ status: 426, json: { error: 'version_not_served', version: 'v10' } });
       } else {
         await route.fallback();
       }
@@ -174,7 +177,7 @@ test.describe('SPA on a negotiated version', () => {
     await page.goto('/', { waitUntil: 'load' });
 
     await expect(page.getByLabel('Page library')).toBeVisible();
-    await expect.poll(() => calls.filter((call) => call === 'GET /api/v9/pages').length).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => calls.filter((call) => call === 'GET /api/v10/pages').length).toBeGreaterThanOrEqual(2);
     expect(refused).toBe(1);
     expect(calls.filter((call) => call === `POST ${HANDSHAKE}`), 'the first handshake and one more').toHaveLength(2);
     await expect(page.getByTestId('version-banner')).toHaveCount(0);
@@ -183,8 +186,8 @@ test.describe('SPA on a negotiated version', () => {
   test('a server that keeps refusing the version it lists stops the page instead of looping', async ({
     page,
   }) => {
-    await page.route('**/api/v9/**', (route) =>
-      route.fulfill({ status: 426, json: { error: 'version_not_served', version: 'v9' } }),
+    await page.route('**/api/v10/**', (route) =>
+      route.fulfill({ status: 426, json: { error: 'version_not_served', version: 'v10' } }),
     );
     const calls = recordApiCalls(page);
 

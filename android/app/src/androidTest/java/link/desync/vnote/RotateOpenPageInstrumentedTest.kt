@@ -21,7 +21,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import link.desync.vnote.api.ApiClient
 import link.desync.vnote.api.OkHttpApiClient
 import link.desync.vnote.auth.TokenStore
-import link.desync.vnote.ink.DrawingToolPreferences
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -76,7 +75,6 @@ class RotateOpenPageInstrumentedTest {
         object : ExternalResource() {
             override fun before() {
                 val context = InstrumentationRegistry.getInstrumentation().targetContext
-                DrawingToolPreferences.clear(context)
                 server = MockWebServer()
                 server.dispatcher = dispatcher()
                 server.start(InetAddress.getByName("127.0.0.1"), 0)
@@ -97,7 +95,6 @@ class RotateOpenPageInstrumentedTest {
                 MainActivity.apiClientFactory = null
                 if (::apiClient.isInitialized) apiClient.shutdown()
                 if (::tokenStore.isInitialized) tokenStore.clear()
-                DrawingToolPreferences.clear(InstrumentationRegistry.getInstrumentation().targetContext)
                 if (::server.isInitialized) server.close()
             }
         }
@@ -596,14 +593,14 @@ class RotateOpenPageInstrumentedTest {
         object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 when (request.url.encodedPath) {
-                    "/api/v9/me" -> json("""{"sub":"rotate-test-user","email":"test@example.com"}""")
-                    "/api/v9/pages" ->
+                    "/api/v10/me" -> json("""{"sub":"rotate-test-user","email":"test@example.com"}""")
+                    "/api/v10/pages" ->
                         json(
                             """{"pages":[{"id":"$PAGE_ID","title":"Rotate test","created_at":"2026-12-03T00:00:00Z","updated_at":"2026-12-03T00:00:00Z"}]}""",
                         )
-                    "/api/v9/bin" -> json("""{"pages":[]}""")
-                    "/api/v9/realtime" -> socket(object : WebSocketListener() {})
-                    "/api/v9/pages/$PAGE_ID/realtime" -> socket(pageChannel())
+                    "/api/v10/bin" -> json("""{"pages":[]}""")
+                    "/api/v10/realtime" -> socket(object : WebSocketListener() {})
+                    "/api/v10/pages/$PAGE_ID/realtime" -> socket(pageChannel())
                     else -> MockResponse(code = 404)
                 }
         }

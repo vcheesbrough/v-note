@@ -33,6 +33,7 @@ class VersionSelectionTest {
             binnedPage("page_1"),
             thumbnail("page_1", "3"),
             telemetryConfig(),
+            drawingSettings,
             libraryChannel(),
             pageChannel("page_1"),
         )
@@ -71,12 +72,19 @@ class VersionSelectionTest {
 
     @Test
     fun aTransportAddressesTheServerItWasBoundTo() {
-        val transport = VersionedTransport.bind(ApiVersion.V9, "https://notes.example/")
+        val transport = VersionedTransport.bind(ApiVersion.V10, "https://notes.example/")
 
-        assertEquals("https://notes.example/api/v9/pages", transport.url(transport.routes.pages()))
-        assertEquals("wss://notes.example/api/v9/realtime", transport.socketUrl(transport.routes.libraryChannel()))
-        val local = VersionedTransport.bind(ApiVersion.V9, "http://127.0.0.1:8080")
-        assertEquals("ws://127.0.0.1:8080/api/v9/pages/p1/realtime", local.socketUrl(local.routes.pageChannel("p1")))
+        assertEquals("https://notes.example/api/v10/pages", transport.url(transport.routes.pages()))
+        // The app asks for the user's drawing-settings events (#260); the
+        // span is still named by the route alone.
+        assertEquals(
+            "wss://notes.example/api/v10/realtime?drawing_settings=true",
+            transport.socketUrl(transport.routes.libraryChannel()),
+        )
+        assertEquals("/api/v10/realtime", transport.routes.libraryChannel().template)
+        assertEquals("https://notes.example/api/v10/settings/drawing", transport.url(transport.routes.drawingSettings))
+        val local = VersionedTransport.bind(ApiVersion.V10, "http://127.0.0.1:8080")
+        assertEquals("ws://127.0.0.1:8080/api/v10/pages/p1/realtime", local.socketUrl(local.routes.pageChannel("p1")))
     }
 
     /**
@@ -87,13 +95,14 @@ class VersionSelectionTest {
      */
     @Test
     fun aThumbnailUrlWrittenForAnyRoutesIsFetchedOnTheNegotiatedOnes() {
-        for (url in listOf("/api/pages/page_1/thumbnails/3", "/api/v9/pages/page_1/thumbnails/3", "/api/v12/pages/page_1/thumbnails/3")) {
+        for (url in listOf("/api/pages/page_1/thumbnails/3", "/api/v10/pages/page_1/thumbnails/3", "/api/v12/pages/page_1/thumbnails/3")) {
             val (pageId, sourceSeq) = thumbnailParts(url) ?: return fail("$url is a thumbnail URL")
-            val route = V9Dialer.thumbnail(pageId, sourceSeq)
-            assertEquals("/api/v9/pages/page_1/thumbnails/3", route.path)
-            assertEquals("/api/v9/pages/{page_id}/thumbnails/{source_seq}", route.template)
+            val route = V10Dialer.thumbnail(pageId, sourceSeq)
+            assertEquals("/api/v10/pages/page_1/thumbnails/3", route.path)
+            assertEquals("/api/v10/pages/{page_id}/thumbnails/{source_seq}", route.template)
         }
-        for (notAThumbnail in listOf("/api/v9/pages/page_1", "/api/v9/pages/page_1/thumbnails/", "/api/v9/pages/page_1/thumbnails/x", "")) {
+        val others = listOf("/api/v10/pages/page_1", "/api/v10/pages/page_1/thumbnails/", "/api/v10/pages/page_1/thumbnails/x", "")
+        for (notAThumbnail in others) {
             assertNull(notAThumbnail, thumbnailParts(notAThumbnail))
         }
     }
@@ -103,43 +112,43 @@ class VersionSelectionTest {
         assertEquals(JSONObject(fixture("versions-request.json")).toString(), JSONObject(encodeVersionsRequest()).toString())
     }
 
-    /** The shared fixture: a server a version ahead that still serves v9, with a retirement date on it. */
+    /** The shared fixture: a server a version ahead that still serves v10, with a retirement date on it. */
     @Test
     fun aServerNewerThanThisBuildStillConnects() {
         val selected = selectVersion(decodeVersionsResponse(fixture("versions.json")))
 
-        assertEquals(ApiVersion.V9, selected.version)
+        assertEquals(ApiVersion.V10, selected.version)
         // Selecting a deprecated version is a warning to raise, never a failure.
         assertEquals("2027-06-01T00:00:00Z", selected.deprecatedAt)
     }
 
     @Test
     fun aVersionWithNoRetirementDateIsSelectedWithoutAWarning() {
-        assertEquals(Negotiated(ApiVersion.V9, null), selectVersion(served("v9" to null)))
-        assertEquals(listOf(ServedVersion("v9", null)), decodeVersionsResponse("""{"versions":[{"version":"v9"}]}"""))
+        assertEquals(Negotiated(ApiVersion.V10, null), selectVersion(served("v10" to null)))
+        assertEquals(listOf(ServedVersion("v10", null)), decodeVersionsResponse("""{"versions":[{"version":"v10"}]}"""))
         assertEquals(
             "an explicit null is no date",
-            listOf(ServedVersion("v9", null)),
-            decodeVersionsResponse("""{"versions":[{"version":"v9","deprecated_at":null}]}"""),
+            listOf(ServedVersion("v10", null)),
+            decodeVersionsResponse("""{"versions":[{"version":"v10","deprecated_at":null}]}"""),
         )
     }
 
     @Test
     fun theServersOrderDecidesAndUnknownVersionsArePassedOver() {
-        assertEquals(ApiVersion.V9, selectVersion(served("v11" to null, "v10" to null, "v9" to null)).version)
+        assertEquals(ApiVersion.V10, selectVersion(served("v12" to null, "v11" to null, "v10" to null)).version)
     }
 
     @Test
     fun noVersionInCommonIsTheIncompatibleVersionErrorNamingBothLists() {
         try {
-            selectVersion(served("v11" to null, "v10" to null))
+            selectVersion(served("v12" to null, "v11" to null))
             fail("nothing is in common")
         } catch (incompatible: IncompatibleVersionException) {
-            assertEquals(listOf("v9"), incompatible.client)
-            assertEquals(listOf("v11", "v10"), incompatible.server)
+            assertEquals(listOf("v10"), incompatible.client)
+            assertEquals(listOf("v12", "v11"), incompatible.server)
             assertEquals(
                 "This app and the server have no protocol version in common — update the app. " +
-                    "The app speaks v9; the server serves v11, v10.",
+                    "The app speaks v10; the server serves v12, v11.",
                 incompatible.message,
             )
         }
@@ -148,7 +157,7 @@ class VersionSelectionTest {
     @Test
     fun aServerWithNoHandshakeServesNothingThisBuildSpeaks() {
         val incompatible = noHandshake()
-        assertEquals(listOf("v9"), incompatible.client)
+        assertEquals(listOf("v10"), incompatible.client)
         assertEquals(emptyList<String>(), incompatible.server)
         assertTrue(incompatible.message.orEmpty().endsWith("the server serves none."))
     }

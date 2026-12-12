@@ -4,7 +4,7 @@
 //! ```text
 //! POST /api/versions ───────────► the served list          (handshake)
 //!
-//! /api/v9/… ─── v9 shim ────────► routes::*, realtime::*   (shared)
+//! /api/v10/… ─── v10 shim ────────► routes::*, realtime::*   (shared)
 //!
 //! /api/v<N>/… not served ───────► 426 version_not_served   (gate)
 //!
@@ -13,7 +13,7 @@
 //!
 //! - [`handshake`] is unversioned and outside every shim: it reports
 //!   [`Served`] and nothing else.
-//! - A **shim** ([`v9`]) is one version's routes, built over the one
+//! - A **shim** ([`v10`]) is one version's routes, built over the one
 //!   `AppState` every other version's shim is built over. What a shim knows
 //!   that the handlers behind it do not is carried by its [`Mount`].
 //! - [`version_gate`] answers every version-shaped route no shim owns.
@@ -34,7 +34,7 @@
 mod gate;
 mod handshake;
 pub(crate) mod openapi;
-pub(crate) mod v9;
+pub(crate) mod v10;
 
 #[cfg(test)]
 mod tests;
@@ -51,7 +51,7 @@ pub(crate) use handshake::routes as handshake_routes;
 /// One protocol version this server serves.
 #[derive(Clone, Copy)]
 pub(crate) struct Version {
-    /// `v9`: what the handshake lists and the routes are prefixed with.
+    /// `v10`: what the handshake lists and the routes are prefixed with.
     pub name: &'static str,
     /// RFC 3339, UTC: when the version is expected to be retired, once that is
     /// planned. Reported by the handshake; nothing here acts on it.
@@ -66,7 +66,7 @@ pub(crate) struct Version {
 /// Every version served, **most preferred first** — the order the handshake
 /// reports and clients select by.
 pub(crate) fn served_versions() -> Vec<Version> {
-    vec![v9::VERSION]
+    vec![v10::VERSION]
 }
 
 /// The served versions as the handshake and the gate read them.
@@ -166,7 +166,9 @@ impl Mount {
                 self.address(&page_id, &mut thumbnail);
                 LibraryEvent::PageThumbnailUpdated { page_id, thumbnail }
             }
-            event @ (LibraryEvent::PageDeleted { .. } | LibraryEvent::PageUpdated { .. }) => event,
+            event @ (LibraryEvent::PageDeleted { .. }
+            | LibraryEvent::PageUpdated { .. }
+            | LibraryEvent::DrawingSettingsChanged { .. }) => event,
         }
     }
 

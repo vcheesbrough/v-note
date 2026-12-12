@@ -208,6 +208,12 @@ internal class LibraryStateHolder(
     // error banner. A *binned* open page stays open (#631): its ink is kept and
     // the page channel's notice offers to restore it.
     internal fun applyLibraryEvent(event: LibraryEvent) {
+        if (event is LibraryEvent.DrawingSettingsChanged) {
+            // Not a page event (#260): the list, the bin and a snapshot in
+            // flight are untouched by it.
+            local.onDrawingSettings(event.settings)
+            return
+        }
         snapshotRecorders.forEach { it.events += event }
         pages = localTimes.applying(pages, event)
         bin.apply(event)

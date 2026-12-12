@@ -36,7 +36,7 @@ pub const CORRELATION_ID_HEADER: &str = "x-correlation-id";
 /// because both consumers want a `'static` label, so there is no compile-time
 /// link to the canonical constant — `protocol_version_label_matches_protocol`
 /// below is that link.
-const PROTOCOL_VERSION: &str = "9";
+const PROTOCOL_VERSION: &str = "10";
 
 /// Realtime frame and replay sizes: from a ~50 B `synced` up to a multi-MB
 /// replay. Since #323 a replay is a single frame, so the top buckets now
@@ -84,6 +84,10 @@ pub struct Metrics {
     /// plus `none` for a handshake that listed nothing usable.
     handshake_client_versions_total: IntCounterVec,
     page_mutations_total: IntCounterVec,
+    /// Drawing-settings updates (#260) by what became of them: `applied`,
+    /// `stale` (already seen, or overtaken by a later one from the same
+    /// client), `invalid`, or `error`.
+    settings_updates_total: IntCounterVec,
     thumbnails: ThumbnailMetrics,
     realtime: RealtimeMetrics,
     _build_info: IntGauge,
@@ -359,6 +363,17 @@ impl Metrics {
             )
             .expect("page mutation counter should build"),
         );
+        let settings_updates_total = register(
+            &registry,
+            IntCounterVec::new(
+                Opts::new(
+                    "v_note_settings_updates_total",
+                    "Drawing-settings updates by result",
+                ),
+                &["result"],
+            )
+            .expect("settings update counter should build"),
+        );
         let thumbnails = ThumbnailMetrics::new(&registry);
         let realtime = RealtimeMetrics::new(&registry);
         let build_info = IntGauge::with_opts(
@@ -377,6 +392,7 @@ impl Metrics {
             api_requests_total,
             handshake_client_versions_total,
             page_mutations_total,
+            settings_updates_total,
             thumbnails,
             realtime,
             _build_info: build_info,
@@ -418,6 +434,12 @@ impl Metrics {
     pub fn record_page_mutation(&self, operation: &'static str, result: &'static str) {
         self.page_mutations_total
             .with_label_values(&[operation, result])
+            .inc();
+    }
+
+    pub fn record_settings_update(&self, result: &'static str) {
+        self.settings_updates_total
+            .with_label_values(&[result])
             .inc();
     }
 
@@ -1374,7 +1396,7 @@ fn generate_request_id() -> String {
 }
 
 /// The route label. A version's routes share the label of the operation they
-/// serve (`/api/v9/pages` is `/api/pages`), so a dashboard reads one series per
+/// serve (`/api/v10/pages` is `/api/pages`), so a dashboard reads one series per
 /// operation whichever version carried it; which version did is
 /// `v_note_api_requests_total`.
 fn normalized_route(path: &str) -> String {

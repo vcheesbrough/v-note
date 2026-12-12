@@ -2,6 +2,8 @@ package link.desync.vnote.api
 
 import link.desync.vnote.auth.RefreshOutcome
 import link.desync.vnote.ink.Paper
+import link.desync.vnote.model.DrawingSettings
+import link.desync.vnote.model.DrawingSettingsUpdate
 import link.desync.vnote.model.LibraryEvent
 import link.desync.vnote.model.MeProfile
 import link.desync.vnote.model.PageEvent
@@ -26,10 +28,26 @@ interface PageBinApi {
     suspend fun emptyBin(pageIds: List<String>): Result<List<String>>
 }
 
+// The user's drawing settings' REST calls (#260). Split from [ApiClient],
+// which extends it, like [PageBinApi].
+interface DrawingSettingsApi {
+    // The settings as the server holds them. A client with no server behind
+    // it — a test fake — has the defaults.
+    suspend fun fetchDrawingSettings(): Result<DrawingSettings> = Result.success(DrawingSettings())
+
+    // Changes some of them, and answers with the settings as they then stand
+    // — whether or not this update was the one applied (the server drops one
+    // it has already seen). Fails with HTTP 422 for a value it refuses.
+    suspend fun updateDrawingSettings(update: DrawingSettingsUpdate): Result<DrawingSettings> =
+        Result.success(DrawingSettings().with(update))
+}
+
 // The v-note server as the app sees it: the REST calls plus the two realtime
 // channels. [OkHttpApiClient] is the production implementation; screens and the
 // ink session depend on this interface so they can run against a fake.
-interface ApiClient : PageBinApi {
+interface ApiClient :
+    PageBinApi,
+    DrawingSettingsApi {
     // The server this client talks to, as the menu names it.
     val baseUrl: String
 

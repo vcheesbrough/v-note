@@ -10,8 +10,8 @@
 use std::collections::BTreeSet;
 
 use protocol::{
-    LibraryEvent, PageClientMessage, PageReplay, PageServerMessage, PageSummary, Paper,
-    StrokeBatch, ThumbnailMetadata, TombstoneBatch,
+    DrawingSettings, LibraryEvent, PageClientMessage, PageReplay, PageServerMessage, PageSummary,
+    Paper, StrokeBatch, ThumbnailMetadata, TombstoneBatch,
 };
 use serde::Serialize;
 
@@ -144,7 +144,7 @@ fn page_client_message_types_match_serde_tags() {
     );
 }
 
-const LIBRARY_EVENT_VARIANTS: usize = 6;
+const LIBRARY_EVENT_VARIANTS: usize = 7;
 
 fn library_event_index(event: &LibraryEvent) -> usize {
     match event {
@@ -154,6 +154,7 @@ fn library_event_index(event: &LibraryEvent) -> usize {
         LibraryEvent::PageUpdated { .. } => 3,
         LibraryEvent::PageBinned { .. } => 4,
         LibraryEvent::PageRestored { .. } => 5,
+        LibraryEvent::DrawingSettingsChanged { .. } => 6,
     }
 }
 
@@ -191,6 +192,9 @@ fn library_event_types_match_serde_tags() {
         },
         LibraryEvent::PageRestored {
             page: sample_page(None),
+        },
+        LibraryEvent::DrawingSettingsChanged {
+            settings: DrawingSettings::default(),
         },
     ];
     assert_labels_match_serde(
