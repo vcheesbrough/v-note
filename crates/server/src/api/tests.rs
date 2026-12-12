@@ -422,7 +422,7 @@ fn available(source_seq: u64) -> ThumbnailMetadata {
     }
 }
 
-const V10: Mount = Mount::new("/api/v10", 9);
+const V10: Mount = Mount::new("/api/v10", 10);
 
 #[test]
 fn a_mount_addresses_a_pages_thumbnail_to_its_own_routes() {

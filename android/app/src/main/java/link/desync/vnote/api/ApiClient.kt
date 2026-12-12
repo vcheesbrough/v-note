@@ -31,15 +31,13 @@ interface PageBinApi {
 // The user's drawing settings' REST calls (#260). Split from [ApiClient],
 // which extends it, like [PageBinApi].
 interface DrawingSettingsApi {
-    // The settings as the server holds them. A client with no server behind
-    // it — a test fake — has the defaults.
-    suspend fun fetchDrawingSettings(): Result<DrawingSettings> = Result.success(DrawingSettings())
+    // The settings as the server holds them.
+    suspend fun fetchDrawingSettings(): Result<DrawingSettings>
 
     // Changes some of them, and answers with the settings as they then stand
     // — whether or not this update was the one applied (the server drops one
     // it has already seen). Fails with HTTP 422 for a value it refuses.
-    suspend fun updateDrawingSettings(update: DrawingSettingsUpdate): Result<DrawingSettings> =
-        Result.success(DrawingSettings().with(update))
+    suspend fun updateDrawingSettings(update: DrawingSettingsUpdate): Result<DrawingSettings>
 }
 
 // The v-note server as the app sees it: the REST calls plus the two realtime

@@ -343,6 +343,47 @@ async fn a_retried_update_does_not_put_its_older_value_back(pool: PgPool) {
     assert!(updates_counted("stale").await > stale_before);
 }
 
+/// A `client_id` is the caller's to choose, and a device mints a new one on
+/// every reinstall: the counters kept per user are bounded, and the
+/// installations least recently applied for are the ones forgotten.
+#[sqlx::test(migrations = "./migrations")]
+async fn the_installations_remembered_per_user_are_bounded(pool: PgPool) {
+    const KEPT: i64 = 32;
+    let server = serve(&pool).await;
+    apply(&server, &pen_update(PHONE, 1, "#B91C1C")).await;
+    apply(&server, &pen_update(TABLET, 1, "#1E3A8A")).await;
+    // The phone is seen again, so the tablet is now the least recent.
+    apply(&server, &pen_update(PHONE, 2, "#B91C1C")).await;
+
+    for install in 0..KEPT - 1 {
+        apply(
+            &server,
+            &pen_update(&format!("reinstall-{install:04}"), 1, "#006400"),
+        )
+        .await;
+    }
+
+    assert_eq!(
+        row_count(&pool, "SELECT count(*) FROM user_settings_clients").await,
+        KEPT
+    );
+    assert_eq!(
+        row_count(
+            &pool,
+            "SELECT count(*) FROM user_settings_clients WHERE client_id = 'client-tablet-0001'"
+        )
+        .await,
+        0,
+        "the least recently seen installation is the one forgotten"
+    );
+    // The phone was kept, so its counter still stands: a replay is dropped.
+    let before = settings_of(&server, OWNER).await;
+    assert_eq!(
+        apply(&server, &pen_update(PHONE, 2, "#1E3A8A")).await,
+        before
+    );
+}
+
 /// An update overtaken on the way — the same device's later change arrived
 /// first — is dropped when it finally lands.
 #[sqlx::test(migrations = "./migrations")]

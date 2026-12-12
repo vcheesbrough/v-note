@@ -1,6 +1,8 @@
 package link.desync.vnote.api
 
 import link.desync.vnote.ink.Paper
+import link.desync.vnote.model.DrawingSettings
+import link.desync.vnote.model.DrawingSettingsUpdate
 import link.desync.vnote.model.MeProfile
 import link.desync.vnote.model.PageSummary
 import okhttp3.WebSocket
@@ -32,6 +34,10 @@ internal object UnusedApiClient : ApiClient {
     override suspend fun emptyBin(pageIds: List<String>): Result<List<String>> = error("unused")
 
     override suspend fun fetchThumbnail(url: String): Result<ByteArray> = error("unused")
+
+    override suspend fun fetchDrawingSettings(): Result<DrawingSettings> = error("unused")
+
+    override suspend fun updateDrawingSettings(update: DrawingSettingsUpdate): Result<DrawingSettings> = error("unused")
 
     override fun openLibrarySocket(listener: LibraryEventListener): WebSocket? = error("unused")
 

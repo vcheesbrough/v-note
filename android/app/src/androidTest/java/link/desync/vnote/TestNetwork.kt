@@ -100,24 +100,31 @@ object TestNetwork {
     @Volatile
     var answersDrawingSettings = true
 
+    // Guarded by [settingsLock], never by this object's own monitor:
+    // [collectViolations] holds that one for as long as its block runs, and
+    // every request of every client passes through here on its way to the
+    // guard — one that waited for it would never be refused in time.
+    private val settingsLock = Any()
     private var drawingSettings = JSONObject(DEFAULT_DRAWING_SETTINGS)
 
-    @Synchronized
     fun resetDrawingSettings() {
-        drawingSettings = JSONObject(DEFAULT_DRAWING_SETTINGS)
+        synchronized(settingsLock) { drawingSettings = JSONObject(DEFAULT_DRAWING_SETTINGS) }
         answersDrawingSettings = true
     }
 
-    @Synchronized
     private fun answerDrawingSettings(request: Request): Response? {
         if (!answersDrawingSettings || request.url.encodedPath != "/api/v10/settings/drawing") return null
-        if (request.method == "PATCH") {
-            val update = JSONObject(Buffer().also { request.body?.writeTo(it) }.readUtf8())
-            update.optJSONArray("tools")?.let { drawingSettings.put("tools", it) }
-            if (update.has("new_page_paper")) drawingSettings.put("new_page_paper", update.getString("new_page_paper"))
-            drawingSettings.put("revision", drawingSettings.getLong("revision") + 1)
-        }
-        return ok(request, drawingSettings.toString())
+        val answer =
+            synchronized(settingsLock) {
+                if (request.method == "PATCH") {
+                    val update = JSONObject(Buffer().also { request.body?.writeTo(it) }.readUtf8())
+                    update.optJSONArray("tools")?.let { drawingSettings.put("tools", it) }
+                    if (update.has("new_page_paper")) drawingSettings.put("new_page_paper", update.getString("new_page_paper"))
+                    drawingSettings.put("revision", drawingSettings.getLong("revision") + 1)
+                }
+                drawingSettings.toString()
+            }
+        return ok(request, answer)
     }
 
     private fun ok(

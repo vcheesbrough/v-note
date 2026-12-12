@@ -87,6 +87,41 @@ class UserDrawingSettingsTest {
         assertEquals(Paper.SquaredLarge, after.current.newPagePaper)
     }
 
+    /**
+     * A different identity signing in resets the install (`LocalStore.resetAll`
+     * empties the table the settings are kept in): the next user starts from
+     * nothing — not from the previous user's pen and paper, not owing their
+     * change, and under an installation id of their own.
+     */
+    @Test
+    fun aDifferentIdentityStartsFromNothing() {
+        val settings = signedIn()
+        settings.setPen(RED)
+        server.down = ServerUnreachableException(IOException("no route"))
+        settings.setNewPagePaper(Paper.SquaredLarge)
+        val previousClient = cache().pending()!!.clientId
+        val sentBefore = server.received.size
+
+        settings.stop()
+        values.map.clear()
+        settings.start()
+
+        assertEquals("before any answer from the server", DrawingSettings(), settings.current)
+        assertNull("the previous user's change is not owed", cache().pending())
+
+        // The next user's server holds their own settings.
+        server.settings = DrawingSettings()
+        server.down = null
+        settings.refresh()
+        assertEquals(DrawingSettings(), settings.current)
+        assertEquals("nothing of the previous user's was sent", sentBefore, server.received.size)
+
+        settings.setPen(BLUE)
+        val update = server.received.last()
+        assertTrue("a new installation id", update.clientId != previousClient)
+        assertEquals(1L, update.clientSeq)
+    }
+
     // ---- A change made here --------------------------------------------------
 
     @Test

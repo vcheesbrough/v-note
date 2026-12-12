@@ -42,10 +42,16 @@ CREATE TABLE IF NOT EXISTS user_tool_presets (
 -- What makes an update safe to retry, and keeps an older one from coming
 -- back: an update is applied only when its `client_seq` is above the highest
 -- already applied for its installation. An installation is a device's install
--- of the app (its id is minted there), so this is a handful of rows per user.
+-- of the app (its id is minted there, and again after a reinstall or cleared
+-- app data), and the id is whatever the caller sends, so the rows are bounded
+-- by the server rather than by good behaviour: it keeps the installations
+-- most recently applied for, by `last_seen_at`, and deletes the rest in the
+-- transaction that adds one (`MAX_SETTINGS_CLIENTS`, `routes/settings.rs`).
 CREATE TABLE IF NOT EXISTS user_settings_clients (
     owner_id TEXT NOT NULL REFERENCES user_settings (owner_id) ON DELETE CASCADE,
     client_id TEXT NOT NULL,
     last_seq BIGINT NOT NULL,
+    -- When an update from this installation was last applied.
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (owner_id, client_id)
 );

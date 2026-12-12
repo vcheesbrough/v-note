@@ -64,6 +64,11 @@ struct SettingsRow {
 
 /// The one read both routes share. A `'static` literal, which is what sqlx
 /// accepts as audited SQL.
+/// How many installations' counters are kept per user: far more than the
+/// devices anyone draws on, few enough that the table cannot be grown by
+/// sending a new `client_id` with every update.
+const MAX_SETTINGS_CLIENTS: i64 = 32;
+
 const SELECT_SETTINGS: &str = r#"
     SELECT s.revision, s.new_page_paper,
            COALESCE(
@@ -238,7 +243,8 @@ async fn apply_update(
         r#"
         INSERT INTO user_settings_clients (owner_id, client_id, last_seq)
         VALUES ($1, $2, $3)
-        ON CONFLICT (owner_id, client_id) DO UPDATE SET last_seq = EXCLUDED.last_seq
+        ON CONFLICT (owner_id, client_id)
+        DO UPDATE SET last_seq = EXCLUDED.last_seq, last_seen_at = clock_timestamp()
         WHERE user_settings_clients.last_seq < EXCLUDED.last_seq
         "#,
     )
@@ -252,6 +258,28 @@ async fn apply_update(
         > 0;
 
     if fresh {
+        // Bounded per owner: a `client_id` is the caller's to choose, and an
+        // honest device mints a new one on every reinstall. The installations
+        // least recently applied for go. One of those coming back is a new
+        // installation to the server: its next update is applied whatever
+        // its counter, which is right for a device, and all an update
+        // replayed from that long ago can do is what any update can.
+        sqlx::query(
+            r#"
+            DELETE FROM user_settings_clients
+            WHERE owner_id = $1 AND client_id IN (
+                SELECT client_id FROM user_settings_clients
+                WHERE owner_id = $1
+                ORDER BY last_seen_at DESC, client_id
+                OFFSET $2
+            )
+            "#,
+        )
+        .bind(owner_id)
+        .bind(MAX_SETTINGS_CLIENTS)
+        .execute(metered(&mut *tx))
+        .instrument(db_query_span!("DELETE", "update_drawing_settings_evict"))
+        .await?;
         for tool in &update.tools {
             sqlx::query(
                 r#"
