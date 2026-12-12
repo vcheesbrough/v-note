@@ -14,6 +14,11 @@ use protocol::versioning::{
 use super::Served;
 
 const UNSERVED_LABEL: &str = "unserved";
+/// An operation path that names no version: a client that never handshook,
+/// such as an Android build up to 0.102. Its own series, because the route
+/// label drops the version — without it, those `404`s would be
+/// indistinguishable from a v9 regression on the same route.
+const UNVERSIONED_LABEL: &str = "none";
 
 /// Answers a request for a version this server does not serve — retired, or
 /// never served — with the version-not-served error, before any route is
@@ -27,9 +32,10 @@ const UNSERVED_LABEL: &str = "unserved";
 /// to the SPA's static fallback and be a `405`. Everything else passes
 /// through.
 ///
-/// It also counts every request that names a version by that version, which
-/// is what says when a version has no callers left. A path naming none is not
-/// counted.
+/// It also counts every request for an operation by the version it named
+/// (`none` for an unversioned operation path), which is what says when a
+/// version, or the last client without the handshake, has no callers left.
+/// The handshake and the OpenAPI documents are not counted.
 pub(crate) async fn version_gate(
     State(served): State<Arc<Served>>,
     request: Request,
@@ -51,6 +57,7 @@ pub(crate) async fn version_gate(
             }
         },
         None if is_unversioned_operation_path(path) => {
+            crate::observability::metrics().record_api_request(UNVERSIONED_LABEL);
             return StatusCode::NOT_FOUND.into_response();
         }
         None => {}

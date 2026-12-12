@@ -323,7 +323,12 @@ async fn an_operation_path_that_names_no_version_is_not_served_beside_the_spa() 
 async fn requests_are_counted_by_the_version_their_route_named() {
     let metrics = crate::observability::metrics();
     let count = |label| metrics.api_request_count(label);
-    let (v9, test, unserved) = (count("v9"), count("v9000"), count("unserved"));
+    let (v9, test, unserved, none) = (
+        count("v9"),
+        count("v9000"),
+        count("unserved"),
+        count("none"),
+    );
 
     for uri in [
         "/api/v9/meta",
@@ -351,10 +356,11 @@ async fn requests_are_counted_by_the_version_their_route_named() {
 
     // Counters are process-wide and tests run in parallel, so each is only
     // known to have risen. The client-named `v77` must not have made a label,
-    // and `/api/meta`, which names no version, is counted under none.
+    // and `/api/meta`, which names no version, is counted as `none`.
     assert!(count("v9") > v9);
     assert!(count("v9000") > test);
     assert!(count("unserved") > unserved);
+    assert!(count("none") > none);
     assert_eq!(count("v77"), 0);
     assert_eq!(count("pre-handshake"), 0);
 }
