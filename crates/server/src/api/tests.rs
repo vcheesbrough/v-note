@@ -270,35 +270,64 @@ async fn a_retired_versions_routes_fall_to_the_gate() {
 }
 
 #[tokio::test]
-async fn protocol_9_still_answers_at_its_pre_handshake_address() {
-    // A build from before the handshake knows only `/api/…`.
-    let at_root = meta(production_router(), "/api").await;
-    assert_eq!(at_root, meta(production_router(), "/api/v9").await);
-
+async fn an_operation_path_that_names_no_version_is_not_served() {
+    // Builds from before the handshake (the Android app up to 0.102) called
+    // `/api/…`. They are not supported: that is no route at all — not a
+    // version-not-served error, which would tell them to negotiate.
     for (method, operation) in &OPERATIONS {
         let uri = format!("/api{operation}");
-        let (status, _) = send(production_router(), method.clone(), &uri, Body::empty()).await;
+        let (status, body) = send(production_router(), method.clone(), &uri, Body::empty()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
         assert!(
-            !matches!(
-                status,
-                StatusCode::NOT_FOUND
-                    | StatusCode::METHOD_NOT_ALLOWED
-                    | StatusCode::UPGRADE_REQUIRED
-            ),
-            "{method} {uri} answered {status}"
+            !VersionNotServed::matches(status.as_u16(), &body),
+            "{method} {uri}"
         );
     }
+
+    // What a client reads before it has a version still answers there.
+    handshake(production_router(), "{}").await;
+    for uri in ["/api/openapi.json", "/api/openapi/v9.json"] {
+        let (status, _) = send(production_router(), Method::GET, uri, Body::empty()).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+    }
+}
+
+/// Served as the image serves it, with the SPA's static fallback behind every
+/// unmatched route: that fallback answers only `GET`, so without the gate a
+/// `POST` there would be a `405` and a `GET` would be `index.html`.
+#[tokio::test]
+async fn an_operation_path_that_names_no_version_is_not_served_beside_the_spa() {
+    let dist = std::env::temp_dir().join(format!("v-note-api-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dist).expect("dist dir");
+    std::fs::write(dist.join("index.html"), "<!doctype html><html></html>").expect("index.html");
+    let spa_router = || crate::router(AppState::for_tests(), Some(dist.clone()));
+
+    for (method, uri) in [
+        (Method::GET, "/api/pages"),
+        (Method::POST, "/api/pages"),
+        (Method::DELETE, "/api/bin"),
+        (Method::POST, "/api/realtime-ticket"),
+    ] {
+        let (status, body) = send(spa_router(), method.clone(), uri, Body::empty()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}");
+        assert!(body.is_empty(), "{method} {uri} answered a body");
+    }
+    // The SPA itself is still there.
+    let (status, _) = send(spa_router(), Method::GET, "/", Body::empty()).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let _ = std::fs::remove_dir_all(&dist);
 }
 
 #[tokio::test]
 async fn requests_are_counted_by_the_version_their_route_named() {
     let metrics = crate::observability::metrics();
     let count = |label| metrics.api_request_count(label);
-    let (v9, test, pre, unserved) = (
+    let (v9, test, unserved, none) = (
         count("v9"),
         count("v9000"),
-        count("pre-handshake"),
         count("unserved"),
+        count("none"),
     );
 
     for uri in [
@@ -326,12 +355,14 @@ async fn requests_are_counted_by_the_version_their_route_named() {
     .await;
 
     // Counters are process-wide and tests run in parallel, so each is only
-    // known to have risen. The client-named `v77` must not have made a label.
+    // known to have risen. The client-named `v77` must not have made a label,
+    // and `/api/meta`, which names no version, is counted as `none`.
     assert!(count("v9") > v9);
     assert!(count("v9000") > test);
-    assert!(count("pre-handshake") > pre);
     assert!(count("unserved") > unserved);
+    assert!(count("none") > none);
     assert_eq!(count("v77"), 0);
+    assert_eq!(count("pre-handshake"), 0);
 }
 
 #[tokio::test]
@@ -376,10 +407,10 @@ fn page(id: &str, thumbnail: ThumbnailMetadata) -> PageSummary {
     }
 }
 
-fn available(page_id: &str, source_seq: u64) -> ThumbnailMetadata {
+fn available(source_seq: u64) -> ThumbnailMetadata {
     ThumbnailMetadata::Available {
         source_seq,
-        url: crate::thumbnails::thumbnail_url(page_id, source_seq),
+        url: crate::thumbnails::UNADDRESSED_THUMBNAIL_URL.to_string(),
     }
 }
 
@@ -387,7 +418,7 @@ const V9: Mount = Mount::new("/api/v9", 9);
 
 #[test]
 fn a_mount_addresses_a_pages_thumbnail_to_its_own_routes() {
-    let addressed = V9.page(page("page_1", available("page_1", 4)));
+    let addressed = V9.page(page("page_1", available(4)));
 
     assert_eq!(
         addressed.thumbnail,
@@ -404,19 +435,6 @@ fn a_mount_addresses_a_pages_thumbnail_to_its_own_routes() {
 }
 
 #[test]
-fn the_pre_handshake_mount_addresses_thumbnails_as_they_always_were() {
-    let addressed = Mount::PRE_HANDSHAKE.page(page("page_1", available("page_1", 4)));
-
-    assert_eq!(
-        addressed.thumbnail,
-        ThumbnailMetadata::Available {
-            source_seq: 4,
-            url: "/api/pages/page_1/thumbnails/4".to_string(),
-        }
-    );
-}
-
-#[test]
 fn a_mount_leaves_everything_but_the_thumbnail_url_alone() {
     for thumbnail in [
         ThumbnailMetadata::Empty,
@@ -426,12 +444,12 @@ fn a_mount_leaves_everything_but_the_thumbnail_url_alone() {
         let original = page("page_1", thumbnail);
         assert_eq!(V9.page(original.clone()), original);
     }
-    let mut expected = page("page_1", available("page_1", 4));
+    let mut expected = page("page_1", available(4));
     expected.thumbnail = ThumbnailMetadata::Available {
         source_seq: 4,
         url: "/api/v9/pages/page_1/thumbnails/4".to_string(),
     };
-    assert_eq!(V9.page(page("page_1", available("page_1", 4))), expected);
+    assert_eq!(V9.page(page("page_1", available(4))), expected);
 }
 
 #[test]
@@ -440,7 +458,7 @@ fn a_mount_addresses_every_library_event_that_carries_a_thumbnail() {
         source_seq: 4,
         url: "/api/v9/pages/page_1/thumbnails/4".to_string(),
     };
-    let published = || page("page_1", available("page_1", 4));
+    let published = || page("page_1", available(4));
     let addressed = || page("page_1", here());
 
     for (event, expected) in [
@@ -459,7 +477,7 @@ fn a_mount_addresses_every_library_event_that_carries_a_thumbnail() {
         (
             LibraryEvent::PageThumbnailUpdated {
                 page_id: "page_1".to_string(),
-                thumbnail: available("page_1", 4),
+                thumbnail: available(4),
             },
             LibraryEvent::PageThumbnailUpdated {
                 page_id: "page_1".to_string(),
