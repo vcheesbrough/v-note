@@ -62,13 +62,13 @@ struct SettingsRow {
     tools: Stored<Vec<serde_json::Value>>,
 }
 
-/// The one read both routes share. A `'static` literal, which is what sqlx
-/// accepts as audited SQL.
 /// How many installations' counters are kept per user: far more than the
 /// devices anyone draws on, few enough that the table cannot be grown by
 /// sending a new `client_id` with every update.
 const MAX_SETTINGS_CLIENTS: i64 = 32;
 
+/// The one read both routes share. A `'static` literal, which is what sqlx
+/// accepts as audited SQL.
 const SELECT_SETTINGS: &str = r#"
     SELECT s.revision, s.new_page_paper,
            COALESCE(
