@@ -136,6 +136,7 @@ internal class CanvasInputController(
     private val pan = PanGesture(scope, { viewport }) { viewport = it }
     private val router = CanvasPointerRouter()
     private var hoverButtonEraserArmed = false
+    private val pen = PenPresence()
 
     fun onMotionEvent(event: MotionEvent): Boolean =
         when (val action = normalizedSamsungSpenAction(event.actionMasked)) {
@@ -172,6 +173,13 @@ internal class CanvasInputController(
         hoverShowsEraser = false
         hoverEraserPoint = null
         hoverButtonEraserArmed = false
+        pen.forget()
+    }
+
+    // Compose says the hovering pen left the canvas: off its edge, or out of
+    // range over it. The canvas will not see that pen's button again.
+    fun onPenLeftCanvas(eventTime: Long) {
+        pen.leave(eventTime)
     }
 
     private fun onHover(
@@ -190,6 +198,7 @@ internal class CanvasInputController(
         ) {
             return false
         }
+        pen.hover(action, event.eventTime)
         if (action == MotionEvent.ACTION_HOVER_EXIT) {
             hoverShowsEraser = false
             hoverEraserPoint = null
@@ -226,6 +235,13 @@ internal class CanvasInputController(
         if (action == MotionEvent.ACTION_DOWN) {
             router.reset()
             stylus.clear()
+            pen.streamStarted()
+        }
+        // The side-button latch outlives a button let go where the canvas
+        // cannot see it (#691). A contact long after the pen was last seen is
+        // not that pen, so the latch must not make it erase.
+        if (!pen.isNear(event.eventTime)) {
+            hoverButtonEraserArmed = false
         }
         val index = event.actionIndex
         val isStylus =
@@ -242,6 +258,7 @@ internal class CanvasInputController(
                 pan.stop()
                 hoverShowsEraser = false
                 hoverEraserPoint = null
+                pen.land(event.eventTime)
                 stylus.start(event, index, hoverButtonEraserArmed)
             }
             PointerRole.Finger -> {
@@ -276,6 +293,7 @@ internal class CanvasInputController(
         when (router.up(event.getPointerId(index))) {
             PointerRole.Stylus -> {
                 stylus.finish(event, index)
+                pen.lift(event.eventTime)
                 hoverButtonEraserArmed = disarmEraserOnLift(event, MotionEvent.ACTION_UP, inputs.selectedTool)
             }
             PointerRole.Finger -> if (action == MotionEvent.ACTION_UP) pan.end() else pan.update(event, router)
@@ -292,6 +310,9 @@ internal class CanvasInputController(
         event: MotionEvent,
         action: Int,
     ): Boolean {
+        if (router.stylusPointerId != null) {
+            pen.lift(event.eventTime)
+        }
         stylus.clear()
         router.reset()
         pan.abandon()

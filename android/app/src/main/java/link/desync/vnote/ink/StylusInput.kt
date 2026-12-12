@@ -116,3 +116,74 @@ internal fun disarmEraserOnLift(
         buttonState = event.buttonState,
         actionButton = event.actionButton,
     )
+
+// Where the pen was last seen (#691), so the side-button eraser latch is only
+// trusted while the pen is around. The latch is re-derived from the pen's own
+// events, and a button let go where the canvas cannot see it — the pen out of
+// hover range, or lifted straight out of it — leaves it armed. A contact that
+// lands long after the pen was last seen is not the pen, so it must not claim
+// the latch: a finger that follows pans the page instead of erasing.
+//
+// A pen that lands is seen within a few milliseconds of its last hover sample
+// or its hover exit; a hand that has put the pen aside, let go of its button
+// and reached for the page takes far longer than [PEN_HANDOFF_MILLIS].
+internal const val PEN_HANDOFF_MILLIS = 300L
+
+internal class PenPresence {
+    private var hovering = false
+    private var touching = false
+    private var lastSeenAt: Long? = null
+
+    // Any of the pen's hover-family events: enter, move, exit, button press or release.
+    fun hover(
+        action: Int,
+        eventTime: Long,
+    ) {
+        when (action) {
+            MotionEvent.ACTION_HOVER_EXIT -> hovering = false
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                hovering = true
+                touching = false
+            }
+            // A button event says the pen is in range, not where: one pressed
+            // mid-stroke must not leave it hovering once it lifts.
+            else -> hovering = hovering || !touching
+        }
+        lastSeenAt = eventTime
+    }
+
+    // The pen left the canvas while hovering: off its edge, or out of range.
+    fun leave(eventTime: Long) {
+        hovering = false
+        lastSeenAt = eventTime
+    }
+
+    // A stream starts with nothing down, so a lift the canvas missed cannot
+    // leave the pen touching.
+    fun streamStarted() {
+        touching = false
+    }
+
+    fun land(eventTime: Long) {
+        hovering = false
+        touching = true
+        lastSeenAt = eventTime
+    }
+
+    fun lift(eventTime: Long) {
+        touching = false
+        lastSeenAt = eventTime
+    }
+
+    fun forget() {
+        hovering = false
+        touching = false
+        lastSeenAt = null
+    }
+
+    // Hovering, touching, or seen within [PEN_HANDOFF_MILLIS] of [eventTime].
+    fun isNear(eventTime: Long): Boolean {
+        val seen = lastSeenAt ?: return false
+        return hovering || touching || eventTime - seen <= PEN_HANDOFF_MILLIS
+    }
+}
