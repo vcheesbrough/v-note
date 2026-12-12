@@ -576,7 +576,12 @@ pub async fn request_observability_middleware(mut req: Request, next: Next) -> R
     let request_id = request_id_from_headers(req.headers()).unwrap_or_else(generate_request_id);
     req.extensions_mut().insert(RequestId(request_id.clone()));
 
-    let span = request_span(&method, &route, &request_id, req.headers());
+    let traced = is_traced_route(&route);
+    let span = if traced {
+        request_span(&method, &route, &request_id, req.headers())
+    } else {
+        tracing::Span::none()
+    };
     let started = Instant::now();
     let mut response = next.run(req).instrument(span.clone()).await;
     let elapsed = started.elapsed().as_secs_f64();
@@ -594,19 +599,34 @@ pub async fn request_observability_middleware(mut req: Request, next: Next) -> R
     // Emitted inside the request span, so `trace_id` / `span_id` come from the
     // active context like every other line's (`WithTraceContext` on stdout, the
     // SDK on the OTLP record) rather than being written out here by hand.
-    span.in_scope(|| {
-        tracing::info!(
-            method = %method,
-            route = %route,
-            status = status.as_u16(),
-            latency_ms = (elapsed * 1000.0),
-            request_id = %request_id,
-            "http request completed",
-        );
-    });
+    if traced {
+        span.in_scope(|| {
+            tracing::info!(
+                method = %method,
+                route = %route,
+                status = status.as_u16(),
+                latency_ms = (elapsed * 1000.0),
+                request_id = %request_id,
+                "http request completed",
+            );
+        });
+    }
 
     response
 }
+
+/// Whether a request on `route` (a [`normalized_route`] label) gets an
+/// `http.request` span and a request-completed line. Everything does except the
+/// liveness probe (#693): the container's healthcheck calls `/health` every 30s
+/// on every deployment, so a trace and a log line per probe is noise in Tempo
+/// and Loki that says nothing a request counter does not. Its RED metrics stay,
+/// so a probe that starts failing or slowing still shows.
+fn is_traced_route(route: &str) -> bool {
+    route != HEALTH_ROUTE
+}
+
+/// The liveness probe's path, which is also its route label.
+const HEALTH_ROUTE: &str = "/health";
 
 /// The `http.request` span, parented to the W3C trace context in the request's
 /// `traceparent` header. Traefik starts every trace at the edge and forwards that
@@ -1389,7 +1409,7 @@ fn normalized_route(path: &str) -> String {
     if path == "/metrics" {
         return "/metrics".to_string();
     }
-    if path == "/health" || path == "/api/meta" || path == "/api/me" {
+    if path == HEALTH_ROUTE || path == "/api/meta" || path == "/api/me" {
         return path.to_string();
     }
     if path == "/api/pages" {

@@ -745,7 +745,7 @@ mod otlp_logs {
         let harness = Harness::new(default_filters());
         harness.run(|| {
             let app = axum::Router::new()
-                .route("/health", axum::routing::get(|| async { "ok" }))
+                .route("/api/meta", axum::routing::get(|| async { "ok" }))
                 .layer(axum::middleware::from_fn(
                     super::super::request_observability_middleware,
                 ));
@@ -757,7 +757,7 @@ mod otlp_logs {
                 .block_on(
                     app.oneshot(
                         axum::http::Request::builder()
-                            .uri("/health")
+                            .uri("/api/meta")
                             .body(axum::body::Body::empty())
                             .expect("request should build"),
                     ),
@@ -785,7 +785,89 @@ mod otlp_logs {
         let line = harness.stdout.line("http request completed");
         assert_eq!(line["trace_id"], trace_id.as_str());
         assert_eq!(line["span_id"], span_id.as_str());
-        assert_eq!(line["route"], "/health");
+        assert_eq!(line["route"], "/api/meta");
+    }
+
+    /// #693: the liveness probe is not traced. Through the production router,
+    /// a `/health` request exports no span (neither `http.request` nor one from
+    /// its handler) and writes no request-completed line on either log path,
+    /// even when it carries a `traceparent`; a request on any other route in
+    /// the same run still exports its `http.request` span, so the empty result
+    /// is not a harness that captured nothing.
+    #[test]
+    fn a_health_probe_exports_no_span_and_no_request_line() {
+        use tower::ServiceExt as _;
+
+        let harness = Harness::new(default_filters());
+        harness.run(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime should build");
+            runtime.block_on(async {
+                let app = crate::router(crate::AppState::for_tests(), None);
+                for (method, uri) in [
+                    (axum::http::Method::GET, "/health"),
+                    (axum::http::Method::HEAD, "/health"),
+                    (axum::http::Method::GET, "/api/openapi.json"),
+                ] {
+                    let response = app
+                        .clone()
+                        .oneshot(
+                            axum::http::Request::builder()
+                                .method(method)
+                                .uri(uri)
+                                .header(
+                                    "traceparent",
+                                    "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                                )
+                                .body(axum::body::Body::empty())
+                                .expect("request should build"),
+                        )
+                        .await
+                        .expect("request should succeed");
+                    assert_eq!(response.status(), axum::http::StatusCode::OK, "{uri}");
+                    assert!(
+                        response
+                            .headers()
+                            .contains_key(super::super::REQUEST_ID_HEADER),
+                        "{uri} still answers with its request id"
+                    );
+                }
+            });
+        });
+
+        let spans = harness.exported_spans();
+        let routes: Vec<String> = spans
+            .iter()
+            .map(|span| {
+                span.attributes
+                    .iter()
+                    .find(|attribute| attribute.key.as_str() == "route")
+                    .map(|attribute| attribute.value.to_string())
+                    .unwrap_or_else(|| format!("<{} has no route>", span.name))
+            })
+            .collect();
+        assert_eq!(
+            routes,
+            ["/api/openapi.json"],
+            "only the non-health request should export a span"
+        );
+
+        let completed: Vec<serde_json::Value> = harness
+            .stdout
+            .lines()
+            .into_iter()
+            .filter(|line| line["message"] == "http request completed")
+            .map(|line| line["route"].clone())
+            .collect();
+        assert_eq!(completed, ["/api/openapi.json"]);
+        let exported_completed = harness
+            .exported_bodies()
+            .into_iter()
+            .filter(|body| *body == text("http request completed"))
+            .count();
+        assert_eq!(exported_completed, 1);
     }
 
     #[test]
